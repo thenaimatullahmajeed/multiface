@@ -1,0 +1,80 @@
+# MultiFace by Naimat
+
+MultiFace is Donut Browser with a layer of its own on top. This file lists
+what that layer adds, where its code lives, and how to build it on Windows.
+
+## What MultiFace adds (phase 1)
+
+| Feature | Where you see it | What it does |
+|---|---|---|
+| Make unique | Profile → MultiFace | Asks Wayfern for a new real device. Draws again (at most 3 times) if the GPU maker is not one this PC has, or if the canvas matches another profile. Then puts the GPS in a home area 3–15 km from the proxy's city, with 6 decimals and 500–2000 m accuracy. |
+| Validity checker | Profile → MultiFace | 25+ rules with a 0–100 score: OS / platform / Windows version, Chrome version vs client hints, `deviceMemory` (never above 8), CPU threads, screen size and Windows scaling, **Windows 11 taskbar (48 px, so 1080p → availHeight 1032)**, ANGLE / Direct3D 11, GPU maker vs this PC, timezone / language / GPS vs proxy exit IP, rounded or city-centre GPS, UDP through HTTP proxies, canvas seed, `webdriver`. |
+| Duplicate checker | Profile → MultiFace | Finds profiles with the same canvas, the same full device, or the same GPS point. |
+| Upload folder | Profile → MultiFace | Each profile gets its own folder. Right before the profile opens, MultiFace sets Chromium's `selectfile.last_directory`, so Facebook's and YouTube Studio's file picker opens straight in it. |
+| Named start links | Profile → MultiFace | Links with names ("FB upload", "YT Studio") that open as tabs when the profile starts (stored as Donut's `start_urls`). |
+| Test pages | Profile → MultiFace | CreepJS, BrowserLeaks WebRTC/DNS and Pixelscan open inside the profile, through its proxy. |
+| Proxy paste | Proxies → New proxy, paste in any field | If Donut's parser cannot read a line, MultiFace's does: `host:port:user:pass`, `user:pass:host:port`, `user:pass@host:port`, `host:port@user:pass`, URLs with `%`-encoded passwords, passwords holding `:`, numeric usernames, space- or tab-separated, `[IPv6]`. |
+| Branding | Window, tray, English texts | "MultiFace by Naimat". Own app id (`com.naimat.multiface`) and data folder (`%LOCALAPPDATA%\MultiFace`), so it never mixes with a Donut install. |
+| Look | Whole app | "MultiFace Midnight" theme (navy with an electric-blue accent) is the default, new app icon and logo. Other themes stay in Settings. |
+| No Donut self-update | — | A Donut release would replace MultiFace, so the app never updates itself from Donut's releases. The browsers inside it still update. |
+
+Not changed on purpose: Donut's and Wayfern's paid limits. Editing single
+fingerprint fields by hand and some automation stay behind Donut's plan, as
+upstream. Make unique uses only Wayfern's free new-device generation and the
+location, so it works without a plan.
+
+Coming next: Google login and logout, Google Drive light sync, automation / MCP.
+
+## Where the code is
+
+```
+multiface-core/          The rules, plain Rust, 60 tests (cargo test)
+  src/proxy.rs           Proxy paste parser
+  src/validity.rs        Validity checker and score
+  src/unique.rs          Make unique plan (redraw rules, residential GPS)
+  src/duplicates.rs      Duplicate checker
+  src/host.rs            This PC's GPU makers (Windows) and ANGLE strings
+  src/upload_folder.rs   Chromium Preferences writer
+  src/store.rs           multiface.json, MultiFace's own per-profile settings
+  src/geo.rs, rng.rs     Map maths, seeded random numbers
+src-tauri/src/multiface.rs        Tauri commands and the launch hook
+src/lib/multiface.ts              Frontend calls
+src/components/multiface/         The MultiFace profile panel
+```
+
+Upstream files touched, each with a small change: `src-tauri/Cargo.toml`
+(dependency), `src-tauri/src/lib.rs` (module, commands, window title),
+`browser_runner.rs` (one hook line), `profile/manager.rs` (`generate_device`
+made `pub(crate)`), `app_auto_updater.rs`, `app_dirs.rs`, `tray.rs`,
+`tauri.conf.json`, `profile-info-dialog.tsx` (one section),
+`proxy-form-dialog.tsx` (paste fallback), `en.json` (name).
+
+## Installer
+
+`.github/workflows/multiface-windows.yml` builds `MultiFace_<version>_x64-setup.exe`
+on GitHub's Windows machines. Push a tag such as `v1.0.1` (or press "Run
+workflow" in the Actions tab) and the installer appears as a build artifact.
+With the `RELEASES_TOKEN` secret set, a tag also publishes it to the public
+`multiface-releases` repository, which gives a direct download link.
+
+The installer needs nothing else on the PC: it sets up Microsoft WebView2 by
+itself where it is missing. The Wayfern browser engine is downloaded once on
+first start, after its terms are accepted.
+
+## Build on Windows by hand
+
+Once: install Visual Studio Build Tools with "Desktop development with C++",
+Rust from rustup.rs, Node.js 26, then restart.
+
+```
+corepack enable
+pnpm install
+pnpm tauri dev        :: run while developing
+pnpm tauri build      :: installer in src-tauri\target\release\bundle\
+```
+
+Tests:
+
+```
+cd multiface-core && cargo test
+```

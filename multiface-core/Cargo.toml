@@ -1,0 +1,13 @@
+[package]
+name = "multiface-core"
+version = "0.1.0"
+description = "MultiFace by Naimat: proxy parsing, fingerprint checks and per-profile settings"
+authors = ["Naimat"]
+edition = "2021"
+license = "AGPL-3.0-only"
+
+# Pure logic, no Tauri and no I/O beyond plain files, so every rule here is
+# covered by `cargo test` on any machine.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

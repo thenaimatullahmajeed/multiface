@@ -1,0 +1,109 @@
+# MultiFace by Naimat: builds the Windows installer (setup.exe).
+#
+# Runs on a version tag (v1.0.0, v1.1.0, ...) or by hand from the Actions tab.
+# The installer is kept as a build artifact. When the RELEASES_TOKEN secret
+# exists (a token that can write to the public multiface-releases repo), the
+# installer is also published there as a release with a direct download link.
+
+name: MultiFace Windows installer
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: multiface-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 #v6.1.1
+        with:
+          run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce #v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test MultiFace core
+        working-directory: ./multiface-core
+        run: cargo test
+
+      - name: Build proxy sidecar
+        shell: bash
+        working-directory: ./src-tauri
+        run: cargo build --bin donut-proxy --target "$TARGET" --release
+
+      - name: Copy proxy sidecar
+        shell: bash
+        run: |
+          mkdir -p src-tauri/binaries
+          cp "src-tauri/target/$TARGET/release/donut-proxy.exe" "src-tauri/binaries/donut-proxy-$TARGET.exe"
+
+      - name: Download verified Xray-core sidecar
+        run: node src-tauri/download-xray.mjs --target x86_64-pc-windows-msvc
+
+      - name: Build installer
+        shell: bash
+        run: pnpm tauri build --target "$TARGET" --bundles nsis
+
+      - name: Collect installer
+        id: collect
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          mkdir -p out
+          cp src-tauri/target/$TARGET/release/bundle/nsis/*-setup.exe "out/MultiFace_${VERSION}_x64-setup.exe"
+          (cd out && sha256sum "MultiFace_${VERSION}_x64-setup.exe" > SHA256SUMS.txt)
+          ls -la out
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Keep installer as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MultiFace-${{ steps.collect.outputs.version }}-windows
+          path: out/
+          retention-days: 30
+
+      - name: Publish to multiface-releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.collect.outputs.version }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "RELEASES_TOKEN is not set: the installer is only kept as an artifact."
+            exit 0
+          fi
+          gh release create "$TAG" out/* \
+            --repo "$OWNER/multiface-releases" \
+            --title "MultiFace $VERSION" \
+            --notes-file docs/release-notes.md
