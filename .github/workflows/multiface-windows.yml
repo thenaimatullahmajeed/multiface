@@ -1,6 +1,7 @@
 # MultiFace by Naimat: builds the Windows installer (setup.exe).
 #
-# Runs on a version tag (v1.0.0, v1.1.0, ...) or by hand from the Actions tab.
+# Runs on every push to the `release` branch, on a version tag (v1.0.0, ...),
+# or by hand from the Actions tab.
 # The installer is kept as a build artifact. When the RELEASES_TOKEN secret
 # exists (a token that can write to the public multiface-releases repo), the
 # installer is also published there as a release with a direct download link.
@@ -9,6 +10,7 @@ name: MultiFace Windows installer
 
 on:
   push:
+    branches: ["release"]
     tags: ["v*"]
   workflow_dispatch:
 
