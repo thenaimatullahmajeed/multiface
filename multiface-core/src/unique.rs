@@ -36,6 +36,10 @@ pub struct UniqueInputs {
   /// Real GPU vendors of this PC.
   #[serde(default)]
   pub host_gpu_vendors: Vec<GpuVendor>,
+  /// The browser draws on the CPU (SwiftShader), so the real GPU maker
+  /// does not matter and is never a reason to redraw.
+  #[serde(default)]
+  pub software_rendering: bool,
   /// The exit city's centre from the proxy check.
   #[serde(default)]
   pub exit_latitude: Option<f64>,
@@ -100,7 +104,12 @@ pub fn plan(rng: &mut Rng, fingerprint: &Value, inputs: &UniqueInputs) -> Unique
   let seed = fingerprint.get("canvasNoiseSeed").and_then(Value::as_str);
   let seed_taken =
     seed.is_some_and(|s| !s.is_empty() && inputs.used_canvas_seeds.iter().any(|u| u == s));
-  let redraw_reason = gpu_redraw_reason(fingerprint, &inputs.host_gpu_vendors).or_else(|| {
+  let host: &[GpuVendor] = if inputs.software_rendering {
+    &[]
+  } else {
+    &inputs.host_gpu_vendors
+  };
+  let redraw_reason = gpu_redraw_reason(fingerprint, host).or_else(|| {
     seed_taken.then(|| "The new device draws the same canvas as another profile".to_string())
   });
   UniquePlan {
@@ -217,6 +226,12 @@ mod tests {
       ..Default::default()
     };
     assert!(plan(&mut rng, &fp, &same).redraw_reason.is_none());
+    let software = UniqueInputs {
+      host_gpu_vendors: vec![GpuVendor::Nvidia],
+      software_rendering: true,
+      ..Default::default()
+    };
+    assert!(plan(&mut rng, &fp, &software).redraw_reason.is_none());
   }
 
   #[test]

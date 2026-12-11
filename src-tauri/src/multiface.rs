@@ -278,6 +278,8 @@ fn context_for(profile: &BrowserProfile, exit: Option<ExitInfo>) -> CheckContext
       .and_then(|c| c.webrtc_mode.clone()),
     dns_leak: None,
     touch_device: false,
+    // Wayfern draws canvas and WebGL with SwiftShader on the CPU.
+    software_rendering: profile.browser == "wayfern",
   }
 }
 
@@ -375,6 +377,7 @@ pub async fn multiface_make_unique(
     let inputs = UniqueInputs {
       used_canvas_seeds: used_canvas_seeds.clone(),
       host_gpu_vendors: host_vendors(),
+      software_rendering: true,
       // Wayfern's generated location is the exit city's centre.
       exit_latitude: location.get("latitude").and_then(Value::as_f64),
       exit_longitude: location.get("longitude").and_then(Value::as_f64),

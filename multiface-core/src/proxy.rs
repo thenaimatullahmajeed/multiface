@@ -499,6 +499,19 @@ mod tests {
   }
 
   #[test]
+  fn decodo_style_line_with_plus_in_password() {
+    let got = p("dc.example.com:10082:user123:abc+DEF9/xyz");
+    assert_eq!(
+      got,
+      full("dc.example.com", 10082, "user123", "abc+DEF9/xyz")
+    );
+    assert_eq!(
+      got.to_url(ProxyScheme::Http),
+      "http://user123:abc%2BDEF9%2Fxyz@dc.example.com:10082"
+    );
+  }
+
+  #[test]
   fn bad_inputs_say_why() {
     assert_eq!(parse_proxy("   "), Err(ProxyParseError::Empty));
     assert_eq!(

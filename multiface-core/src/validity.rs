@@ -91,6 +91,10 @@ pub struct CheckContext {
   /// Whether this profile is meant to be a touch-screen device.
   #[serde(default)]
   pub touch_device: bool,
+  /// The browser draws canvas and WebGL on the CPU (SwiftShader), as
+  /// Wayfern does, so the real graphics card never shows in its images.
+  #[serde(default)]
+  pub software_rendering: bool,
 }
 
 /// Real Chrome reports one of these, rounded down.
@@ -526,7 +530,14 @@ fn check_gpu(fp: &Value, ctx: &CheckContext, is_windows_fp: bool, r: &mut Builde
     }
   }
 
-  if ctx.host_gpu_vendors.is_empty() {
+  if ctx.software_rendering {
+    r.push(
+      "gpu.host",
+      Level::Ok,
+      "Drawing runs on the CPU, so the real GPU never shows",
+      "This browser renders canvas and WebGL in software, so any GPU maker in the fingerprint is consistent with its images.",
+    );
+  } else if ctx.host_gpu_vendors.is_empty() {
     r.push(
       "gpu.host",
       Level::Info,
@@ -835,6 +846,7 @@ mod tests {
         resolver_countries: vec!["US".into()],
       }),
       touch_device: false,
+      software_rendering: false,
     }
   }
 
@@ -895,6 +907,14 @@ mod tests {
     let mut c = ctx();
     c.host_gpu_vendors = vec![GpuVendor::Amd];
     assert_eq!(level_of(&check(&good_fp(), &c), "gpu.host"), Level::Warn);
+  }
+
+  #[test]
+  fn software_rendering_skips_the_gpu_maker_rule() {
+    let mut c = ctx();
+    c.host_gpu_vendors = vec![GpuVendor::Amd];
+    c.software_rendering = true;
+    assert_eq!(level_of(&check(&good_fp(), &c), "gpu.host"), Level::Ok);
   }
 
   #[test]
