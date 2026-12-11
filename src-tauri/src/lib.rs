@@ -213,6 +213,7 @@ pub mod log_streak;
 mod log_viewer;
 mod main_window;
 mod multiface;
+mod multiface_bench;
 mod platform_browser;
 mod portable_update;
 mod process_report;
@@ -3559,6 +3560,10 @@ pub fn run_with_builder(
       multiface::multiface_check_profile,
       multiface::multiface_find_duplicates,
       multiface::multiface_make_unique,
+      multiface_bench::multiface_bench_start,
+      multiface_bench::multiface_bench_status,
+      multiface_bench::multiface_bench_stop,
+      multiface_bench::multiface_bench_history,
       confirm_quit,
       hide_to_tray,
       tray::update_tray_menu,

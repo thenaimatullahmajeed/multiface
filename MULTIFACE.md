@@ -78,3 +78,9 @@ Tests:
 ```
 cd multiface-core && cargo test
 ```
+
+## Benchmark mode + Autopilot Test Feed (v1.1)
+
+- Test feed (public): https://thenaimatullahmajeed.github.io/multiface-releases/feed/ — YouTube-style, Facebook-style or mixed; seed = same steps in every browser; synthetic ffmpeg clips only.
+- Profile → MultiFace tab → **Benchmark**: open the feed in the profile, copy the same link for ixBrowser, Start measuring (this profile and/or any app by process name), live CPU/RAM graph, Stop → summary, "profiles that fit", Copy report / CSV. Runs are saved under `<app data>/benchmarks/`.
+- Code: `multiface-core/src/bench.rs` (math, tested), `src-tauri/src/multiface_bench.rs` (sampler), `src/components/multiface/benchmark-panel.tsx` (UI).

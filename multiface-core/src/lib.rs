@@ -11,10 +11,12 @@
 //! - [`unique`]: the parts of a fingerprint MultiFace makes different per
 //!   profile (canvas seed, geolocation) without touching the device data
 //!   the browser generated as one coherent set.
+//! - [`bench`]: CPU and RAM of a profile's processes, summed up.
 //! - [`duplicates`]: profiles that would look like the same device.
 //! - [`upload_folder`] and [`store`]: the folder a file picker opens in,
 //!   per profile.
 
+pub mod bench;
 pub mod duplicates;
 pub mod geo;
 pub mod host;

@@ -142,3 +142,93 @@ export const TEST_PAGES = [
   { label: "BrowserLeaks DNS", url: "https://browserleaks.com/dns" },
   { label: "Pixelscan", url: "https://pixelscan.net/" },
 ] as const;
+
+// ---------- Autopilot Test Feed + Benchmark mode ----------
+
+export const FEED_URL =
+  "https://thenaimatullahmajeed.github.io/multiface-releases/feed/";
+
+export function feedUrl(opts: {
+  mode: "yt" | "fb" | "mix";
+  seed: number;
+  wmin: number;
+  wmax: number;
+  mins: number;
+  q: "720" | "1080";
+  autostart: boolean;
+}) {
+  const p = new URLSearchParams({
+    mode: opts.mode,
+    seed: String(opts.seed),
+    wmin: String(opts.wmin),
+    wmax: String(opts.wmax),
+    mins: String(opts.mins),
+    q: opts.q,
+    autostart: opts.autostart ? "1" : "0",
+  });
+  return `${FEED_URL}?${p.toString()}`;
+}
+
+export interface BenchSample {
+  t_ms: number;
+  cpu_pct: number;
+  ram_mb: number;
+  procs: number;
+}
+
+export interface BenchSummary {
+  label: string;
+  samples: number;
+  duration_s: number;
+  cpu_avg: number;
+  cpu_p95: number;
+  cpu_max: number;
+  ram_avg_mb: number;
+  ram_peak_mb: number;
+  ram_last_mb: number;
+  ram_growth_mb: number;
+  procs_max: number;
+  profiles: number;
+  fit_by_ram: number | null;
+  fit_by_cpu: number | null;
+}
+
+export interface BenchStatus {
+  running: boolean;
+  label: string;
+  elapsed_s: number;
+  last: BenchSample | null;
+  recent: BenchSample[];
+  summary: BenchSummary | null;
+}
+
+export interface BenchResult {
+  summary: BenchSummary;
+  report: string;
+  csv: string;
+  saved_to: string | null;
+}
+
+export const benchStart = (
+  profileIds: string[],
+  nameFilter: string | null,
+  label: string | null,
+) =>
+  invoke<void>("multiface_bench_start", {
+    profileIds,
+    nameFilter,
+    label,
+  });
+export const benchStatus = () => invoke<BenchStatus>("multiface_bench_status");
+export const benchStop = () => invoke<BenchResult>("multiface_bench_stop");
+export const benchHistory = () =>
+  invoke<BenchSummary[]>("multiface_bench_history");
+
+export function benchError(e: unknown): string {
+  const s = typeof e === "string" ? e : e instanceof Error ? e.message : "";
+  if (s.includes("MULTIFACE_BENCH_NOTHING"))
+    return "Pick this profile or type a process name to measure.";
+  if (s.includes("MULTIFACE_BENCH_NOT_RUNNING"))
+    return "No benchmark is running.";
+  return s || String(e);
+}

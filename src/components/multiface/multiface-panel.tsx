@@ -18,6 +18,7 @@ import {
   LuTrash2,
   LuX,
 } from "react-icons/lu";
+import { BenchmarkPanel } from "@/components/multiface/benchmark-panel";
 import { SectionHeader } from "@/components/profile-info/draft-save-bar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -528,6 +529,12 @@ export function MultifacePanel({
           </div>
         </Card>
       </div>
+
+      <BenchmarkPanel
+        profileId={profile.id}
+        isRunning={isRunning}
+        openInProfile={openTestPage}
+      />
     </div>
   );
 }
