@@ -36,8 +36,13 @@ if "%NEED_RESTART%"=="1" (
 
 rustup default stable >nul 2>nul
 rustup target add x86_64-pc-windows-msvc >nul 2>nul
-call corepack enable
-if errorlevel 1 call npm install -g pnpm
+rem Node 25+ no longer ships corepack, so pnpm comes from npm.
+where pnpm >nul 2>nul
+if errorlevel 1 (
+  echo Installing pnpm...
+  call npm install -g pnpm@12.26.0 || goto :fail
+  set "PATH=%APPDATA%\npm;%PATH%"
+)
 
 rem ---- 2. Build. ----
 echo [3/3] Installing app packages...
