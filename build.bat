@@ -34,6 +34,27 @@ if "%NEED_RESTART%"=="1" (
   exit /b 0
 )
 
+rem libclang (LLVM) is needed to build the WinFsp bindings; CMake and NASM for the crypto library.
+if not exist "%ProgramFiles%\LLVM\bin\libclang.dll" (
+  echo Installing LLVM ^(libclang^)...
+  winget install --id LLVM.LLVM -e --accept-package-agreements --accept-source-agreements
+)
+where cmake >nul 2>nul
+if errorlevel 1 if not exist "%ProgramFiles%\CMake\bin\cmake.exe" (
+  echo Installing CMake...
+  winget install --id Kitware.CMake -e --accept-package-agreements --accept-source-agreements
+)
+where nasm >nul 2>nul
+if errorlevel 1 if not exist "%ProgramFiles%\NASM\nasm.exe" (
+  echo Installing NASM...
+  winget install --id NASM.NASM -e --accept-package-agreements --accept-source-agreements
+)
+set "LIBCLANG_PATH=%ProgramFiles%\LLVM\bin"
+set "PATH=%ProgramFiles%\LLVM\bin;%ProgramFiles%\CMake\bin;%ProgramFiles%\NASM;%PATH%"
+if not exist "%LIBCLANG_PATH%\libclang.dll" (
+  echo LLVM did not install. Install it from https://github.com/llvm/llvm-project/releases and run build.bat again.
+  goto :fail
+)
 rustup default stable >nul 2>nul
 rustup target add x86_64-pc-windows-msvc >nul 2>nul
 rem Node 25+ no longer ships corepack, so pnpm comes from npm.
