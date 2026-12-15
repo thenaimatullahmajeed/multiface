@@ -23,6 +23,7 @@ import {
   RemoteHoursMeter,
 } from "@/components/cookie-bot-shared";
 import { LoadingButton } from "@/components/loading-button";
+import { DriveSyncPanel } from "@/components/multiface/drive-sync-panel";
 import { TeamAccess } from "@/components/team-access";
 import { TeamActivityLog } from "@/components/team-activity-log";
 import { TeamUsagePanel } from "@/components/team-usage-panel";
@@ -293,7 +294,7 @@ export function AccountPage({
           ? null
           : { label: t("account.manageSubscription"), url: ACCOUNT_URL };
   const tabCount =
-    1 +
+    2 +
     (showTeamUsage ? 1 : 0) +
     (showTeamActivity ? 2 : 0) +
     (isLoggedIn ? 0 : 1);
@@ -353,6 +354,9 @@ export function AccountPage({
               <AnimatedTabsList className={cn(tabCount < 2 && "hidden")}>
                 <AnimatedTabsTrigger value="account">
                   {t("account.tabs.account")}
+                </AnimatedTabsTrigger>
+                <AnimatedTabsTrigger value="google-drive">
+                  Google Drive
                 </AnimatedTabsTrigger>
                 {showTeamUsage && (
                   <AnimatedTabsTrigger value="team-usage">
@@ -783,6 +787,9 @@ export function AccountPage({
                     </div>
                   </SettingsPanel>
                 )}
+              </AnimatedTabsContent>
+              <AnimatedTabsContent value="google-drive" className="mt-4">
+                <DriveSyncPanel />
               </AnimatedTabsContent>
             </AnimatedTabs>
           </div>

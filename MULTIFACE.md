@@ -84,3 +84,13 @@ cd multiface-core && cargo test
 - Test feed (public): https://thenaimatullahmajeed.github.io/multiface-releases/feed/ — YouTube-style, Facebook-style or mixed; seed = same steps in every browser; synthetic ffmpeg clips only.
 - Profile → MultiFace tab → **Benchmark**: open the feed in the profile, copy the same link for ixBrowser, Start measuring (this profile and/or any app by process name), live CPU/RAM graph, Stop → summary, "profiles that fit", Copy report / CSV. Runs are saved under `<app data>/benchmarks/`.
 - Code: `multiface-core/src/bench.rs` (math, tested), `src-tauri/src/multiface_bench.rs` (sampler), `src/components/multiface/benchmark-panel.tsx` (UI).
+
+## Google Drive sync (v1.2)
+
+Account → **Google Drive** tab: connect Google (your own OAuth "Desktop app" client, `drive.appfolder` scope), set a backup password (same on every PC), turn sync on. Donut's own sync engine then syncs every profile — logins, cookies, bookmarks, history, proxies, groups, extensions, settings — through a sync server that runs inside the app (`donut-sync` library on 127.0.0.1) and stores encrypted objects with `rclone serve s3` (rclone crypt) in the app-only Drive folder. rclone is downloaded from rclone.org on first use and checked against SHA256SUMS. A profile runs on one PC at a time (Donut's lease).
+
+Code: `multiface-core/src/drive.rs`, `src-tauri/src/multiface_drive.rs`, `src/components/multiface/drive-sync-panel.tsx`.
+
+## Repost core (v1.2, panel comes next)
+
+`multiface-core/src/repost.rs`: day's pick rules (Recent default, Recent hits, All-time, Hidden gems, Mix, fallback), caption → title/file name, per-account folders, metadata cleaner arguments and the upload checker.

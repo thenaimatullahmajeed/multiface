@@ -1,0 +1,645 @@
+//! MultiFace Google Drive sync.
+//!
+//! Every profile (cookies, logins, bookmarks, history, proxies, groups,
+//! extensions, settings) syncs between PCs through Donut's own sync engine,
+//! with Donut's free self-hosted mode. The "self-hosted server" is the
+//! `donut-sync` library running inside this app on 127.0.0.1, and its storage
+//! is `rclone serve s3`, which keeps the objects encrypted with the user's
+//! backup password in the app-only folder of their Google Drive.
+//!
+//! The pure parts (URLs, rclone config, redirect parsing) are in
+//! `multiface_core::drive` and tested there.
+
+use base64::Engine as _;
+use multiface_core::drive;
+use rand::RngExt as _;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+const MAGIC: &[u8; 6] = b"MFDRV1";
+
+fn dir() -> PathBuf {
+  crate::app_dirs::data_dir().join("multiface-drive")
+}
+
+fn secret_path(name: &str) -> PathBuf {
+  dir().join(format!("{name}.dat"))
+}
+
+fn put_secret(name: &str, value: &str) -> Result<(), String> {
+  crate::vault::seal(&secret_path(name), MAGIC, value)
+}
+
+fn get_secret(name: &str) -> Option<String> {
+  crate::vault::open(&secret_path(name), MAGIC).ok().flatten()
+}
+
+fn err(code: &str) -> String {
+  serde_json::json!({ "code": code }).to_string()
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct DriveConfig {
+  client_id: String,
+  enabled: bool,
+  /// Kept between runs: the sync engine knows the server by its address.
+  #[serde(default)]
+  s3_port: u16,
+  #[serde(default)]
+  sync_port: u16,
+}
+
+fn load() -> DriveConfig {
+  std::fs::read_to_string(dir().join("drive.json"))
+    .ok()
+    .and_then(|s| serde_json::from_str(&s).ok())
+    .unwrap_or_default()
+}
+
+fn save(c: &DriveConfig) -> Result<(), String> {
+  std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
+  let tmp = dir().join("drive.json.tmp");
+  std::fs::write(
+    &tmp,
+    serde_json::to_vec_pretty(c).map_err(|e| e.to_string())?,
+  )
+  .map_err(|e| e.to_string())?;
+  std::fs::rename(tmp, dir().join("drive.json")).map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct DriveStatus {
+  client_id: String,
+  has_secret: bool,
+  authorized: bool,
+  has_password: bool,
+  enabled: bool,
+  running: bool,
+  rclone_installed: bool,
+  last_error: Option<String>,
+}
+
+static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+struct Running {
+  rclone: std::process::Child,
+  server: tauri::async_runtime::JoinHandle<()>,
+}
+
+fn set_error(e: Option<String>) {
+  *LAST_ERROR.lock().unwrap_or_else(|p| p.into_inner()) = e;
+}
+
+fn form_body(pairs: &[(String, String)]) -> String {
+  pairs
+    .iter()
+    .map(|(k, v)| {
+      format!(
+        "{}={}",
+        url::form_urlencoded::byte_serialize(k.as_bytes()).collect::<String>(),
+        url::form_urlencoded::byte_serialize(v.as_bytes()).collect::<String>()
+      )
+    })
+    .collect::<Vec<_>>()
+    .join("&")
+}
+
+fn random_hex(n: usize) -> String {
+  let bytes: Vec<u8> = (0..n).map(|_| rand::rng().random()).collect();
+  bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[tauri::command]
+pub fn multiface_drive_status() -> DriveStatus {
+  let c = load();
+  DriveStatus {
+    client_id: c.client_id,
+    has_secret: get_secret("client_secret").is_some(),
+    authorized: get_secret("token").is_some(),
+    has_password: get_secret("password").is_some(),
+    enabled: c.enabled,
+    running: RUNNING.lock().map(|r| r.is_some()).unwrap_or(false),
+    rclone_installed: rclone_path().exists(),
+    last_error: LAST_ERROR.lock().ok().and_then(|e| e.clone()),
+  }
+}
+
+// --------------------------------------------------------------- sign-in
+
+/// Opens Google's consent page and waits for the loopback redirect. Stores
+/// the client secret and the refresh token sealed on this PC.
+#[tauri::command]
+pub async fn multiface_drive_authorize(
+  app_handle: tauri::AppHandle,
+  client_id: String,
+  client_secret: String,
+) -> Result<DriveStatus, String> {
+  let client_id = client_id.trim().to_string();
+  let client_secret = client_secret.trim().to_string();
+  if client_id.is_empty() || client_secret.is_empty() {
+    return Err(err("MULTIFACE_DRIVE_CLIENT_MISSING"));
+  }
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+    .await
+    .map_err(|e| e.to_string())?;
+  let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+  let redirect = format!("http://127.0.0.1:{port}/");
+  let verifier = random_hex(48);
+  let challenge =
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+  let state = random_hex(16);
+  let url = drive::auth_url(&client_id, &redirect, &challenge, &state);
+  {
+    use tauri_plugin_opener::OpenerExt;
+    app_handle
+      .opener()
+      .open_url(url, None::<&str>)
+      .map_err(|e| e.to_string())?;
+  }
+
+  // Wait up to five minutes for the browser to come back.
+  let code = tokio::time::timeout(std::time::Duration::from_secs(300), async {
+    loop {
+      let (mut sock, _) = listener.accept().await.map_err(|e| e.to_string())?;
+      let mut buf = vec![0u8; 8192];
+      let n = sock.read(&mut buf).await.unwrap_or(0);
+      let req = String::from_utf8_lossy(&buf[..n]).to_string();
+      let first = req.lines().next().unwrap_or("").to_string();
+      let result = drive::parse_redirect(&first);
+      let body = match &result {
+        Ok(_) => "<h2>MultiFace: Google Drive connected.</h2><p>You can close this tab.</p>",
+        Err(_) => "<h2>MultiFace: Google Drive was not connected.</h2><p>Go back to MultiFace and try again.</p>",
+      };
+      let _ = sock
+        .write_all(
+          format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+          )
+          .as_bytes(),
+        )
+        .await;
+      match result {
+        Ok((code, got_state)) if got_state == state => return Ok::<String, String>(code),
+        Ok(_) => return Err(err("MULTIFACE_DRIVE_STATE_MISMATCH")),
+        Err(e) if e == "no code" => continue, // favicon and the like
+        Err(_) => return Err(err("MULTIFACE_DRIVE_DENIED")),
+      }
+    }
+  })
+  .await
+  .map_err(|_| err("MULTIFACE_DRIVE_TIMEOUT"))??;
+
+  let form = drive::token_form(&client_id, &client_secret, &code, &verifier, &redirect);
+  let resp = reqwest::Client::new()
+    .post(drive::TOKEN_URL)
+    .header("Content-Type", "application/x-www-form-urlencoded")
+    .body(form_body(&form))
+    .send()
+    .await
+    .map_err(|e| e.to_string())?;
+  if !resp.status().is_success() {
+    let text = resp.text().await.unwrap_or_default();
+    log::warn!("Drive token exchange failed body_len={}", text.len());
+    return Err(err("MULTIFACE_DRIVE_TOKEN_FAILED"));
+  }
+  let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+  let refresh = v
+    .get("refresh_token")
+    .and_then(|r| r.as_str())
+    .unwrap_or("");
+  if refresh.is_empty() {
+    return Err(err("MULTIFACE_DRIVE_NO_REFRESH"));
+  }
+  let expires_in = v.get("expires_in").and_then(|e| e.as_u64()).unwrap_or(3600);
+  let expiry = chrono::Utc::now() + chrono::Duration::seconds(expires_in as i64 - 60);
+  let token = drive::Token {
+    access_token: v
+      .get("access_token")
+      .and_then(|a| a.as_str())
+      .unwrap_or("")
+      .into(),
+    token_type: "Bearer".into(),
+    refresh_token: refresh.into(),
+    expiry: expiry.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+  };
+  put_secret("client_secret", &client_secret)?;
+  put_secret(
+    "token",
+    &serde_json::to_string(&token).map_err(|e| e.to_string())?,
+  )?;
+  let mut c = load();
+  c.client_id = client_id;
+  save(&c)?;
+  log::info!("Google Drive authorized");
+  Ok(multiface_drive_status())
+}
+
+#[tauri::command]
+pub fn multiface_drive_set_password(password: String) -> Result<DriveStatus, String> {
+  if !drive::password_ok(&password) {
+    return Err(err("MULTIFACE_DRIVE_PASSWORD_SHORT"));
+  }
+  put_secret("password", &password)?;
+  Ok(multiface_drive_status())
+}
+
+// ---------------------------------------------------------------- rclone
+
+fn rclone_path() -> PathBuf {
+  let name = if cfg!(windows) {
+    "rclone.exe"
+  } else {
+    "rclone"
+  };
+  dir().join("bin").join(name)
+}
+
+fn rclone_platform() -> &'static str {
+  if cfg!(all(windows, target_arch = "x86_64")) {
+    "windows-amd64"
+  } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    "osx-arm64"
+  } else if cfg!(target_os = "macos") {
+    "osx-amd64"
+  } else {
+    "linux-amd64"
+  }
+}
+
+/// Downloads rclone from rclone.org once and checks it against the release's
+/// SHA256SUMS before using it.
+async fn ensure_rclone() -> Result<PathBuf, String> {
+  let path = rclone_path();
+  if path.exists() {
+    return Ok(path);
+  }
+  let http = reqwest::Client::new();
+  let version = http
+    .get("https://downloads.rclone.org/version.txt")
+    .send()
+    .await
+    .map_err(|e| e.to_string())?
+    .text()
+    .await
+    .map_err(|e| e.to_string())?;
+  let version = version
+    .split_whitespace()
+    .find(|w| w.starts_with('v'))
+    .ok_or("rclone version not found")?
+    .to_string();
+  let file = format!("rclone-{version}-{}.zip", rclone_platform());
+  let sums = http
+    .get(format!("https://downloads.rclone.org/{version}/SHA256SUMS"))
+    .send()
+    .await
+    .map_err(|e| e.to_string())?
+    .text()
+    .await
+    .map_err(|e| e.to_string())?;
+  let expected = sums
+    .lines()
+    .find_map(|l| {
+      let mut parts = l.split_whitespace();
+      let hash = parts.next()?;
+      (parts.next()? == file && hash.len() == 64).then(|| hash.to_lowercase())
+    })
+    .ok_or("rclone checksum not found")?;
+  let bytes = http
+    .get(format!("https://downloads.rclone.org/{version}/{file}"))
+    .send()
+    .await
+    .map_err(|e| e.to_string())?
+    .bytes()
+    .await
+    .map_err(|e| e.to_string())?;
+  let got: String = Sha256::digest(&bytes)
+    .iter()
+    .map(|b| format!("{b:02x}"))
+    .collect();
+  if got != expected {
+    return Err(err("MULTIFACE_DRIVE_RCLONE_CHECKSUM"));
+  }
+  let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+  let want = if cfg!(windows) {
+    "rclone.exe"
+  } else {
+    "rclone"
+  };
+  let mut found = false;
+  for i in 0..zip.len() {
+    let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
+    let name = entry.name().map(|n| n.to_string()).unwrap_or_default();
+    if name.rsplit('/').next() == Some(want) {
+      std::fs::create_dir_all(path.parent().unwrap_or(&dir())).map_err(|e| e.to_string())?;
+      let tmp = path.with_extension("part");
+      let mut out = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+      std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+      drop(out);
+      #[cfg(unix)]
+      {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
+      }
+      std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+      found = true;
+      break;
+    }
+  }
+  if !found {
+    return Err("rclone binary not in archive".into());
+  }
+  log::info!("rclone installed version={version}");
+  Ok(path)
+}
+
+fn hidden(cmd: &mut std::process::Command) {
+  #[cfg(windows)]
+  {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000);
+  }
+  let _ = cmd;
+}
+
+fn obscure(rclone: &PathBuf, value: &str) -> Result<String, String> {
+  let mut cmd = std::process::Command::new(rclone);
+  cmd.args(["obscure", "-"]);
+  hidden(&mut cmd);
+  cmd.stdin(std::process::Stdio::piped());
+  cmd.stdout(std::process::Stdio::piped());
+  cmd.stderr(std::process::Stdio::null());
+  let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+  {
+    use std::io::Write;
+    let mut stdin = child.stdin.take().ok_or("no stdin")?;
+    stdin
+      .write_all(value.as_bytes())
+      .map_err(|e| e.to_string())?;
+  }
+  let out = child.wait_with_output().map_err(|e| e.to_string())?;
+  let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+  if s.is_empty() {
+    return Err("rclone obscure failed".into());
+  }
+  Ok(s)
+}
+
+fn port_free(port: u16) -> bool {
+  port != 0 && std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
+fn free_port() -> Result<u16, String> {
+  let l = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+  Ok(l.local_addr().map_err(|e| e.to_string())?.port())
+}
+
+/// The salt rclone crypt adds to the password: the same on every PC for the
+/// same password, so any PC can read what another wrote.
+fn salt_for(password: &str) -> String {
+  Sha256::digest(format!("multiface-drive-salt:{password}").as_bytes())
+    .iter()
+    .map(|b| format!("{b:02x}"))
+    .collect()
+}
+
+fn kill_stale_rclone() {
+  let pid_file = dir().join("rclone.pid");
+  if let Some(pid) = std::fs::read_to_string(&pid_file)
+    .ok()
+    .and_then(|s| s.trim().parse::<u32>().ok())
+  {
+    let sys = crate::proxy_storage::process_table(
+      sysinfo::RefreshKind::nothing().with_processes(sysinfo::ProcessRefreshKind::nothing()),
+    );
+    if let Some(p) = sys.process(sysinfo::Pid::from_u32(pid)) {
+      if p.name().to_string_lossy().to_lowercase().contains("rclone") {
+        p.kill();
+      }
+    }
+  }
+  let _ = std::fs::remove_file(pid_file);
+}
+
+// ------------------------------------------------------------ start / stop
+
+async fn start_services(app_handle: &tauri::AppHandle) -> Result<(), String> {
+  if RUNNING.lock().map(|r| r.is_some()).unwrap_or(false) {
+    return Ok(());
+  }
+  let c = load();
+  let secret = get_secret("client_secret").ok_or_else(|| err("MULTIFACE_DRIVE_NOT_AUTHORIZED"))?;
+  let token = get_secret("token").ok_or_else(|| err("MULTIFACE_DRIVE_NOT_AUTHORIZED"))?;
+  let password = get_secret("password").ok_or_else(|| err("MULTIFACE_DRIVE_NO_PASSWORD"))?;
+  let rclone = ensure_rclone().await?;
+  let pw = obscure(&rclone, &password)?;
+  let salt = obscure(&rclone, &salt_for(&password))?;
+
+  // Keys for this run only: both servers live on this PC and die with it.
+  let access = random_hex(10);
+  let secret_key = random_hex(20);
+  let sync_token = random_hex(32);
+  kill_stale_rclone();
+  std::thread::sleep(std::time::Duration::from_millis(300));
+  let mut cfg = load();
+  if !port_free(cfg.s3_port) {
+    cfg.s3_port = free_port()?;
+  }
+  if !port_free(cfg.sync_port) || cfg.sync_port == cfg.s3_port {
+    cfg.sync_port = free_port()?;
+  }
+  save(&cfg)?;
+  let (s3_port, sync_port) = (cfg.s3_port, cfg.sync_port);
+
+  let cache = crate::app_dirs::cache_dir().join("multiface-drive");
+  let _ = std::fs::create_dir_all(&cache);
+  let mut cmd = std::process::Command::new(&rclone);
+  cmd.args(drive::rclone_serve_args(
+    s3_port,
+    &access,
+    &secret_key,
+    &cache.to_string_lossy(),
+  ));
+  for (k, v) in drive::rclone_env(&c.client_id, &secret, &token, &pw, &salt) {
+    cmd.env(k, v);
+  }
+  // rclone may try to save a refreshed token; there is no config file to save to.
+  cmd.env("RCLONE_CONFIG", dir().join("rclone-unused.conf"));
+  cmd.stdout(std::process::Stdio::null());
+  cmd.stderr(std::process::Stdio::null());
+  hidden(&mut cmd);
+  let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+  let _ = std::fs::write(dir().join("rclone.pid"), child.id().to_string());
+  log::info!("rclone started pid={} port={s3_port}", child.id());
+
+  // Wait for rclone to listen.
+  let mut ready = false;
+  for _ in 0..100 {
+    if tokio::net::TcpStream::connect(("127.0.0.1", s3_port))
+      .await
+      .is_ok()
+    {
+      ready = true;
+      break;
+    }
+    if let Ok(Some(_)) = child.try_wait() {
+      break;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+  }
+  if !ready {
+    let _ = child.kill();
+    return Err(err("MULTIFACE_DRIVE_RCLONE_FAILED"));
+  }
+
+  let config = donut_sync::config::Config {
+    sync_token: Some(sync_token.clone()),
+    s3_endpoint: Some(format!("http://127.0.0.1:{s3_port}")),
+    s3_region: Some("us-east-1".into()),
+    s3_access_key_id: Some(access),
+    s3_secret_access_key: Some(secret_key),
+    s3_bucket: Some(drive::BUCKET.into()),
+    s3_force_path_style: Some("true".into()),
+    ..Default::default()
+  };
+  if let Err(e) = donut_sync::validate_env(&config) {
+    let _ = child.kill();
+    return Err(e);
+  }
+  let state = match donut_sync::build_state(&config).await {
+    Ok(s) => s,
+    Err(e) => {
+      let _ = child.kill();
+      log::warn!("Drive sync server failed to start err=\"{e}\"");
+      return Err(err("MULTIFACE_DRIVE_STORAGE_FAILED"));
+    }
+  };
+  let listener = tokio::net::TcpListener::bind(("127.0.0.1", sync_port))
+    .await
+    .map_err(|e| e.to_string())?;
+  let server = tauri::async_runtime::spawn(async move {
+    donut_sync::serve(listener, state, std::future::pending()).await;
+  });
+  log::info!("Drive sync server started port={sync_port}");
+
+  // Point Donut's sync engine at it.
+  let manager = crate::settings_manager::SettingsManager::instance();
+  manager
+    .save_sync_server_url(Some(drive::sync_url(sync_port)))
+    .map_err(|e| e.to_string())?;
+  manager
+    .store_sync_token(app_handle, &sync_token)
+    .await
+    .map_err(|e| e.to_string())?;
+  if crate::cloud_auth::CLOUD_AUTH.is_logged_in().await {
+    let _ = crate::sync::account_server::set_sync_source(
+      app_handle.clone(),
+      crate::sync::account_server::SyncSourceKind::SelfHosted,
+    )
+    .await;
+  }
+  *RUNNING.lock().unwrap_or_else(|p| p.into_inner()) = Some(Running {
+    rclone: child,
+    server,
+  });
+  let app = app_handle.clone();
+  tauri::async_runtime::spawn(async move {
+    crate::sync::start_pipeline(app.clone()).await;
+    // New profiles join sync within a minute of being created.
+    while is_running() {
+      enable_all_profiles(&app).await;
+      tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+    }
+  });
+  set_error(None);
+  Ok(())
+}
+
+/// Turns sync on for every profile that has it off. Drive already encrypts
+/// everything with the backup password, so plain mode is used.
+pub async fn enable_all_profiles(app_handle: &tauri::AppHandle) {
+  let Ok(profiles) = crate::profile::ProfileManager::instance().list_profiles() else {
+    return;
+  };
+  for p in profiles {
+    if p.sync_mode == crate::profile::types::SyncMode::Disabled {
+      if let Err(e) =
+        crate::sync::set_profile_sync_mode(app_handle.clone(), p.id.to_string(), "Regular".into())
+          .await
+      {
+        log::warn!("Drive sync not enabled for profile={} err=\"{e}\"", p.id);
+      }
+    }
+  }
+}
+
+/// Whether Drive sync is running now.
+pub fn is_running() -> bool {
+  RUNNING.lock().map(|r| r.is_some()).unwrap_or(false)
+}
+
+fn stop_services() {
+  if let Some(mut r) = RUNNING.lock().unwrap_or_else(|p| p.into_inner()).take() {
+    r.server.abort();
+    let _ = r.rclone.kill();
+    let _ = std::fs::remove_file(dir().join("rclone.pid"));
+    log::info!("Drive sync stopped");
+  }
+}
+
+#[tauri::command]
+pub async fn multiface_drive_enable(app_handle: tauri::AppHandle) -> Result<DriveStatus, String> {
+  let mut c = load();
+  c.enabled = true;
+  save(&c)?;
+  if let Err(e) = start_services(&app_handle).await {
+    set_error(Some(e.clone()));
+    return Err(e);
+  }
+  Ok(multiface_drive_status())
+}
+
+#[tauri::command]
+pub async fn multiface_drive_disable(app_handle: tauri::AppHandle) -> Result<DriveStatus, String> {
+  let mut c = load();
+  c.enabled = false;
+  save(&c)?;
+  stop_services();
+  let manager = crate::settings_manager::SettingsManager::instance();
+  let _ = manager.save_sync_server_url(None);
+  let _ = manager.remove_sync_token(&app_handle).await;
+  let app = app_handle.clone();
+  tauri::async_runtime::spawn(async move {
+    crate::sync::start_pipeline(app).await;
+  });
+  Ok(multiface_drive_status())
+}
+
+/// Forget the Google sign-in on this PC (the Drive data stays).
+#[tauri::command]
+pub async fn multiface_drive_sign_out(app_handle: tauri::AppHandle) -> Result<DriveStatus, String> {
+  let _ = multiface_drive_disable(app_handle).await;
+  for n in ["token", "client_secret"] {
+    let _ = std::fs::remove_file(secret_path(n));
+  }
+  Ok(multiface_drive_status())
+}
+
+/// Called once at startup: brings sync back up when it was on.
+pub fn start_on_launch(app_handle: tauri::AppHandle) {
+  if !load().enabled {
+    return;
+  }
+  tauri::async_runtime::spawn(async move {
+    // Give the network a moment after login.
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    if let Err(e) = start_services(&app_handle).await {
+      log::warn!("Drive sync did not start err=\"{e}\"");
+      set_error(Some(e));
+    }
+  });
+}

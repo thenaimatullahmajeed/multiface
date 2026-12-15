@@ -214,6 +214,7 @@ mod log_viewer;
 mod main_window;
 mod multiface;
 mod multiface_bench;
+mod multiface_drive;
 mod platform_browser;
 mod portable_update;
 mod process_report;
@@ -3501,6 +3502,7 @@ pub fn run_with_builder(
         STARTUP_SCAN_DONE.wait().await;
         sync::start_pipeline(app_handle_sync).await;
       });
+      multiface_drive::start_on_launch(app.handle().clone());
 
       tauri::async_runtime::spawn(cookie_bot_exit::run_checks());
       // Launches wait briefly for the first look at remote work done while
@@ -3564,6 +3566,12 @@ pub fn run_with_builder(
       multiface_bench::multiface_bench_status,
       multiface_bench::multiface_bench_stop,
       multiface_bench::multiface_bench_history,
+      multiface_drive::multiface_drive_status,
+      multiface_drive::multiface_drive_authorize,
+      multiface_drive::multiface_drive_set_password,
+      multiface_drive::multiface_drive_enable,
+      multiface_drive::multiface_drive_disable,
+      multiface_drive::multiface_drive_sign_out,
       confirm_quit,
       hide_to_tray,
       tray::update_tray_menu,

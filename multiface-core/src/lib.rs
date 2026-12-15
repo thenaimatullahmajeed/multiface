@@ -17,6 +17,7 @@
 //!   per profile.
 
 pub mod bench;
+pub mod drive;
 pub mod duplicates;
 pub mod geo;
 pub mod host;
