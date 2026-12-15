@@ -74,6 +74,7 @@
     "test:table-tools": "node --test src/lib/table-tools.test.mjs src/lib/entity-checks.test.mjs src/components/profile-table/column-fit.test.mjs src/lib/table-views.test.mjs src/lib/relative-time.test.mjs src/lib/interface-zoom.test.mjs"
   },
   "dependencies": {
+    "@crabnebula/tauri-plugin-drag": "2.1.0",
     "@radix-ui/react-checkbox": "^1.4.1",
     "@radix-ui/react-context-menu": "^2.4.1",
     "@radix-ui/react-dropdown-menu": "^2.2.1",

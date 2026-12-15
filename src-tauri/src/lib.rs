@@ -215,6 +215,7 @@ mod main_window;
 mod multiface;
 mod multiface_bench;
 mod multiface_drive;
+mod multiface_repost;
 mod platform_browser;
 mod portable_update;
 mod process_report;
@@ -2609,6 +2610,7 @@ pub fn run_with_builder(
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_fs::init())
     .plugin(tauri_plugin_opener::init())
+    .plugin(tauri_plugin_drag::init())
     .plugin(tauri_plugin_shell::init())
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_macos_permissions::init())
@@ -3572,6 +3574,17 @@ pub fn run_with_builder(
       multiface_drive::multiface_drive_enable,
       multiface_drive::multiface_drive_disable,
       multiface_drive::multiface_drive_sign_out,
+      multiface_repost::multiface_repost_get,
+      multiface_repost::multiface_repost_set,
+      multiface_repost::multiface_repost_global_get,
+      multiface_repost::multiface_repost_global_set,
+      multiface_repost::multiface_groq_add_key,
+      multiface_repost::multiface_groq_remove_key,
+      multiface_repost::multiface_groq_test_key,
+      multiface_repost::multiface_repost_mark,
+      multiface_repost::multiface_repost_choose_title,
+      multiface_repost::multiface_repost_refresh,
+      multiface_repost::multiface_repost_thumb,
       confirm_quit,
       hide_to_tray,
       tray::update_tray_menu,

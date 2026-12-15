@@ -19,6 +19,7 @@ import {
   LuX,
 } from "react-icons/lu";
 import { BenchmarkPanel } from "@/components/multiface/benchmark-panel";
+import { RepostPanel } from "@/components/multiface/repost-panel";
 import { SectionHeader } from "@/components/profile-info/draft-save-bar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -529,6 +530,8 @@ export function MultifacePanel({
           </div>
         </Card>
       </div>
+
+      <RepostPanel profileId={profile.id} />
 
       <BenchmarkPanel
         profileId={profile.id}
