@@ -211,6 +211,13 @@ fn update_item(profile_id: &str, item_id: &str, f: impl FnOnce(&mut QueueItem)) 
 
 // --------------------------------------------------------------- commands
 
+impl RepostView {
+  #[cfg_attr(not(windows), allow(dead_code))]
+  pub fn enabled(&self) -> bool {
+    self.settings.enabled
+  }
+}
+
 #[derive(Serialize)]
 pub struct RepostView {
   settings: RepostSettings,

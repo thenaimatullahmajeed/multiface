@@ -200,6 +200,11 @@ windows = { version = "0.101", features = [
   # installed WinFsp DLL by full path.
   "Win32_Security_Authorization",
   "Win32_System_LibraryLoader",
+  # MultiFace: per-profile taskbar identity (property store, AppUserModelID).
+  "Win32_Storage_EnhancedStorage",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  "Win32_UI_Shell_PropertiesSystem",
 ] }
 # aws-lc (through shadowsocks) assembles its Windows code with NASM. The objects
 # AWS ships in the crate spare every build machine that tool.

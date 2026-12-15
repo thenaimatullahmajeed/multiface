@@ -21,6 +21,7 @@ pub mod drive;
 pub mod duplicates;
 pub mod geo;
 pub mod host;
+pub mod icon;
 pub mod proxy;
 pub mod repost;
 pub mod rng;

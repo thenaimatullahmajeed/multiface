@@ -216,6 +216,9 @@ mod multiface;
 mod multiface_bench;
 mod multiface_drive;
 mod multiface_repost;
+#[cfg(windows)]
+mod multiface_win;
+mod multiface_windows;
 mod platform_browser;
 mod portable_update;
 mod process_report;
@@ -3505,6 +3508,7 @@ pub fn run_with_builder(
         sync::start_pipeline(app_handle_sync).await;
       });
       multiface_drive::start_on_launch(app.handle().clone());
+      multiface_windows::start(app.handle().clone());
 
       tauri::async_runtime::spawn(cookie_bot_exit::run_checks());
       // Launches wait briefly for the first look at remote work done while
@@ -3585,6 +3589,9 @@ pub fn run_with_builder(
       multiface_repost::multiface_repost_choose_title,
       multiface_repost::multiface_repost_refresh,
       multiface_repost::multiface_repost_thumb,
+      multiface_windows::multiface_panel_current,
+      multiface_windows::multiface_panel_open,
+      multiface_windows::multiface_panel_close,
       confirm_quit,
       hide_to_tray,
       tray::update_tray_menu,

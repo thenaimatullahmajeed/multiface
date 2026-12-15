@@ -3,6 +3,7 @@
 // YouTube Studio or Facebook's reel composer. Uploading stays manual.
 
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
+import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import * as React from "react";
 import {
@@ -598,6 +599,13 @@ export function RepostPanel({ profileId }: { profileId: string }) {
               <LuDownload className="size-4" />
             )}{" "}
             Get videos now
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void invoke("multiface_panel_open", { profileId })}
+          >
+            Open side panel
           </Button>
           <span className="text-muted-foreground text-xs">
             {view.known_posts} posts known
