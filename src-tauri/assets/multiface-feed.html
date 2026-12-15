@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MultiFace Autopilot Test Feed</title>
+<style>
+:root{--bg:#0f0f12;--card:#18181d;--line:#26262e;--text:#ececf1;--mute:#9a9aa8;--acc:#7c5cff;--ok:#2ecc71;--warn:#f5a524}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+a{color:inherit;text-decoration:none}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:16px;height:56px;padding:0 20px;background:rgba(15,15,18,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+header b{font-size:17px;letter-spacing:.3px}
+header .search{flex:1;max-width:560px;height:36px;border-radius:18px;border:1px solid var(--line);background:#121216;padding:0 16px;color:var(--mute);display:flex;align-items:center}
+header .tabs a{padding:6px 12px;border-radius:8px;color:var(--mute)}
+header .tabs a.on{background:var(--card);color:var(--text)}
+main{padding:20px}
+/* YouTube-style grid */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:22px 16px}
+.card{cursor:pointer}
+.thumb{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#222}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.thumb .dur{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.8);padding:1px 5px;border-radius:4px;font-size:12px}
+.meta{display:flex;gap:10px;margin-top:10px}
+.av{width:36px;height:36px;border-radius:50%;flex:none}
+.meta .t{font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.meta .s{color:var(--mute);font-size:13px}
+/* watch page */
+.watch{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px}
+.watch video{width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;display:block}
+.watch h1{font-size:20px;margin:12px 0 6px}
+.side .card{display:flex;gap:8px;margin-bottom:10px}
+.side .thumb{width:168px;flex:none;border-radius:8px}
+.comments .c{display:flex;gap:10px;margin:16px 0}
+/* Facebook-style feed */
+.fb{max-width:680px;margin:0 auto}
+.post{background:var(--card);border:1px solid var(--line);border-radius:10px;margin-bottom:16px;overflow:hidden}
+.post .hd{display:flex;gap:10px;align-items:center;padding:12px 14px}
+.post p{margin:0;padding:0 14px 12px}
+.post img,.post video{width:100%;display:block;background:#000}
+.post .ft{display:flex;justify-content:space-around;padding:8px;border-top:1px solid var(--line);color:var(--mute)}
+.theater{position:fixed;inset:0;z-index:20;background:#000;display:flex;align-items:center;justify-content:center}
+.theater video{max-width:100%;max-height:100%}
+/* HUD */
+#hud{position:fixed;right:14px;bottom:14px;z-index:50;width:300px;background:rgba(20,20,26,.95);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:12px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+#hud.min .body{display:none}
+#hud .row{display:flex;justify-content:space-between;margin:3px 0}
+#hud .row span:first-child{color:var(--mute)}
+#hud .state{font-weight:700;color:var(--ok)}
+#hud button{background:var(--acc);border:0;color:#fff;border-radius:7px;padding:6px 10px;cursor:pointer;font-weight:600}
+#hud button.ghost{background:#2a2a33}
+#hud .btns{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+#hud label{display:flex;justify-content:space-between;align-items:center;margin:4px 0;color:var(--mute)}
+#hud input,#hud select{width:110px;background:#111;border:1px solid var(--line);color:var(--text);border-radius:6px;padding:3px 6px}
+#hud .top{display:flex;justify-content:space-between;align-items:center;font-weight:700}
+</style>
+</head>
+<body>
+<header>
+  <b>▶ TestTube</b>
+  <div class="search">Search</div>
+  <nav class="tabs"><a href="#" data-mode="yt">Videos</a> <a href="#" data-mode="fb">Feed</a></nav>
+</header>
+<main id="app"></main>
+
+<div id="hud">
+  <div class="top"><span>MultiFace Autopilot</span><button class="ghost" id="hmin" title="Minimise">–</button></div>
+  <div class="body">
+    <div class="row"><span>State</span><span class="state" id="hstate">idle</span></div>
+    <div class="row"><span>Mode / seed</span><span id="hmode"></span></div>
+    <div class="row"><span>Cycle</span><span id="hcycle">0</span></div>
+    <div class="row"><span>Next step in</span><span id="hnext">–</span></div>
+    <div class="row"><span>Running for</span><span id="hel">0:00:00</span></div>
+    <div class="row"><span>Videos opened</span><span id="hvid">0</span></div>
+    <details><summary style="cursor:pointer;color:var(--mute);margin-top:6px">Settings</summary>
+      <label>Mode <select id="smode"><option value="yt">YouTube-style</option><option value="fb">Facebook-style</option><option value="mix">Mixed</option></select></label>
+      <label>Seed <input id="sseed" type="number"></label>
+      <label>Watch min (s) <input id="swmin" type="number" min="5"></label>
+      <label>Watch max (s) <input id="swmax" type="number" min="5"></label>
+      <label>Stop after (min, 0=never) <input id="shours" type="number" min="0"></label>
+      <label>Quality <select id="sq"><option value="720">720p</option><option value="1080">1080p</option></select></label>
+      <label>Videos play <select id="saud"><option value="1">muted</option><option value="0">with sound</option></select></label>
+      <div class="btns"><button id="sapply" class="ghost">Apply (reload)</button></div>
+    </details>
+    <div class="btns"><button id="hstart">Start</button><button id="hstop" class="ghost">Stop</button><button id="hcopy" class="ghost">Copy log</button></div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+/* ---------- settings from URL (so every browser runs the same thing) ---------- */
+const Q = new URLSearchParams(location.search);
+const S = {
+  mode: Q.get('mode') || 'yt',
+  seed: parseInt(Q.get('seed') || '12345', 10) >>> 0,
+  wmin: Math.max(5, +(Q.get('wmin') || 20)),
+  wmax: Math.max(5, +(Q.get('wmax') || 180)),
+  mins: Math.max(0, +(Q.get('mins') || 0)),
+  q: Q.get('q') === '1080' ? '1080' : '720',
+  muted: Q.get('muted') !== '0',
+  auto: Q.get('autostart') === '1',
+};
+if (S.wmax < S.wmin) S.wmax = S.wmin;
+
+/* ---------- seeded random: same seed = same decisions in every browser ---------- */
+let st = S.seed || 1;
+const rnd = () => { st |= 0; st = st + 0x6D2B79F5 | 0; let t = Math.imul(st ^ st >>> 15, 1 | st); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const between = (a, b) => a + (b - a) * rnd();
+const int = (a, b) => Math.floor(between(a, b + 1));
+const pick = a => a[Math.floor(rnd() * a.length)];
+/* content uses its own fixed RNG so the page looks the same no matter where the loop is */
+let cs = 987654;
+const crnd = () => { cs = (cs * 1664525 + 1013904223) >>> 0; return cs / 4294967296; };
+const cpick = a => a[Math.floor(crnd() * a.length)];
+
+/* ---------- content ---------- */
+const CLIPS = ['clip1','clip2','clip3','clip4','clip5','clip6'];
+const HD = ['hd1','hd2'];
+const src = n => 'v/' + (S.q === '1080' ? HD[n % 2] : CLIPS[n % CLIPS.length]) + '.webm';
+const thumb = n => 't/' + CLIPS[n % CLIPS.length] + '-' + [2, 9, 15][Math.floor(n / CLIPS.length) % 3] + '.jpg';
+const BIG = ['t/big-hd1.jpg','t/big-hd2.jpg','t/big-clip3.jpg','t/big-clip5.jpg'];
+const W1 = ['How','Why','Inside','The truth about','Building','Exploring','Testing','Watching','10 facts about','A day with'];
+const W2 = ['black holes','the deep ocean','Mars rovers','old engines','city lights','fractals','tiny robots','solar storms','glass art','night trains'];
+const CH = ['Orbit Lab','Deep Field','Slow Science','Pixel Garage','Night Shift','Wide Angle','Field Notes','Quiet Hours'];
+const COL = ['#7c5cff','#ff6b6b','#2ecc71','#f5a524','#3fa7ff','#e056fd','#00cec9'];
+const items = [];
+function makeItem(i) {
+  return { i, title: cpick(W1) + ' ' + cpick(W2), ch: cpick(CH), col: cpick(COL),
+    views: (1 + Math.floor(crnd() * 900)) + 'K views', age: (1 + Math.floor(crnd() * 11)) + ' months ago',
+    dur: Math.floor(4 + crnd() * 20) + ':' + String(Math.floor(crnd() * 60)).padStart(2, '0') };
+}
+const more = n => { const s = items.length; for (let k = 0; k < n; k++) items.push(makeItem(s + k)); };
+more(48);
+
+const app = document.getElementById('app');
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const cardHTML = it => `<a class="card" data-v="${it.i}" href="#watch/${it.i}"><div class="thumb"><img loading="lazy" src="${thumb(it.i)}" alt=""><span class="dur">${it.dur}</span></div><div class="meta"><div class="av" style="background:${it.col}"></div><div><div class="t">${esc(it.title)}</div><div class="s">${it.ch}<br>${it.views} · ${it.age}</div></div></div></a>`;
+
+function renderGrid() {
+  app.innerHTML = '<div class="grid" id="grid">' + items.map(cardHTML).join('') + '</div>';
+}
+function appendGrid(n) {
+  const s = items.length; more(n);
+  document.getElementById('grid')?.insertAdjacentHTML('beforeend', items.slice(s).map(cardHTML).join(''));
+}
+function renderWatch(i) {
+  const it = items[i] || makeItem(i);
+  const side = Array.from({ length: 14 }, (_, k) => items[(i + 1 + k * 3) % items.length]);
+  const comments = Array.from({ length: 12 }, (_, k) => `<div class="c"><div class="av" style="background:${COL[k % COL.length]}"></div><div><b>@viewer${(i * 7 + k) % 97}</b><div>${esc(W1[k % W1.length] + ' ' + W2[(i + k) % W2.length])} — great video.</div></div></div>`).join('');
+  app.innerHTML = `<div class="watch"><div><video id="player" src="${src(i)}" autoplay loop playsinline ${S.muted ? 'muted' : ''} controls></video><h1>${esc(it.title)}</h1><div class="s" style="color:var(--mute)">${it.ch} · ${it.views} · ${it.age}</div><div class="comments"><h3>Comments</h3>${comments}</div></div><div class="side">${side.map(cardHTML).join('')}</div></div>`;
+  window.scrollTo(0, 0);
+}
+function postHTML(it) {
+  const kind = it.i % 3; // 0 video, 1 big image, 2 text + image
+  const media = kind === 0
+    ? `<video class="inline" data-v="${it.i}" src="${src(it.i)}" loop playsinline muted preload="none" poster="${thumb(it.i)}"></video>`
+    : `<img loading="lazy" src="${kind === 1 ? BIG[it.i % BIG.length] : thumb(it.i)}" alt="">`;
+  return `<div class="post" data-v="${it.i}" data-kind="${kind}"><div class="hd"><div class="av" style="background:${it.col}"></div><div><b>${it.ch}</b><div class="s" style="color:var(--mute)">${it.age}</div></div></div><p>${esc(it.title)}. ${esc(cpick(W1))} ${esc(cpick(W2))}, more soon.</p>${media}<div class="ft"><span>Like</span><span>Comment</span><span>Share</span></div></div>`;
+}
+function renderFeed() { app.innerHTML = '<div class="fb" id="fb">' + items.map(postHTML).join('') + '</div>'; watchInline(); }
+function appendFeed(n) { const s = items.length; more(n); document.getElementById('fb')?.insertAdjacentHTML('beforeend', items.slice(s).map(postHTML).join('')); watchInline(); }
+
+/* Facebook-like: inline videos play while on screen */
+let io;
+function watchInline() {
+  io?.disconnect();
+  io = new IntersectionObserver(es => es.forEach(e => {
+    const v = e.target;
+    if (e.intersectionRatio > 0.6) { v.preload = 'auto'; v.play().catch(() => {}); } else v.pause();
+  }), { threshold: [0, 0.6, 1] });
+  document.querySelectorAll('video.inline').forEach(v => io.observe(v));
+}
+function openTheater(i) {
+  closeTheater();
+  const d = document.createElement('div'); d.className = 'theater'; d.id = 'theater';
+  d.innerHTML = `<video src="${src(i)}" autoplay loop playsinline ${S.muted ? 'muted' : ''} controls></video>`;
+  document.body.appendChild(d); history.pushState({ th: i }, '', '#theater/' + i);
+}
+function closeTheater() { const d = document.getElementById('theater'); if (d) { d.querySelector('video')?.pause(); d.remove(); } }
+
+/* ---------- router ---------- */
+let view = S.mode === 'fb' ? 'fb' : 'yt';
+function route() {
+  const h = location.hash;
+  document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.mode === view));
+  if (h.startsWith('#watch/')) { closeTheater(); renderWatch(+h.slice(7)); return; }
+  if (h.startsWith('#theater/')) return;
+  closeTheater();
+  if (view === 'fb') { if (!document.getElementById('fb')) renderFeed(); }
+  else if (!document.getElementById('grid')) renderGrid();
+}
+window.addEventListener('popstate', route);
+window.addEventListener('hashchange', route);
+document.querySelectorAll('.tabs a').forEach(a => a.onclick = e => { e.preventDefault(); view = a.dataset.mode; app.innerHTML = ''; history.pushState(null, '', location.pathname + location.search); route(); });
+app.addEventListener('click', e => {
+  const p = e.target.closest('.post[data-kind="0"] video'); if (p && view === 'fb') { e.preventDefault(); openTheater(+p.dataset.v); }
+});
+route();
+
+/* ---------- smooth, human-ish scroll (real compositor work, like a person) ---------- */
+function scrollBy(px, ms) {
+  return new Promise(res => {
+    const y0 = window.scrollY, t0 = performance.now();
+    const ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    const step = now => {
+      if (!running) return res();
+      const t = Math.min(1, (now - t0) / ms);
+      window.scrollTo(0, y0 + px * ease(t));
+      t < 1 ? requestAnimationFrame(step) : res();
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+/* ---------- the autopilot loop ---------- */
+let running = false, cycle = 0, opened = 0, started = 0, nextAt = 0, stateTxt = 'idle';
+const log = [];
+const note = m => { const t = new Date().toISOString().slice(11, 19); log.push(t + ' ' + m); if (log.length > 2000) log.shift(); stateTxt = m; };
+const sleep = s => new Promise(res => {
+  nextAt = Date.now() + s * 1000;
+  const tick = () => { if (!running || Date.now() >= nextAt) return res(); setTimeout(tick, 250); };
+  tick();
+});
+const timeUp = () => S.mins > 0 && Date.now() - started > S.mins * 60000;
+
+async function scrollFeed() {
+  const n = int(3, 12);
+  for (let k = 0; k < n && running; k++) {
+    const down = rnd() < 0.88;               // mostly down, sometimes a little back up
+    const px = (down ? 1 : -0.4) * between(250, 900);
+    await scrollBy(px, between(350, 1400));
+    if (document.body.scrollHeight - window.scrollY < innerHeight * 3) view === 'fb' ? appendFeed(18) : appendGrid(24);
+    await sleep(between(0.6, rnd() < 0.15 ? 9 : 3.5)); // usually short reads, sometimes a long stop
+  }
+}
+function visible(sel) {
+  return [...document.querySelectorAll(sel)].filter(el => { const r = el.getBoundingClientRect(); return r.top > 60 && r.bottom < innerHeight; });
+}
+async function ytCycle() {
+  if (location.hash) { history.back(); await sleep(1); }
+  view = 'yt'; route();
+  note('scrolling feed'); await scrollFeed(); if (!running) return;
+  const cards = visible('#grid .card'); if (!cards.length) return;
+  const c = pick(cards); const i = +c.dataset.v;
+  note('opening video #' + i); location.hash = '#watch/' + i; opened++;
+  const watch = between(S.wmin, S.wmax);
+  note('watching ' + Math.round(watch) + 's');
+  const t0 = Date.now();
+  while (running && Date.now() - t0 < watch * 1000) {
+    await sleep(Math.min(between(8, 30), watch - (Date.now() - t0) / 1000));
+    if (running && rnd() < 0.25) { await scrollBy(between(200, 700), between(500, 1200)); await sleep(between(2, 6)); await scrollBy(-window.scrollY, 800); }
+  }
+  if (!running) return;
+  note('back to feed'); history.back(); await sleep(between(1, 3));
+}
+async function fbCycle() {
+  if (location.hash.startsWith('#watch')) { history.back(); await sleep(1); }
+  view = 'fb'; route();
+  note('scrolling feed'); await scrollFeed(); if (!running) return;
+  const vids = visible('#fb video.inline');
+  if (vids.length && rnd() < 0.55) {
+    const v = pick(vids); const i = +v.dataset.v; const watch = between(S.wmin, S.wmax);
+    if (rnd() < 0.5) { note('watching inline #' + i + ' ' + Math.round(watch) + 's'); opened++; await sleep(watch); }
+    else { note('opening video #' + i + ' ' + Math.round(watch) + 's'); openTheater(i); opened++; await sleep(watch); if (running) { note('back to feed'); history.back(); await sleep(between(1, 3)); } }
+  } else { note('reading a post'); await sleep(between(3, 15)); }
+}
+async function loop() {
+  started = Date.now(); cycle = 0; opened = 0;
+  note('starting (seed ' + S.seed + ')'); await sleep(between(2, 8));
+  while (running && !timeUp()) {
+    cycle++;
+    const m = S.mode === 'mix' ? (rnd() < 0.5 ? 'yt' : 'fb') : S.mode;
+    try { await (m === 'fb' ? fbCycle() : ytCycle()); } catch (e) { note('error: ' + e.message); await sleep(3); }
+  }
+  if (timeUp()) note('finished: time limit reached');
+  running = false; document.querySelectorAll('video').forEach(v => v.pause());
+}
+
+/* ---------- HUD ---------- */
+const $ = id => document.getElementById(id);
+const fmt = ms => { const s = Math.floor(ms / 1000); return Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+$('hmode').textContent = S.mode + ' / ' + S.seed;
+$('smode').value = S.mode; $('sseed').value = S.seed; $('swmin').value = S.wmin; $('swmax').value = S.wmax; $('shours').value = S.mins; $('sq').value = S.q; $('saud').value = S.muted ? '1' : '0';
+setInterval(() => {
+  $('hstate').textContent = running ? stateTxt : (stateTxt.startsWith('finished') ? stateTxt : 'stopped');
+  $('hstate').style.color = running ? 'var(--ok)' : 'var(--warn)';
+  $('hcycle').textContent = cycle; $('hvid').textContent = opened;
+  $('hnext').textContent = running ? Math.max(0, Math.ceil((nextAt - Date.now()) / 1000)) + 's' : '–';
+  $('hel').textContent = running ? fmt(Date.now() - started) : $('hel').textContent;
+}, 500);
+$('hstart').onclick = () => { if (running) return; running = true; loop(); };
+$('hstop').onclick = () => { running = false; note('stopped by user'); document.querySelectorAll('video').forEach(v => v.pause()); };
+$('hmin').onclick = () => $('hud').classList.toggle('min');
+$('hcopy').onclick = () => {
+  const txt = `MultiFace Autopilot log\nUA: ${navigator.userAgent}\nmode=${S.mode} seed=${S.seed} watch=${S.wmin}-${S.wmax}s q=${S.q}\ncycles=${cycle} videos=${opened} ran=${$('hel').textContent}\n\n` + log.join('\n');
+  navigator.clipboard?.writeText(txt).then(() => { $('hcopy').textContent = 'Copied'; setTimeout(() => $('hcopy').textContent = 'Copy log', 1500); });
+};
+$('sapply').onclick = () => {
+  const p = new URLSearchParams({ mode: $('smode').value, seed: $('sseed').value, wmin: $('swmin').value, wmax: $('swmax').value, mins: $('shours').value, q: $('sq').value, muted: $('saud').value });
+  location.href = location.pathname + '?' + p.toString();
+};
+if (S.auto) { running = true; loop(); }
+})();
+</script>
+</body>
+</html>

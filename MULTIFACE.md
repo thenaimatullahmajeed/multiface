@@ -94,3 +94,10 @@ Code: `multiface-core/src/drive.rs`, `src-tauri/src/multiface_drive.rs`, `src/co
 ## Repost core (v1.2, panel comes next)
 
 `multiface-core/src/repost.rs`: day's pick rules (Recent default, Recent hits, All-time, Hidden gems, Mix, fallback), caption → title/file name, per-account folders, metadata cleaner arguments and the upload checker.
+
+## v1.3
+
+- Repost: per-profile settings, Groq keys (+ with rotation), fetch from Instagram/TikTok with the profile's own login and proxy, download, metadata cleaner + checker (ffmpeg from gyan.dev, checksum-verified), queue with drag-out, YT/FB ticks, copy buttons. Code: `src-tauri/src/multiface_repost.rs`, `src/components/multiface/repost-panel.tsx`.
+- Side panel window beside the browser on YouTube Studio / Meta Business Suite (window title), plus "Open side panel" by hand. Code: `src-tauri/src/multiface_windows.rs`, `src/components/multiface/repost-side-panel.tsx`.
+- Taskbar: each profile its own taskbar group, initials icon, name in the title. Code: `multiface-core/src/icon.rs`, `src-tauri/src/multiface_win.rs`.
+- Auto-scroll for any page (mouse wheel, Esc stops) and the test feed served by the app on 127.0.0.1. Code: `src-tauri/src/multiface_feed.rs`.

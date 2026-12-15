@@ -19,11 +19,13 @@ use windows::Win32::System::Com::StructuredStorage::{
 };
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Variant::VT_LPWSTR;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
   CreateIconFromResourceEx, EnumWindows, GetForegroundWindow, GetWindow, GetWindowRect,
-  GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, SendMessageW,
-  SetWindowTextW, GW_OWNER, HICON, ICON_BIG, ICON_SMALL, LR_DEFAULTCOLOR, WM_SETICON,
+  GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
+  SendMessageW, SetWindowTextW, GW_OWNER, HICON, ICON_BIG, ICON_SMALL, LR_DEFAULTCOLOR,
+  WM_MOUSEWHEEL, WM_SETICON,
 };
 
 #[derive(Debug, Clone)]
@@ -183,4 +185,19 @@ pub fn set_taskbar_identity(
     store.Commit().map_err(|e| e.to_string())?;
   }
   Ok(())
+}
+
+/// A mouse-wheel turn at screen point (x, y), sent to the window the way the
+/// mouse sends it. Negative `delta` scrolls down (120 = one notch).
+pub fn wheel(hwnd: isize, delta: i16, x: i32, y: i32) {
+  let wparam = ((delta as u16 as u32) << 16) as usize;
+  let lparam = (((y as u16 as u32) << 16) | (x as u16 as u32)) as isize;
+  unsafe {
+    let _ = PostMessageW(Some(h(hwnd)), WM_MOUSEWHEEL, WPARAM(wparam), LPARAM(lparam));
+  }
+}
+
+/// Whether Esc is held down right now.
+pub fn esc_pressed() -> bool {
+  (unsafe { GetAsyncKeyState(VK_ESCAPE.0 as i32) } as u16) & 0x8000 != 0
 }

@@ -145,18 +145,29 @@ export const TEST_PAGES = [
 
 // ---------- Autopilot Test Feed + Benchmark mode ----------
 
-export const FEED_URL =
-  "https://thenaimatullahmajeed.github.io/multiface-releases/feed/";
+export const feedBase = () => invoke<string>("multiface_feed_base");
 
-export function feedUrl(opts: {
-  mode: "yt" | "fb" | "mix";
-  seed: number;
-  wmin: number;
-  wmax: number;
-  mins: number;
-  q: "720" | "1080";
-  autostart: boolean;
-}) {
+export const autoscrollStart = (
+  profileId: string,
+  speed: number,
+  pauses: boolean,
+) => invoke<void>("multiface_autoscroll_start", { profileId, speed, pauses });
+export const autoscrollStop = () => invoke<void>("multiface_autoscroll_stop");
+export const autoscrollStatus = () =>
+  invoke<string | null>("multiface_autoscroll_status");
+
+export function feedUrl(
+  base: string,
+  opts: {
+    mode: "yt" | "fb" | "mix";
+    seed: number;
+    wmin: number;
+    wmax: number;
+    mins: number;
+    q: "720" | "1080";
+    autostart: boolean;
+  },
+) {
   const p = new URLSearchParams({
     mode: opts.mode,
     seed: String(opts.seed),
@@ -166,7 +177,7 @@ export function feedUrl(opts: {
     q: opts.q,
     autostart: opts.autostart ? "1" : "0",
   });
-  return `${FEED_URL}?${p.toString()}`;
+  return `${base}?${p.toString()}`;
 }
 
 export interface BenchSample {

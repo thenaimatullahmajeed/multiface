@@ -138,6 +138,54 @@ pub fn multiface_panel_close(app_handle: tauri::AppHandle) {
   hide(&app_handle);
 }
 
+// ------------------------------------------------------------- auto-scroll
+
+static SCROLL: Mutex<Option<(String, std::sync::Arc<std::sync::atomic::AtomicBool>)>> =
+  Mutex::new(None);
+
+/// Which profile is auto-scrolling now, if any.
+#[tauri::command]
+pub fn multiface_autoscroll_status() -> Option<String> {
+  SCROLL
+    .lock()
+    .ok()
+    .and_then(|s| s.as_ref().map(|(id, _)| id.clone()))
+}
+
+#[tauri::command]
+pub fn multiface_autoscroll_stop() {
+  if let Some((_, stop)) = SCROLL.lock().unwrap_or_else(|e| e.into_inner()).take() {
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+  }
+}
+
+/// Scrolls the profile's browser window down with the mouse wheel, like a
+/// person reading: `speed` 1 (slow) to 3 (fast), optional random pauses.
+/// Works on whatever page is open. Esc, Stop, or closing the profile ends it.
+#[tauri::command]
+pub fn multiface_autoscroll_start(
+  profile_id: String,
+  speed: u32,
+  pauses: bool,
+) -> Result<(), String> {
+  multiface_autoscroll_stop();
+  #[cfg(not(windows))]
+  {
+    let _ = (profile_id, speed, pauses);
+    Err(serde_json::json!({ "code": "MULTIFACE_WINDOWS_ONLY" }).to_string())
+  }
+  #[cfg(windows)]
+  {
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    *SCROLL.lock().unwrap_or_else(|e| e.into_inner()) = Some((profile_id.clone(), stop.clone()));
+    std::thread::Builder::new()
+      .name("multiface-autoscroll".into())
+      .spawn(move || watch::autoscroll(profile_id, speed.clamp(1, 3), pauses, stop))
+      .map_err(|e| e.to_string())?;
+    Ok(())
+  }
+}
+
 /// Titles of the pages the panel belongs to.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn is_upload_page(title: &str) -> bool {
@@ -298,6 +346,75 @@ mod watch {
         _ => hide(&app),
       }
     }
+  }
+
+  pub fn autoscroll(
+    profile_id: String,
+    speed: u32,
+    pauses: bool,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+  ) {
+    use std::sync::atomic::Ordering;
+    let mut rng = multiface_core::rng::Rng::from_entropy();
+    let mut steps: u32 = 0;
+    log::info!("Auto-scroll started profile={profile_id}");
+    while !stop.load(Ordering::Relaxed) {
+      if win::esc_pressed() {
+        break;
+      }
+      let map = running_profiles();
+      let pids: HashSet<u32> = map
+        .iter()
+        .filter(|(_, r)| r.id == profile_id)
+        .map(|(p, _)| *p)
+        .collect();
+      if pids.is_empty() {
+        break;
+      }
+      let wins = win::windows_of(&pids);
+      let fg = win::foreground();
+      let target = wins
+        .iter()
+        .find(|w| fg.as_ref().map(|f| f.hwnd == w.hwnd).unwrap_or(false))
+        .or_else(|| wins.first());
+      if let Some(w) = target {
+        let (l, t, r, b) = w.rect;
+        let x = l + (r - l) / 2;
+        let y = t + (b - t) * 3 / 5;
+        let notches = rng.range_u32(1, 1 + speed);
+        for _ in 0..notches {
+          win::wheel(w.hwnd, -120, x, y);
+          std::thread::sleep(Duration::from_millis(rng.range_u32(30, 90) as u64));
+        }
+      }
+      steps += 1;
+      let base = match speed {
+        1 => (900, 2200),
+        2 => (500, 1400),
+        _ => (250, 800),
+      };
+      let mut wait = rng.range_u32(base.0, base.1) as u64;
+      if pauses && steps % rng.range_u32(6, 14).max(1) == 0 {
+        wait += rng.range_u32(2000, 9000) as u64;
+      }
+      // Sleep in short slices so Esc and Stop answer quickly.
+      let until = Instant::now() + Duration::from_millis(wait);
+      while Instant::now() < until {
+        if stop.load(Ordering::Relaxed) || win::esc_pressed() {
+          break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+      }
+    }
+    let mut s = SCROLL.lock().unwrap_or_else(|e| e.into_inner());
+    if s
+      .as_ref()
+      .map(|(id, st)| id == &profile_id && std::sync::Arc::ptr_eq(st, &stop))
+      .unwrap_or(false)
+    {
+      *s = None;
+    }
+    log::info!("Auto-scroll stopped profile={profile_id}");
   }
 
   fn repost_on(profile_id: &str) -> bool {

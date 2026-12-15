@@ -11,6 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
+  autoscrollStart,
+  autoscrollStatus,
+  autoscrollStop,
   type BenchResult,
   type BenchSample,
   type BenchStatus,
@@ -20,6 +23,7 @@ import {
   benchStart,
   benchStatus,
   benchStop,
+  feedBase,
   feedUrl,
 } from "@/lib/multiface";
 import { showErrorToast, showSuccessToast } from "@/lib/toast-utils";
@@ -116,7 +120,25 @@ export function BenchmarkPanel({
   const [result, setResult] = React.useState<BenchResult | null>(null);
   const [history, setHistory] = React.useState<BenchSummary[]>([]);
 
-  const url = feedUrl({
+  const [base, setBase] = React.useState("");
+  const [scrollSpeed, setScrollSpeed] = React.useState(2);
+  const [scrollPauses, setScrollPauses] = React.useState(true);
+  const [scrolling, setScrolling] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    void feedBase()
+      .then(setBase)
+      .catch(() => {});
+    const t = window.setInterval(
+      () =>
+        void autoscrollStatus()
+          .then(setScrolling)
+          .catch(() => {}),
+      1000,
+    );
+    return () => window.clearInterval(t);
+  }, []);
+
+  const url = feedUrl(base, {
     mode,
     seed,
     wmin,
@@ -186,8 +208,8 @@ export function BenchmarkPanel({
         <p className="text-muted-foreground text-sm">
           A self-driving test site: scrolls a feed, opens a random video,
           watches a random time, goes back, again. The same seed gives the same
-          steps in every browser, so open the same link in ixBrowser for a fair
-          comparison.
+          steps in every browser, so open the same link in ixBrowser (on this
+          PC, while MultiFace is open) for a fair comparison.
         </p>
         <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
           <label className="flex flex-col gap-1">
@@ -254,6 +276,55 @@ export function BenchmarkPanel({
           <Button size="sm" variant="outline" onClick={() => void copy(url)}>
             <LuCopy className="size-4" /> Copy link (for ixBrowser)
           </Button>
+        </div>
+
+        <div className="flex flex-col gap-2 rounded-md bg-foreground/5 p-3 text-sm">
+          <div className="font-medium">Auto-scroll (any page)</div>
+          <p className="text-muted-foreground text-xs">
+            Scrolls whatever page is open in this profile with the mouse wheel,
+            like a person reading. Press Esc or Stop to end it. Windows only.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              className="h-8 rounded-md bg-foreground/5 px-2"
+              value={scrollSpeed}
+              onChange={(e) => setScrollSpeed(Number(e.target.value))}
+            >
+              <option value={1}>Slow</option>
+              <option value={2}>Medium</option>
+              <option value={3}>Fast</option>
+            </select>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                checked={scrollPauses}
+                onCheckedChange={(v) => setScrollPauses(v === true)}
+              />
+              Random pauses
+            </div>
+            {scrolling === profileId ? (
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => void autoscrollStop()}
+              >
+                <LuSquare className="size-4" /> Stop scrolling
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                disabled={!isRunning}
+                onClick={async () => {
+                  try {
+                    await autoscrollStart(profileId, scrollSpeed, scrollPauses);
+                  } catch (e) {
+                    showErrorToast(String(e));
+                  }
+                }}
+              >
+                <LuPlay className="size-4" /> Start scrolling
+              </Button>
+            )}
+          </div>
         </div>
 
         <div className="mt-2 grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">

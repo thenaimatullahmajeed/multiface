@@ -215,6 +215,7 @@ mod main_window;
 mod multiface;
 mod multiface_bench;
 mod multiface_drive;
+mod multiface_feed;
 mod multiface_repost;
 #[cfg(windows)]
 mod multiface_win;
@@ -3592,6 +3593,10 @@ pub fn run_with_builder(
       multiface_windows::multiface_panel_current,
       multiface_windows::multiface_panel_open,
       multiface_windows::multiface_panel_close,
+      multiface_windows::multiface_autoscroll_start,
+      multiface_windows::multiface_autoscroll_stop,
+      multiface_windows::multiface_autoscroll_status,
+      multiface_feed::multiface_feed_base,
       confirm_quit,
       hide_to_tray,
       tray::update_tray_menu,
