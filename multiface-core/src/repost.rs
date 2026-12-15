@@ -125,13 +125,13 @@ fn passes(rule: &Rule, it: &Item) -> bool {
 fn ranked<'a>(preset: Preset, rule: &Rule, items: &[&'a Item], now: u64) -> Vec<&'a Item> {
   let mut v: Vec<&Item> = items.to_vec();
   match preset {
-    Preset::Recent => v.sort_by(|a, b| b.posted_at.cmp(&a.posted_at)),
+    Preset::Recent => v.sort_by_key(|i| std::cmp::Reverse(i.posted_at)),
     Preset::RecentHits => {
       let from = now.saturating_sub(rule.hits_days.max(1) as u64 * DAY);
       v.retain(|i| i.posted_at >= from);
-      v.sort_by(|a, b| b.views.cmp(&a.views));
+      v.sort_by_key(|i| std::cmp::Reverse(i.views));
     }
-    Preset::AllTime => v.sort_by(|a, b| b.views.cmp(&a.views)),
+    Preset::AllTime => v.sort_by_key(|i| std::cmp::Reverse(i.views)),
     Preset::HiddenGems => {
       let before = now.saturating_sub(GEM_MIN_AGE_DAYS * DAY);
       v.retain(|i| i.posted_at <= before && i.views > 0);
