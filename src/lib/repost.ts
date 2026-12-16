@@ -132,6 +132,8 @@ const MESSAGES: Record<string, string> = {
   MULTIFACE_REPOST_DOWNLOAD_FAILED: "The download failed. Try again later.",
   MULTIFACE_REPOST_FFMPEG_CHECKSUM:
     "The video tool download was damaged. Check the internet and try again.",
+  MULTIFACE_REPOST_COOKIES_WAIT:
+    "This profile is open: MultiFace takes the sign-in from the open browser within a minute. Wait a moment and try again (or close the profile once).",
   MULTIFACE_GROQ_KEY_EMPTY: "Paste a Groq key.",
   MULTIFACE_GROQ_KEY_BAD: "Groq refused this key.",
 };
@@ -156,3 +158,24 @@ export const PRESET_LABEL: Record<Preset, string> = {
 };
 export const repostThumb = (path: string) =>
   invoke<string | null>("multiface_repost_thumb", { path });
+
+export interface AccountCheck {
+  found: boolean;
+  username: string;
+  full_name: string;
+  posts: number;
+  is_private: boolean;
+  followed: boolean;
+  error: string | null;
+}
+
+export const repostCheckAccount = (
+  profileId: string,
+  source: Source,
+  username: string,
+) =>
+  invoke<AccountCheck>("multiface_repost_check_account", {
+    profileId,
+    source,
+    username,
+  });

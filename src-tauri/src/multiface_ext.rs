@@ -21,8 +21,12 @@ fn manifest(icon: bool) -> serde_json::Value {
     "name": "MultiFace",
     "version": "2.0.0",
     "description": "MultiFace tools for this profile: Repost panel and Auto-scroll.",
-    "permissions": ["activeTab", "scripting"],
-    "host_permissions": ["http://127.0.0.1/*"],
+    "permissions": ["activeTab", "scripting", "cookies", "alarms"],
+    "host_permissions": [
+      "http://127.0.0.1/*",
+      "https://*.instagram.com/*",
+      "https://*.tiktok.com/*"
+    ],
     "background": { "service_worker": "background.js" },
     "action": { "default_title": "MultiFace", "default_popup": "popup.html" },
     "content_scripts": [{

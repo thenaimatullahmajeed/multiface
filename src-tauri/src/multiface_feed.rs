@@ -66,11 +66,34 @@ async fn ensure_asset(rel: &str) -> Option<PathBuf> {
 }
 
 async fn respond(mut sock: tokio::net::TcpStream) {
-  let mut buf = vec![0u8; 8192];
-  let n = match sock.read(&mut buf).await {
+  let mut buf = vec![0u8; 64 * 1024];
+  let mut n = match sock.read(&mut buf).await {
     Ok(n) if n > 0 => n,
     _ => return,
   };
+  // Read the rest of a POST body that came in more than one piece.
+  loop {
+    let text = String::from_utf8_lossy(&buf[..n]).to_string();
+    let Some(head_end) = text.find("\r\n\r\n") else {
+      break;
+    };
+    let want: usize = text[..head_end]
+      .lines()
+      .find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        k.trim()
+          .eq_ignore_ascii_case("content-length")
+          .then(|| v.trim().parse().ok())?
+      })
+      .unwrap_or(0);
+    if n >= head_end + 4 + want || n >= buf.len() {
+      break;
+    }
+    match sock.read(&mut buf[n..]).await {
+      Ok(m) if m > 0 => n += m,
+      _ => break,
+    }
+  }
   let req = String::from_utf8_lossy(&buf[..n]).to_string();
   let mut lines = req.lines();
   let first = lines.next().unwrap_or("");
@@ -300,6 +323,13 @@ async fn api(
           .await
         }
       }
+    }
+    ("POST", "cookies") => {
+      let domain = item(2);
+      if domain == "instagram.com" || domain == "tiktok.com" {
+        rp::remember_cookies(&profile_id, &domain, body.trim());
+      }
+      send_json(sock, &serde_json::json!({ "ok": true })).await;
     }
     ("POST", "refresh") => {
       tauri::async_runtime::spawn(async move {

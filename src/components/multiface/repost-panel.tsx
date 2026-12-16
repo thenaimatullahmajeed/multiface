@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
+  type AccountCheck,
   type GlobalView,
   globalGet,
   globalSet,
@@ -30,6 +31,7 @@ import {
   type Preset,
   type RepostSettings,
   type RepostView,
+  repostCheckAccount,
   repostError,
   repostGet,
   repostRefresh,
@@ -199,6 +201,31 @@ export function RepostPanel({
   const [view, setView] = React.useState<RepostView | null>(null);
   const [draft, setDraft] = React.useState<RepostSettings | null>(null);
   const [dirty, setDirty] = React.useState(false);
+  const [check, setCheck] = React.useState<AccountCheck | null>(null);
+  const [checking, setChecking] = React.useState(false);
+  const source = draft?.source ?? "instagram";
+  const username = draft?.username ?? "";
+
+  React.useEffect(() => {
+    if (!username.trim()) {
+      setCheck(null);
+      return;
+    }
+    let live = true;
+    const t = window.setTimeout(async () => {
+      setChecking(true);
+      try {
+        const r = await repostCheckAccount(profileId, source, username);
+        if (live) setCheck(r);
+      } finally {
+        if (live) setChecking(false);
+      }
+    }, 900);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
+  }, [source, username, profileId]);
 
   const load = React.useCallback(async () => {
     const v = await repostGet(profileId);
@@ -268,6 +295,26 @@ export function RepostPanel({
             onChange={(e) => set({ username: e.target.value })}
           />
         </div>
+        {draft.username.trim() && (
+          <div className="text-xs">
+            {checking ? (
+              <span className="text-muted-foreground">Checking account…</span>
+            ) : check?.found ? (
+              <span className="text-success">
+                ✓ Found @{check.username}
+                {check.full_name ? ` — ${check.full_name}` : ""}
+                {check.posts ? ` · ${check.posts} posts` : ""}
+                {check.is_private && !check.followed
+                  ? " · private: the testing account must follow it"
+                  : ""}
+              </span>
+            ) : check?.error ? (
+              <span className="text-destructive">
+                {repostError(check.error)}
+              </span>
+            ) : null}
+          </div>
+        )}
         <div className="flex flex-col gap-2 text-muted-foreground text-xs">
           <span>
             To read the videos, this profile must be signed in to {site} once

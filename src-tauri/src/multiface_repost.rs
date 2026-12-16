@@ -764,20 +764,175 @@ fn client_for(profile: &BrowserProfile) -> Result<reqwest::Client, String> {
   b.build().map_err(|e| e.to_string())
 }
 
+fn cookie_cache_path(profile_id: &str, domain: &str) -> PathBuf {
+  crate::app_dirs::data_dir()
+    .join("multiface-drive")
+    .join("cookies")
+    .join(format!("{}-{}.dat", profile_id, domain.replace('.', "_")))
+}
+
+const COOKIE_MAGIC: &[u8; 6] = b"MFCKE1";
+
+/// Keeps the newest sign-in cookies of a site for a profile (sealed on this
+/// PC), so fetching works while the browser has its cookie file locked.
+pub fn remember_cookies(profile_id: &str, domain: &str, header: &str) {
+  if header.trim().is_empty() {
+    return;
+  }
+  let path = cookie_cache_path(profile_id, domain);
+  if let Some(dir) = path.parent() {
+    let _ = std::fs::create_dir_all(dir);
+  }
+  let _ = crate::vault::seal(&path, COOKIE_MAGIC, header);
+}
+
+fn cached_cookies(profile_id: &str, domain: &str) -> Option<String> {
+  crate::vault::open(&cookie_cache_path(profile_id, domain), COOKIE_MAGIC)
+    .ok()
+    .flatten()
+    .filter(|h| !h.trim().is_empty())
+}
+
+/// The site's cookies for this profile: from the profile's cookie file when
+/// the browser is closed, otherwise the copy the profile's MultiFace
+/// extension sent from the running browser.
 fn cookie_header(profile: &BrowserProfile, domain: &str) -> Result<String, String> {
-  let read = crate::cookie_manager::CookieManager::read_cookies(&profile.id.to_string())?;
-  let mut parts = Vec::new();
-  for d in read.domains {
-    if d.domain.trim_start_matches('.').ends_with(domain) {
-      for c in d.cookies {
-        parts.push(format!("{}={}", c.name, c.value));
+  let id = profile.id.to_string();
+  match crate::cookie_manager::CookieManager::read_cookies(&id) {
+    Ok(read) => {
+      let mut parts = Vec::new();
+      for d in read.domains {
+        if d.domain.trim_start_matches('.').ends_with(domain) {
+          for c in d.cookies {
+            parts.push(format!("{}={}", c.name, c.value));
+          }
+        }
+      }
+      if parts.is_empty() {
+        return cached_cookies(&id, domain).ok_or_else(|| err("MULTIFACE_REPOST_NOT_SIGNED_IN"));
+      }
+      let header = parts.join("; ");
+      remember_cookies(&id, domain, &header);
+      Ok(header)
+    }
+    // The running browser holds its cookie file open.
+    Err(_) => cached_cookies(&id, domain).ok_or_else(|| err("MULTIFACE_REPOST_COOKIES_WAIT")),
+  }
+}
+
+#[derive(Serialize)]
+pub struct AccountCheck {
+  found: bool,
+  username: String,
+  full_name: String,
+  posts: u64,
+  is_private: bool,
+  followed: bool,
+  error: Option<String>,
+}
+
+/// Looks the source account up right away, so the person sees it was found.
+#[tauri::command]
+pub async fn multiface_repost_check_account(
+  profile_id: String,
+  source: Source,
+  username: String,
+) -> AccountCheck {
+  let user = repost::normalize_username(&username);
+  let mut out = AccountCheck {
+    found: false,
+    username: user.clone(),
+    full_name: String::new(),
+    posts: 0,
+    is_private: false,
+    followed: false,
+    error: None,
+  };
+  if user.is_empty() {
+    out.error = Some(err("MULTIFACE_REPOST_NO_USERNAME"));
+    return out;
+  }
+  let profile = match ProfileManager::instance().find_profile(&profile_id) {
+    Ok(p) => p,
+    Err(e) => {
+      out.error = Some(e.to_string());
+      return out;
+    }
+  };
+  let http = match client_for(&profile) {
+    Ok(h) => h,
+    Err(e) => {
+      out.error = Some(e);
+      return out;
+    }
+  };
+  match source {
+    Source::Instagram => {
+      let cookies = match cookie_header(&profile, "instagram.com") {
+        Ok(c) => c,
+        Err(e) => {
+          out.error = Some(e);
+          return out;
+        }
+      };
+      let csrf = cookies
+        .split("; ")
+        .find_map(|c| c.strip_prefix("csrftoken="))
+        .unwrap_or("")
+        .to_string();
+      let resp = http
+        .get(format!(
+          "https://www.instagram.com/api/v1/users/web_profile_info/?username={user}"
+        ))
+        .header("cookie", &cookies)
+        .header("x-ig-app-id", IG_APP_ID)
+        .header("x-csrftoken", &csrf)
+        .header("x-requested-with", "XMLHttpRequest")
+        .header("referer", format!("https://www.instagram.com/{user}/"))
+        .send()
+        .await;
+      match resp {
+        Ok(r) if r.status().as_u16() == 404 => {
+          out.error = Some(err("MULTIFACE_REPOST_ACCOUNT_NOT_FOUND"))
+        }
+        Ok(r) => match r.json::<Value>().await {
+          Ok(v) => match v.pointer("/data/user") {
+            Some(u) if !u.is_null() => {
+              out.found = true;
+              out.full_name = u
+                .get("full_name")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+              out.posts = u
+                .pointer("/edge_owner_to_timeline_media/count")
+                .and_then(|x| x.as_u64())
+                .unwrap_or(0);
+              out.is_private = u
+                .get("is_private")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false);
+              out.followed = u
+                .get("followed_by_viewer")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false);
+            }
+            _ => out.error = Some(err("MULTIFACE_REPOST_ACCOUNT_NOT_FOUND")),
+          },
+          Err(_) => out.error = Some(err("MULTIFACE_REPOST_FETCH_BLOCKED")),
+        },
+        Err(e) => out.error = Some(e.to_string()),
       }
     }
+    Source::Tiktok => match fetch_tiktok(&http, &profile, &user).await {
+      Ok(items) => {
+        out.found = true;
+        out.posts = items.len() as u64;
+      }
+      Err(e) => out.error = Some(e),
+    },
   }
-  if parts.is_empty() {
-    return Err(err("MULTIFACE_REPOST_NOT_SIGNED_IN"));
-  }
-  Ok(parts.join("; "))
+  out
 }
 
 struct Fetched {

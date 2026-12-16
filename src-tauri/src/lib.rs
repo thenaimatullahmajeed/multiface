@@ -3590,6 +3590,7 @@ pub fn run_with_builder(
       multiface_repost::multiface_repost_choose_title,
       multiface_repost::multiface_repost_refresh,
       multiface_repost::multiface_repost_thumb,
+      multiface_repost::multiface_repost_check_account,
       multiface_feed::multiface_feed_base,
       confirm_quit,
       hide_to_tray,
