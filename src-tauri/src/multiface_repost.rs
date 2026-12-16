@@ -155,6 +155,9 @@ pub struct ProfileState {
   pub queue: Vec<QueueItem>,
   /// Ids that went to every destination; never picked again.
   pub done: HashSet<String>,
+  /// Shared with this profile's MultiFace extension, so it reaches only its
+  /// own videos on the local server.
+  pub token: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -166,6 +169,34 @@ struct Db {
 }
 
 static DB: Mutex<Option<Db>> = Mutex::new(None);
+
+/// This profile's extension token (made on first use).
+pub fn token_for(profile_id: &str) -> String {
+  with_db(|db| {
+    let st = db.state.entry(profile_id.to_string()).or_default();
+    if st.token.len() < 32 {
+      use rand::RngExt as _;
+      st.token = (0..20)
+        .map(|_| format!("{:02x}", rand::rng().random::<u8>()))
+        .collect();
+    }
+    st.token.clone()
+  })
+}
+
+/// The profile a token belongs to.
+pub fn profile_for_token(token: &str) -> Option<String> {
+  if token.len() < 32 {
+    return None;
+  }
+  read_db(|db| {
+    db.state
+      .iter()
+      .find(|(_, s)| s.token == token)
+      .map(|(id, _)| id.clone())
+  })
+}
+
 static BUSY: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 fn db_path() -> PathBuf {
@@ -194,7 +225,16 @@ fn with_db<R>(f: impl FnOnce(&mut Db) -> R) -> R {
 }
 
 fn read_db<R>(f: impl FnOnce(&Db) -> R) -> R {
-  with_db(|db| f(db))
+  let mut guard = DB.lock().unwrap_or_else(|p| p.into_inner());
+  if guard.is_none() {
+    *guard = Some(
+      std::fs::read_to_string(db_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default(),
+    );
+  }
+  f(guard.as_ref().expect("loaded"))
 }
 
 fn update_item(profile_id: &str, item_id: &str, f: impl FnOnce(&mut QueueItem)) {
@@ -221,19 +261,36 @@ impl RepostView {
 #[derive(Serialize)]
 pub struct RepostView {
   settings: RepostSettings,
-  queue: Vec<QueueItem>,
+  pub queue: Vec<QueueItem>,
   folder: String,
   known_posts: usize,
   last_fetch: u64,
   busy: bool,
 }
 
+/// Where videos go when no folder was chosen: the user's Videos folder.
+pub fn default_root() -> String {
+  dirs::video_dir()
+    .or_else(dirs::home_dir)
+    .map(|p| p.to_string_lossy().into_owned())
+    .unwrap_or_default()
+}
+
+fn root_of(global: &Global) -> String {
+  if global.root.trim().is_empty() {
+    default_root()
+  } else {
+    global.root.trim().to_string()
+  }
+}
+
 fn folder_for(global: &Global, s: &RepostSettings) -> Option<PathBuf> {
-  if global.root.trim().is_empty() || s.username.trim().is_empty() {
+  let root = root_of(global);
+  if root.is_empty() || s.username.trim().is_empty() {
     return None;
   }
   Some(
-    PathBuf::from(global.root.trim())
+    PathBuf::from(root)
       .join("MultiFace Videos")
       .join(repost::folder_name(s.source, &s.username)),
   )
@@ -277,8 +334,25 @@ pub fn multiface_repost_set(profile_id: String, settings: RepostSettings) -> Rep
       // A new account starts from nothing; the old one's history is not its.
       db.state.remove(&profile_id);
     }
-    db.profiles.insert(profile_id.clone(), settings);
+    db.profiles.insert(profile_id.clone(), settings.clone());
   });
+  if settings.enabled {
+    let mut links: Vec<(&str, &str)> = Vec::new();
+    if settings.youtube {
+      links.push(("YouTube upload", "https://www.youtube.com/upload"));
+    }
+    if settings.facebook {
+      links.push((
+        "Facebook reel",
+        "https://business.facebook.com/latest/reels_composer",
+      ));
+    }
+    let folder = read_db(|db| folder_for(&db.global, &settings));
+    if let Some(f) = &folder {
+      let _ = std::fs::create_dir_all(f);
+    }
+    crate::multiface::ensure_start_links(&profile_id, &links, folder.as_deref());
+  }
   multiface_repost_get(profile_id)
 }
 
@@ -294,7 +368,7 @@ pub struct GlobalView {
 #[tauri::command]
 pub fn multiface_repost_global_get() -> GlobalView {
   read_db(|db| GlobalView {
-    root: db.global.root.clone(),
+    root: root_of(&db.global),
     groq_keys: db.global.groq_keys.clone(),
     groq_model: db.global.groq_model.clone(),
     shortcut: db.global.shortcut.clone(),
@@ -460,6 +534,42 @@ pub async fn multiface_repost_refresh(
   Ok(multiface_repost_get(profile_id))
 }
 
+/// Prepares every Repost profile in the background: when the app starts and
+/// again whenever a new day begins, so the videos are ready before a profile
+/// is even opened.
+pub fn start_daily() {
+  tauri::async_runtime::spawn(async move {
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    let mut last_day = String::new();
+    loop {
+      if today() != last_day {
+        last_day = today();
+        let ids: Vec<String> = read_db(|db| {
+          db.profiles
+            .iter()
+            .filter(|(_, s)| s.enabled && !s.username.trim().is_empty())
+            .map(|(id, _)| id.clone())
+            .collect()
+        });
+        for id in ids {
+          if crate::profile::ProfileManager::instance()
+            .find_profile(&id)
+            .is_err()
+          {
+            continue;
+          }
+          if let Err(e) = run_day(&id, false).await {
+            log::warn!("Repost daily prep failed profile={id} err=\"{e}\"");
+          }
+          // Spread accounts out a little.
+          tokio::time::sleep(Duration::from_secs(8)).await;
+        }
+      }
+      tokio::time::sleep(Duration::from_secs(600)).await;
+    }
+  });
+}
+
 /// Called when a profile launches: prepares the day's videos in the
 /// background.
 pub fn on_launch(profile: &BrowserProfile) {
@@ -469,8 +579,8 @@ pub fn on_launch(profile: &BrowserProfile) {
     return;
   }
   tauri::async_runtime::spawn(async move {
-    // Let the browser start first.
-    tokio::time::sleep(Duration::from_secs(5)).await;
+    // Usually already done by the daily preparation; this catches the rest.
+    tokio::time::sleep(Duration::from_secs(2)).await;
     if let Err(e) = run_day(&id, false).await {
       log::warn!("Repost day failed profile={id} err=\"{e}\"");
     }
@@ -479,7 +589,7 @@ pub fn on_launch(profile: &BrowserProfile) {
 
 // --------------------------------------------------------------- the day
 
-async fn run_day(profile_id: &str, force_fetch: bool) -> Result<(), String> {
+pub(crate) async fn run_day(profile_id: &str, force_fetch: bool) -> Result<(), String> {
   {
     let mut b = BUSY.lock().unwrap_or_else(|p| p.into_inner());
     let set = b.get_or_insert_with(HashSet::new);

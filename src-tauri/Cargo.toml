@@ -39,7 +39,6 @@ serde = { version = "1", features = ["derive"] }
 serde_path_to_error = "0.1"
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-opener = "2"
-tauri-plugin-drag = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-shell = "2"
 tauri-plugin-deep-link = "2"
@@ -205,7 +204,6 @@ windows = { version = "0.101", features = [
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Variant",
   "Win32_UI_Shell_PropertiesSystem",
-  "Win32_UI_Input_KeyboardAndMouse",
 ] }
 # aws-lc (through shadowsocks) assembles its Windows code with NASM. The objects
 # AWS ships in the crate spare every build machine that tool.

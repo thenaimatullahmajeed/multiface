@@ -215,6 +215,7 @@ mod main_window;
 mod multiface;
 mod multiface_bench;
 mod multiface_drive;
+mod multiface_ext;
 mod multiface_feed;
 mod multiface_repost;
 #[cfg(windows)]
@@ -2614,7 +2615,6 @@ pub fn run_with_builder(
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_fs::init())
     .plugin(tauri_plugin_opener::init())
-    .plugin(tauri_plugin_drag::init())
     .plugin(tauri_plugin_shell::init())
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_macos_permissions::init())
@@ -3509,7 +3509,8 @@ pub fn run_with_builder(
         sync::start_pipeline(app_handle_sync).await;
       });
       multiface_drive::start_on_launch(app.handle().clone());
-      multiface_windows::start(app.handle().clone());
+      multiface_windows::start();
+      multiface_repost::start_daily();
 
       tauri::async_runtime::spawn(cookie_bot_exit::run_checks());
       // Launches wait briefly for the first look at remote work done while
@@ -3575,9 +3576,8 @@ pub fn run_with_builder(
       multiface_bench::multiface_bench_history,
       multiface_drive::multiface_drive_status,
       multiface_drive::multiface_drive_authorize,
-      multiface_drive::multiface_drive_set_password,
+      multiface_drive::multiface_drive_sign_in,
       multiface_drive::multiface_drive_enable,
-      multiface_drive::multiface_drive_disable,
       multiface_drive::multiface_drive_sign_out,
       multiface_repost::multiface_repost_get,
       multiface_repost::multiface_repost_set,
@@ -3590,12 +3590,6 @@ pub fn run_with_builder(
       multiface_repost::multiface_repost_choose_title,
       multiface_repost::multiface_repost_refresh,
       multiface_repost::multiface_repost_thumb,
-      multiface_windows::multiface_panel_current,
-      multiface_windows::multiface_panel_open,
-      multiface_windows::multiface_panel_close,
-      multiface_windows::multiface_autoscroll_start,
-      multiface_windows::multiface_autoscroll_stop,
-      multiface_windows::multiface_autoscroll_status,
       multiface_feed::multiface_feed_base,
       confirm_quit,
       hide_to_tray,

@@ -531,7 +531,7 @@ export function MultifacePanel({
         </Card>
       </div>
 
-      <RepostPanel profileId={profile.id} />
+      <RepostPanel profileId={profile.id} openInProfile={openTestPage} />
 
       <BenchmarkPanel
         profileId={profile.id}

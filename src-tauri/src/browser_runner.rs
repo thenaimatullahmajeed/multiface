@@ -838,6 +838,11 @@ impl BrowserRunner {
         }
       }
 
+      // MultiFace's own extension: Repost panel and Auto-scroll.
+      if let Some(p) = crate::multiface_ext::prepare(&updated_profile.id.to_string()).await {
+        extension_paths.push(p);
+      }
+
       // Get proxy URL from config
       let proxy_url = wayfern_config.proxy.as_deref();
 

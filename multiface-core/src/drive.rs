@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 
 pub const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 pub const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
-pub const SCOPE: &str = "https://www.googleapis.com/auth/drive.appfolder";
+/// Sign-in identity (name and email) plus the app-only Drive folder; all
+/// three are non-sensitive scopes.
+pub const SCOPE: &str = "openid email https://www.googleapis.com/auth/drive.appfolder";
 /// Folder inside the app-only area that holds everything.
 pub const ROOT: &str = "multiface";
 pub const BUCKET: &str = "profiles";

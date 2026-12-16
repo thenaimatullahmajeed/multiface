@@ -2,8 +2,8 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "enables the default permissions",
-  "windows": ["main", "repost-panel"],
-  "webviews": ["main", "repost-panel"],
+  "windows": ["main"],
+  "webviews": ["main"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-emit",
@@ -49,7 +49,6 @@
     "clipboard-manager:allow-write-text",
     "notification:allow-is-permission-granted",
     "notification:allow-request-permission",
-    "notification:allow-notify",
-    "drag:default"
+    "notification:allow-notify"
   ]
 }

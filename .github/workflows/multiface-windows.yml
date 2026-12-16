@@ -72,6 +72,9 @@ jobs:
 
       - name: Build installer
         shell: bash
+        env:
+          MULTIFACE_GOOGLE_CLIENT_ID: ${{ secrets.MULTIFACE_GOOGLE_CLIENT_ID }}
+          MULTIFACE_GOOGLE_CLIENT_SECRET: ${{ secrets.MULTIFACE_GOOGLE_CLIENT_SECRET }}
         run: pnpm tauri build --target "$TARGET" --bundles nsis
 
       - name: Collect installer

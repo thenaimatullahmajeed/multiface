@@ -101,3 +101,10 @@ Code: `multiface-core/src/drive.rs`, `src-tauri/src/multiface_drive.rs`, `src/co
 - Side panel window beside the browser on YouTube Studio / Meta Business Suite (window title), plus "Open side panel" by hand. Code: `src-tauri/src/multiface_windows.rs`, `src/components/multiface/repost-side-panel.tsx`.
 - Taskbar: each profile its own taskbar group, initials icon, name in the title. Code: `multiface-core/src/icon.rs`, `src-tauri/src/multiface_win.rs`.
 - Auto-scroll for any page (mouse wheel, Esc stops) and the test feed served by the app on 127.0.0.1. Code: `src-tauri/src/multiface_feed.rs`.
+
+## v2.0
+
+- **Sign in with Google** (Account → Google backup): one click, built-in OAuth client from the GitHub secrets `MULTIFACE_GOOGLE_CLIENT_ID` / `MULTIFACE_GOOGLE_CLIENT_SECRET` (scopes: openid, email, drive.appfolder — all non-sensitive). Each user's data goes to their own Drive; the encryption key is created once and kept in the user's app-only Drive folder, so no backup password.
+- **MultiFace extension** per profile (`src-tauri/src/multiface_ext.rs`, `src-tauri/assets/ext/`): Repost panel inside YouTube Studio / Facebook reel composer — the next ready video is inserted by itself with title and description (YouTube: "not made for kids", Public preselected); the person clicks Publish. Toolbar button: Auto-scroll for any page. No web-accessible resources; closed shadow root; own copy and token per profile.
+- Videos for all Repost profiles are prepared in the background when the app starts and each new day.
+- Removed: the separate side-panel window, the drag plugin and the window-title rewriting that could freeze browser windows. Taskbar: initials icon + own group, set once per window with time-limited calls (Wayfern already shows the profile name in the title).

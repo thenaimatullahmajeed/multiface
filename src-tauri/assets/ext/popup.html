@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+body{margin:0;width:260px;background:#11131a;color:#eef;font:13px system-ui,Segoe UI,Roboto,sans-serif}
+.w{padding:14px;display:flex;flex-direction:column;gap:10px}
+h1{font-size:14px;margin:0;display:flex;gap:8px;align-items:center}
+.logo{width:22px;height:22px;border-radius:6px;background:#7c5cff;display:grid;place-items:center;font-weight:800}
+label{display:flex;justify-content:space-between;align-items:center;color:#bbc}
+select{background:#232838;color:#eef;border:0;border-radius:6px;padding:4px 6px}
+button{border:0;border-radius:8px;padding:8px;font-weight:700;cursor:pointer}
+.pri{background:#7c5cff;color:#fff}.gh{background:#232838;color:#dde}
+small{color:#889}
+</style></head>
+<body><div class="w">
+<h1><span class="logo">M</span>MultiFace</h1>
+<b>Auto-scroll this page</b>
+<label>Speed <select id="speed"><option value="1">Slow</option><option value="2" selected>Medium</option><option value="3">Fast</option></select></label>
+<label>Random pauses <input type="checkbox" id="pauses" checked></label>
+<button class="pri" id="start">Start scrolling</button>
+<button class="gh" id="stop">Stop</button>
+<small>Esc on the page also stops it.</small>
+<hr style="border-color:#232838;width:100%">
+<b id="q">Today's videos…</b>
+<button class="gh" id="yt">Open YouTube upload</button>
+<button class="gh" id="fb">Open Facebook reel</button>
+</div><script src="popup.js"></script></body></html>

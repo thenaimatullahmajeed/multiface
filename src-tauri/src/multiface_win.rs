@@ -8,7 +8,7 @@
 #![cfg(windows)]
 
 use std::collections::HashSet;
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::PWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Storage::EnhancedStorage::{
   PKEY_AppUserModel_ID, PKEY_AppUserModel_RelaunchCommand,
@@ -19,13 +19,12 @@ use windows::Win32::System::Com::StructuredStorage::{
 };
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Variant::VT_LPWSTR;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
   CreateIconFromResourceEx, EnumWindows, GetForegroundWindow, GetWindow, GetWindowRect,
-  GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
-  SendMessageW, SetWindowTextW, GW_OWNER, HICON, ICON_BIG, ICON_SMALL, LR_DEFAULTCOLOR,
-  WM_MOUSEWHEEL, WM_SETICON,
+  GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+  SendMessageTimeoutW, GW_OWNER, HICON, ICON_BIG, ICON_SMALL, LR_DEFAULTCOLOR, SMTO_ABORTIFHUNG,
+  WM_SETICON,
 };
 
 #[derive(Debug, Clone)]
@@ -106,13 +105,6 @@ pub fn windows_of(pids: &HashSet<u32>) -> Vec<Win> {
     .collect()
 }
 
-pub fn set_title(hwnd: isize, title: &str) {
-  let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
-  unsafe {
-    let _ = SetWindowTextW(h(hwnd), PCWSTR(wide.as_ptr()));
-  }
-}
-
 /// An icon from `multiface_core::icon::ico_image` bytes.
 pub fn make_icon(image: &[u8], size: i32) -> Option<isize> {
   unsafe {
@@ -123,19 +115,19 @@ pub fn make_icon(image: &[u8], size: i32) -> Option<isize> {
 }
 
 pub fn set_icons(hwnd: isize, small: isize, big: isize) {
-  unsafe {
-    SendMessageW(
-      h(hwnd),
-      WM_SETICON,
-      Some(WPARAM(ICON_SMALL as usize)),
-      Some(LPARAM(HICON(small as *mut core::ffi::c_void).0 as isize)),
-    );
-    SendMessageW(
-      h(hwnd),
-      WM_SETICON,
-      Some(WPARAM(ICON_BIG as usize)),
-      Some(LPARAM(HICON(big as *mut core::ffi::c_void).0 as isize)),
-    );
+  // Never wait on a busy browser window: give up after half a second.
+  for (kind, icon) in [(ICON_SMALL, small), (ICON_BIG, big)] {
+    unsafe {
+      let _ = SendMessageTimeoutW(
+        h(hwnd),
+        WM_SETICON,
+        WPARAM(kind as usize),
+        LPARAM(HICON(icon as *mut core::ffi::c_void).0 as isize),
+        SMTO_ABORTIFHUNG,
+        500,
+        None,
+      );
+    }
   }
 }
 
@@ -185,19 +177,4 @@ pub fn set_taskbar_identity(
     store.Commit().map_err(|e| e.to_string())?;
   }
   Ok(())
-}
-
-/// A mouse-wheel turn at screen point (x, y), sent to the window the way the
-/// mouse sends it. Negative `delta` scrolls down (120 = one notch).
-pub fn wheel(hwnd: isize, delta: i16, x: i32, y: i32) {
-  let wparam = ((delta as u16 as u32) << 16) as usize;
-  let lparam = (((y as u16 as u32) << 16) | (x as u16 as u32)) as isize;
-  unsafe {
-    let _ = PostMessageW(Some(h(hwnd)), WM_MOUSEWHEEL, WPARAM(wparam), LPARAM(lparam));
-  }
-}
-
-/// Whether Esc is held down right now.
-pub fn esc_pressed() -> bool {
-  (unsafe { GetAsyncKeyState(VK_ESCAPE.0 as i32) } as u16) & 0x8000 != 0
 }

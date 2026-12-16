@@ -45,6 +45,9 @@ fn err(code: &str) -> String {
 struct DriveConfig {
   client_id: String,
   enabled: bool,
+  /// The Google account signed in on this PC.
+  #[serde(default)]
+  email: String,
   /// Kept between runs: the sync engine knows the server by its address.
   #[serde(default)]
   s3_port: u16,
@@ -73,6 +76,9 @@ fn save(c: &DriveConfig) -> Result<(), String> {
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct DriveStatus {
   client_id: String,
+  email: String,
+  /// The app was built with its own Google client: one-click sign-in.
+  built_in_client: bool,
   has_secret: bool,
   authorized: bool,
   has_password: bool,
@@ -108,6 +114,27 @@ fn form_body(pairs: &[(String, String)]) -> String {
     .join("&")
 }
 
+/// The Google OAuth client baked in at build time (GitHub Actions secrets
+/// MULTIFACE_GOOGLE_CLIENT_ID / MULTIFACE_GOOGLE_CLIENT_SECRET). Desktop-app
+/// clients are not secret by design; they only name the app to Google.
+const BUILT_IN: Option<(&str, &str)> = match (
+  option_env!("MULTIFACE_GOOGLE_CLIENT_ID"),
+  option_env!("MULTIFACE_GOOGLE_CLIENT_SECRET"),
+) {
+  (Some(id), Some(secret)) if !id.is_empty() && !secret.is_empty() => Some((id, secret)),
+  _ => None,
+};
+
+/// The client to use: the built-in one, else one the user entered.
+fn client() -> Option<(String, String)> {
+  if let Some((id, secret)) = BUILT_IN {
+    return Some((id.to_string(), secret.to_string()));
+  }
+  let c = load();
+  let secret = get_secret("client_secret")?;
+  (!c.client_id.is_empty()).then_some((c.client_id, secret))
+}
+
 fn random_hex(n: usize) -> String {
   let bytes: Vec<u8> = (0..n).map(|_| rand::rng().random()).collect();
   bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -118,7 +145,9 @@ pub fn multiface_drive_status() -> DriveStatus {
   let c = load();
   DriveStatus {
     client_id: c.client_id,
-    has_secret: get_secret("client_secret").is_some(),
+    email: c.email,
+    built_in_client: BUILT_IN.is_some(),
+    has_secret: get_secret("client_secret").is_some() || BUILT_IN.is_some(),
     authorized: get_secret("token").is_some(),
     has_password: get_secret("password").is_some(),
     enabled: c.enabled,
@@ -130,19 +159,13 @@ pub fn multiface_drive_status() -> DriveStatus {
 
 // --------------------------------------------------------------- sign-in
 
-/// Opens Google's consent page and waits for the loopback redirect. Stores
-/// the client secret and the refresh token sealed on this PC.
-#[tauri::command]
-pub async fn multiface_drive_authorize(
-  app_handle: tauri::AppHandle,
-  client_id: String,
-  client_secret: String,
-) -> Result<DriveStatus, String> {
-  let client_id = client_id.trim().to_string();
-  let client_secret = client_secret.trim().to_string();
-  if client_id.is_empty() || client_secret.is_empty() {
-    return Err(err("MULTIFACE_DRIVE_CLIENT_MISSING"));
-  }
+/// Opens Google's consent page in the default browser, waits for the
+/// loopback redirect and stores the refresh token sealed on this PC.
+async fn oauth_flow(
+  app_handle: &tauri::AppHandle,
+  client_id: &str,
+  client_secret: &str,
+) -> Result<drive::Token, String> {
   let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
     .await
     .map_err(|e| e.to_string())?;
@@ -152,7 +175,7 @@ pub async fn multiface_drive_authorize(
   let challenge =
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
   let state = random_hex(16);
-  let url = drive::auth_url(&client_id, &redirect, &challenge, &state);
+  let url = drive::auth_url(client_id, &redirect, &challenge, &state);
   {
     use tauri_plugin_opener::OpenerExt;
     app_handle
@@ -171,8 +194,8 @@ pub async fn multiface_drive_authorize(
       let first = req.lines().next().unwrap_or("").to_string();
       let result = drive::parse_redirect(&first);
       let body = match &result {
-        Ok(_) => "<h2>MultiFace: Google Drive connected.</h2><p>You can close this tab.</p>",
-        Err(_) => "<h2>MultiFace: Google Drive was not connected.</h2><p>Go back to MultiFace and try again.</p>",
+        Ok(_) => "<h2>MultiFace: signed in.</h2><p>You can close this tab and go back to MultiFace.</p>",
+        Err(_) => "<h2>MultiFace: sign-in did not finish.</h2><p>Go back to MultiFace and try again.</p>",
       };
       let _ = sock
         .write_all(
@@ -194,7 +217,7 @@ pub async fn multiface_drive_authorize(
   .await
   .map_err(|_| err("MULTIFACE_DRIVE_TIMEOUT"))??;
 
-  let form = drive::token_form(&client_id, &client_secret, &code, &verifier, &redirect);
+  let form = drive::token_form(client_id, client_secret, &code, &verifier, &redirect);
   let resp = reqwest::Client::new()
     .post(drive::TOKEN_URL)
     .header("Content-Type", "application/x-www-form-urlencoded")
@@ -227,25 +250,128 @@ pub async fn multiface_drive_authorize(
     refresh_token: refresh.into(),
     expiry: expiry.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
   };
-  put_secret("client_secret", &client_secret)?;
   put_secret(
     "token",
     &serde_json::to_string(&token).map_err(|e| e.to_string())?,
   )?;
+  Ok(token)
+}
+
+/// The signed-in account's email address.
+async fn fetch_email(access_token: &str) -> Option<String> {
+  let v: serde_json::Value = reqwest::Client::new()
+    .get("https://openidconnect.googleapis.com/v1/userinfo")
+    .bearer_auth(access_token)
+    .send()
+    .await
+    .ok()?
+    .json()
+    .await
+    .ok()?;
+  v.get("email").and_then(|e| e.as_str()).map(str::to_string)
+}
+
+const KEY_FILE: &str = "multiface-key.txt";
+
+/// The account's encryption key, kept in its own app-only Drive folder: made
+/// on the first PC, read on every other, so the person never types a backup
+/// password.
+async fn key_from_drive(access_token: &str) -> Result<String, String> {
+  let http = reqwest::Client::new();
+  let list: serde_json::Value = http
+    .get(format!(
+      "https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&fields=files(id)&q={}",
+      url::form_urlencoded::byte_serialize(
+        format!("name = '{KEY_FILE}' and trashed = false").as_bytes()
+      )
+      .collect::<String>()
+    ))
+    .bearer_auth(access_token)
+    .send()
+    .await
+    .map_err(|e| e.to_string())?
+    .json()
+    .await
+    .map_err(|e| e.to_string())?;
+  if let Some(id) = list.pointer("/files/0/id").and_then(|i| i.as_str()) {
+    let key = http
+      .get(format!(
+        "https://www.googleapis.com/drive/v3/files/{id}?alt=media"
+      ))
+      .bearer_auth(access_token)
+      .send()
+      .await
+      .map_err(|e| e.to_string())?
+      .text()
+      .await
+      .map_err(|e| e.to_string())?;
+    let key = key.trim().to_string();
+    if key.len() >= 32 {
+      return Ok(key);
+    }
+  }
+  let key = random_hex(32);
+  let boundary = format!("mf{}", random_hex(8));
+  let body = format!(
+    "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{{\"name\":\"{KEY_FILE}\",\"parents\":[\"appDataFolder\"]}}\r\n--{boundary}\r\nContent-Type: text/plain\r\n\r\n{key}\r\n--{boundary}--"
+  );
+  let r = http
+    .post("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart")
+    .bearer_auth(access_token)
+    .header(
+      "Content-Type",
+      format!("multipart/related; boundary={boundary}"),
+    )
+    .body(body)
+    .send()
+    .await
+    .map_err(|e| e.to_string())?;
+  if !r.status().is_success() {
+    return Err(err("MULTIFACE_DRIVE_STORAGE_FAILED"));
+  }
+  Ok(key)
+}
+
+/// One click: sign in with Google, fetch or make the account's key, and turn
+/// sync on.
+#[tauri::command]
+pub async fn multiface_drive_sign_in(app_handle: tauri::AppHandle) -> Result<DriveStatus, String> {
+  let (id, secret) = client().ok_or_else(|| err("MULTIFACE_DRIVE_CLIENT_MISSING"))?;
+  let token = oauth_flow(&app_handle, &id, &secret).await?;
+  let email = fetch_email(&token.access_token).await.unwrap_or_default();
+  let key = key_from_drive(&token.access_token).await?;
+  put_secret("password", &key)?;
+  let mut c = load();
+  if !c.email.is_empty() && c.email != email {
+    // Another Google account on this PC: start from its own data.
+    stop_services();
+  }
+  c.email = email;
+  if BUILT_IN.is_none() {
+    c.client_id = id;
+  }
+  save(&c)?;
+  log::info!("Google sign-in done");
+  multiface_drive_enable(app_handle).await
+}
+
+/// Advanced: use your own Google OAuth client instead of the built-in one.
+#[tauri::command]
+pub async fn multiface_drive_authorize(
+  app_handle: tauri::AppHandle,
+  client_id: String,
+  client_secret: String,
+) -> Result<DriveStatus, String> {
+  let client_id = client_id.trim().to_string();
+  let client_secret = client_secret.trim().to_string();
+  if client_id.is_empty() || client_secret.is_empty() {
+    return Err(err("MULTIFACE_DRIVE_CLIENT_MISSING"));
+  }
+  put_secret("client_secret", &client_secret)?;
   let mut c = load();
   c.client_id = client_id;
   save(&c)?;
-  log::info!("Google Drive authorized");
-  Ok(multiface_drive_status())
-}
-
-#[tauri::command]
-pub fn multiface_drive_set_password(password: String) -> Result<DriveStatus, String> {
-  if !drive::password_ok(&password) {
-    return Err(err("MULTIFACE_DRIVE_PASSWORD_SHORT"));
-  }
-  put_secret("password", &password)?;
-  Ok(multiface_drive_status())
+  multiface_drive_sign_in(app_handle).await
 }
 
 // ---------------------------------------------------------------- rclone
@@ -431,8 +557,7 @@ async fn start_services(app_handle: &tauri::AppHandle) -> Result<(), String> {
   if RUNNING.lock().map(|r| r.is_some()).unwrap_or(false) {
     return Ok(());
   }
-  let c = load();
-  let secret = get_secret("client_secret").ok_or_else(|| err("MULTIFACE_DRIVE_NOT_AUTHORIZED"))?;
+  let (client_id, secret) = client().ok_or_else(|| err("MULTIFACE_DRIVE_NOT_AUTHORIZED"))?;
   let token = get_secret("token").ok_or_else(|| err("MULTIFACE_DRIVE_NOT_AUTHORIZED"))?;
   let password = get_secret("password").ok_or_else(|| err("MULTIFACE_DRIVE_NO_PASSWORD"))?;
   let rclone = ensure_rclone().await?;
@@ -464,7 +589,7 @@ async fn start_services(app_handle: &tauri::AppHandle) -> Result<(), String> {
     &secret_key,
     &cache.to_string_lossy(),
   ));
-  for (k, v) in drive::rclone_env(&c.client_id, &secret, &token, &pw, &salt) {
+  for (k, v) in drive::rclone_env(&client_id, &secret, &token, &pw, &salt) {
     cmd.env(k, v);
   }
   // rclone may try to save a refreshed token; there is no config file to save to.
@@ -603,7 +728,6 @@ pub async fn multiface_drive_enable(app_handle: tauri::AppHandle) -> Result<Driv
   Ok(multiface_drive_status())
 }
 
-#[tauri::command]
 pub async fn multiface_drive_disable(app_handle: tauri::AppHandle) -> Result<DriveStatus, String> {
   let mut c = load();
   c.enabled = false;
@@ -623,9 +747,12 @@ pub async fn multiface_drive_disable(app_handle: tauri::AppHandle) -> Result<Dri
 #[tauri::command]
 pub async fn multiface_drive_sign_out(app_handle: tauri::AppHandle) -> Result<DriveStatus, String> {
   let _ = multiface_drive_disable(app_handle).await;
-  for n in ["token", "client_secret"] {
+  for n in ["token", "password"] {
     let _ = std::fs::remove_file(secret_path(n));
   }
+  let mut c = load();
+  c.email.clear();
+  let _ = save(&c);
   Ok(multiface_drive_status())
 }
 

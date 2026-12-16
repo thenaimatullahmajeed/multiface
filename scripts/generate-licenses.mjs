@@ -115,12 +115,6 @@ export function collectReachableRustLicenses(metadata) {
   return result;
 }
 
-// npm packages that ship without a license field; the license is the one
-// their own repository and crate declare.
-const KNOWN_NPM_LICENSES = {
-  "@crabnebula/tauri-plugin-drag": "Apache-2.0 OR MIT",
-};
-
 export function collectPnpmLicenses(report) {
   return Object.entries(report).flatMap(([groupLicense, dependencies]) =>
     dependencies
@@ -132,10 +126,7 @@ export function collectPnpmLicenses(report) {
       )
       .map((dependency) => ({
         name: dependency.name,
-        license:
-          KNOWN_NPM_LICENSES[dependency.name] ??
-          dependency.license ??
-          groupLicense,
+        license: dependency.license ?? groupLicense,
       })),
   );
 }

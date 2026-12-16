@@ -1,7 +1,12 @@
-//! The Autopilot Test Feed, served by MultiFace itself on 127.0.0.1, so any
-//! browser on this PC (a MultiFace profile or ixBrowser) opens the very same
-//! page. The page is built into the app; its test videos and pictures come
-//! from the public multiface-releases repository once and stay cached.
+//! MultiFace's local server on 127.0.0.1:
+//!
+//! - `/feed/`: the Autopilot Test Feed, so any browser on this PC (a
+//!   MultiFace profile or ixBrowser) opens the very same page. The page is
+//!   built into the app; its test videos and pictures come from the public
+//!   multiface-releases repository once and stay cached.
+//! - `/mf/<token>/…`: what a profile's MultiFace extension needs for Repost
+//!   (today's videos, the files, marking uploads). Each profile has its own
+//!   token and reaches only its own videos.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -76,6 +81,12 @@ async fn respond(mut sock: tokio::net::TcpStream) {
     .and_then(|l| l.split_once('='))
     .map(|(_, r)| r.trim().to_string());
 
+  if let Some(rest) = path.strip_prefix("/mf/") {
+    let method = first.split_whitespace().next().unwrap_or("GET").to_string();
+    let body = req.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
+    api(sock, &method, rest, range.as_deref(), &body).await;
+    return;
+  }
   if path == "/" || path == "/feed" || path == "/feed/" || path == "/feed/index.html" {
     if path == "/" || path == "/feed" {
       let _ = sock
@@ -156,6 +167,161 @@ async fn respond(mut sock: tokio::net::TcpStream) {
   }
 }
 
+async fn send(mut sock: tokio::net::TcpStream, status: &str, ctype: &str, body: &[u8]) {
+  let head = format!(
+    "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+    body.len()
+  );
+  let _ = sock.write_all(head.as_bytes()).await;
+  let _ = sock.write_all(body).await;
+}
+
+async fn send_json(sock: tokio::net::TcpStream, v: &serde_json::Value) {
+  send(sock, "200 OK", "application/json", v.to_string().as_bytes()).await;
+}
+
+/// Serves a file with byte ranges (the extension reads videos in parts).
+async fn send_file(
+  mut sock: tokio::net::TcpStream,
+  file: &std::path::Path,
+  ctype: &str,
+  range: Option<&str>,
+) {
+  let Ok(mut f) = tokio::fs::File::open(file).await else {
+    send(sock, "404 Not Found", "text/plain", b"").await;
+    return;
+  };
+  let len = f.metadata().await.map(|m| m.len()).unwrap_or(0);
+  let (start, end) = range
+    .and_then(|r| {
+      let (a, b) = r.split_once('-')?;
+      let a: u64 = a.parse().ok()?;
+      let b: u64 = if b.is_empty() {
+        len.saturating_sub(1)
+      } else {
+        b.parse::<u64>().ok()?.min(len.saturating_sub(1))
+      };
+      (a <= b && a < len).then_some((a, b))
+    })
+    .unwrap_or((0, len.saturating_sub(1)));
+  let partial = range.is_some() && len > 0;
+  let count = if len == 0 { 0 } else { end - start + 1 };
+  let head = if partial {
+    format!("HTTP/1.1 206 Partial Content\r\nContent-Type: {ctype}\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{len}\r\nContent-Length: {count}\r\nConnection: close\r\n\r\n")
+  } else {
+    format!("HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nAccept-Ranges: bytes\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n")
+  };
+  if sock.write_all(head.as_bytes()).await.is_err()
+    || f.seek(std::io::SeekFrom::Start(start)).await.is_err()
+  {
+    return;
+  }
+  let mut left = count;
+  let mut chunk = vec![0u8; 256 * 1024];
+  while left > 0 {
+    let want = chunk.len().min(left as usize);
+    let Ok(n) = f.read(&mut chunk[..want]).await else {
+      return;
+    };
+    if n == 0 || sock.write_all(&chunk[..n]).await.is_err() {
+      return;
+    }
+    left -= n as u64;
+  }
+}
+
+async fn api(
+  sock: tokio::net::TcpStream,
+  method: &str,
+  rest: &str,
+  range: Option<&str>,
+  body: &str,
+) {
+  use crate::multiface_repost as rp;
+  let parts: Vec<&str> = rest.split('/').collect();
+  let Some(profile_id) = parts.first().and_then(|t| rp::profile_for_token(t)) else {
+    send(sock, "403 Forbidden", "text/plain", b"").await;
+    return;
+  };
+  let item = |i: usize| parts.get(i).map(|s| s.to_string()).unwrap_or_default();
+  match (method, parts.get(1).copied().unwrap_or("")) {
+    ("GET", "queue") => {
+      let view = rp::multiface_repost_get(profile_id.clone());
+      let name = crate::profile::ProfileManager::instance()
+        .find_profile(&profile_id)
+        .map(|p| p.name)
+        .unwrap_or_default();
+      send_json(sock, &serde_json::json!({ "profile": name, "view": view })).await;
+    }
+    ("GET", "file") => {
+      let view = rp::multiface_repost_get(profile_id);
+      let id = item(2);
+      match view
+        .queue
+        .iter()
+        .find(|q| q.id == id && q.checker_ok)
+        .and_then(|q| q.file.clone())
+      {
+        Some(f) => send_file(sock, std::path::Path::new(&f), "video/mp4", range).await,
+        None => send(sock, "404 Not Found", "text/plain", b"").await,
+      }
+    }
+    ("GET", "thumb") => {
+      let view = rp::multiface_repost_get(profile_id);
+      let id = item(2);
+      match view
+        .queue
+        .iter()
+        .find(|q| q.id == id)
+        .and_then(|q| q.thumb_file.clone())
+      {
+        Some(f) => send_file(sock, std::path::Path::new(&f), "image/jpeg", None).await,
+        None => send(sock, "404 Not Found", "text/plain", b"").await,
+      }
+    }
+    ("POST", "mark") => {
+      let dest = match item(3).as_str() {
+        "facebook" => multiface_core::repost::Destination::Facebook,
+        _ => multiface_core::repost::Destination::Youtube,
+      };
+      let v = rp::multiface_repost_mark(profile_id, item(2), dest, item(4) == "1");
+      send_json(sock, &serde_json::json!({ "view": v })).await;
+    }
+    ("POST", "title") => {
+      match rp::multiface_repost_choose_title(profile_id, item(2), body.trim().to_string()) {
+        Ok(v) => send_json(sock, &serde_json::json!({ "view": v })).await,
+        Err(e) => {
+          send(
+            sock,
+            "500 Internal Server Error",
+            "text/plain",
+            e.as_bytes(),
+          )
+          .await
+        }
+      }
+    }
+    ("POST", "refresh") => {
+      tauri::async_runtime::spawn(async move {
+        let _ = rp::run_day(&profile_id, true).await;
+      });
+      send_json(sock, &serde_json::json!({ "ok": true })).await;
+    }
+    _ => send(sock, "404 Not Found", "text/plain", b"").await,
+  }
+}
+
+/// The local server's port (starts it on first use).
+pub async fn port() -> Result<u16, String> {
+  match PORT.get() {
+    Some(p) => Ok(*p),
+    None => {
+      let p = start().await?;
+      Ok(*PORT.get_or_init(|| p))
+    }
+  }
+}
+
 async fn start() -> Result<u16, String> {
   let listener = match tokio::net::TcpListener::bind(("127.0.0.1", PREFERRED_PORT)).await {
     Ok(l) => l,
@@ -176,14 +342,7 @@ async fn start() -> Result<u16, String> {
 /// The feed's address on this PC (starts the little server on first use).
 #[tauri::command]
 pub async fn multiface_feed_base() -> Result<String, String> {
-  let port = match PORT.get() {
-    Some(p) => *p,
-    None => {
-      let p = start().await?;
-      *PORT.get_or_init(|| p)
-    }
-  };
-  Ok(format!("http://127.0.0.1:{port}/feed/"))
+  Ok(format!("http://127.0.0.1:{}/feed/", port().await?))
 }
 
 #[cfg(test)]

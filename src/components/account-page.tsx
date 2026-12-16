@@ -356,7 +356,7 @@ export function AccountPage({
                   {t("account.tabs.account")}
                 </AnimatedTabsTrigger>
                 <AnimatedTabsTrigger value="google-drive">
-                  Google Drive
+                  Google backup
                 </AnimatedTabsTrigger>
                 {showTeamUsage && (
                   <AnimatedTabsTrigger value="team-usage">

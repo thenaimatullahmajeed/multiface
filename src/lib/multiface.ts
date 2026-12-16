@@ -147,15 +147,6 @@ export const TEST_PAGES = [
 
 export const feedBase = () => invoke<string>("multiface_feed_base");
 
-export const autoscrollStart = (
-  profileId: string,
-  speed: number,
-  pauses: boolean,
-) => invoke<void>("multiface_autoscroll_start", { profileId, speed, pauses });
-export const autoscrollStop = () => invoke<void>("multiface_autoscroll_stop");
-export const autoscrollStatus = () =>
-  invoke<string | null>("multiface_autoscroll_status");
-
 export function feedUrl(
   base: string,
   opts: {
