@@ -422,6 +422,11 @@ export function RepostPanel({
               · {view.known_posts} posts known
             </span>
           </div>
+          {view.last_error && (
+            <p className="text-destructive text-xs">
+              {repostError(view.last_error)}
+            </p>
+          )}
           <p className="text-muted-foreground text-xs">
             Open this profile: the upload page opens and the next video goes in
             by itself with its title and description — click Next and Publish.

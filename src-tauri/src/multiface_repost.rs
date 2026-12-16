@@ -155,6 +155,9 @@ pub struct ProfileState {
   pub queue: Vec<QueueItem>,
   /// Ids that went to every destination; never picked again.
   pub done: HashSet<String>,
+  /// Why the last fetch or preparation failed, shown to the person.
+  #[serde(default)]
+  pub last_error: Option<String>,
   /// Shared with this profile's MultiFace extension, so it reaches only its
   /// own videos on the local server.
   pub token: String,
@@ -266,6 +269,7 @@ pub struct RepostView {
   known_posts: usize,
   last_fetch: u64,
   busy: bool,
+  last_error: Option<String>,
 }
 
 /// Where videos go when no folder was chosen: the user's Videos folder.
@@ -318,12 +322,15 @@ pub fn multiface_repost_get(profile_id: String) -> RepostView {
       known_posts: st.items.len(),
       last_fetch: st.last_fetch,
       busy: is_busy(&profile_id),
+      last_error: st.last_error.clone(),
     }
   })
 }
 
 #[tauri::command]
-pub fn multiface_repost_set(profile_id: String, settings: RepostSettings) -> RepostView {
+pub fn multiface_repost_set(profile_id: String, mut settings: RepostSettings) -> RepostView {
+  // People paste the profile link; keep just the username.
+  settings.username = repost::normalize_username(&settings.username);
   with_db(|db| {
     let changed_account = db
       .profiles
@@ -332,7 +339,19 @@ pub fn multiface_repost_set(profile_id: String, settings: RepostSettings) -> Rep
       .unwrap_or(false);
     if changed_account {
       // A new account starts from nothing; the old one's history is not its.
-      db.state.remove(&profile_id);
+      // Keep the extension's token: the running browser still uses it.
+      let token = db
+        .state
+        .get(&profile_id)
+        .map(|s| s.token.clone())
+        .unwrap_or_default();
+      db.state.insert(
+        profile_id.clone(),
+        ProfileState {
+          token,
+          ..Default::default()
+        },
+      );
     }
     db.profiles.insert(profile_id.clone(), settings.clone());
   });
@@ -598,6 +617,10 @@ pub(crate) async fn run_day(profile_id: &str, force_fetch: bool) -> Result<(), S
     }
   }
   let r = run_day_inner(profile_id, force_fetch).await;
+  with_db(|db| {
+    let st = db.state.entry(profile_id.to_string()).or_default();
+    st.last_error = r.as_ref().err().cloned();
+  });
   if let Ok(mut b) = BUSY.lock() {
     if let Some(s) = b.as_mut() {
       s.remove(profile_id);
@@ -607,14 +630,15 @@ pub(crate) async fn run_day(profile_id: &str, force_fetch: bool) -> Result<(), S
 }
 
 async fn run_day_inner(profile_id: &str, force_fetch: bool) -> Result<(), String> {
-  let (settings, global, st) = read_db(|db| {
+  let (mut settings, global, st) = read_db(|db| {
     (
       db.profiles.get(profile_id).cloned().unwrap_or_default(),
       db.global.clone(),
       db.state.get(profile_id).cloned().unwrap_or_default(),
     )
   });
-  if settings.username.trim().is_empty() {
+  settings.username = repost::normalize_username(&settings.username);
+  if settings.username.is_empty() {
     return Err(err("MULTIFACE_REPOST_NO_USERNAME"));
   }
   let folder = folder_for(&global, &settings).ok_or_else(|| err("MULTIFACE_REPOST_NO_FOLDER"))?;

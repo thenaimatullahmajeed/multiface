@@ -331,6 +331,31 @@ pub fn file_stem(title: &str, fallback: &str) -> String {
   s
 }
 
+/// The bare username from whatever was pasted: `@name`, `name`, or a profile
+/// link such as `https://www.instagram.com/name/?hl=en` or
+/// `https://www.tiktok.com/@name`.
+pub fn normalize_username(input: &str) -> String {
+  let mut s = input.trim();
+  if let Some(i) = s.find("://") {
+    s = &s[i + 3..];
+  }
+  // Drop the host when there is one.
+  if s.contains('/') {
+    let mut parts = s.splitn(2, '/');
+    let host = parts.next().unwrap_or("");
+    if host.contains('.') {
+      s = parts.next().unwrap_or("");
+    }
+  }
+  let s = s.split(['?', '#']).next().unwrap_or("");
+  let first = s.split('/').find(|p| !p.is_empty()).unwrap_or("");
+  first
+    .trim_start_matches('@')
+    .chars()
+    .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '.')
+    .collect()
+}
+
 /// `instagram_officebrand`: one folder per account, the source in front so
 /// the same name on both platforms never mixes.
 pub fn folder_name(source: Source, username: &str) -> String {
@@ -639,6 +664,24 @@ mod tests {
     let t = title_from_caption("one two three four five", 12);
     assert_eq!(t, "one two");
     assert_eq!(title_from_caption("#only #tags", 50), "only tags");
+  }
+
+  #[test]
+  fn usernames_from_links() {
+    assert_eq!(
+      normalize_username("https://www.instagram.com/jesskbacon?hvrq=MW4ydWE0MWFoajB3YQ=="),
+      "jesskbacon"
+    );
+    assert_eq!(
+      normalize_username("instagram.com/office.brand/"),
+      "office.brand"
+    );
+    assert_eq!(
+      normalize_username("https://www.tiktok.com/@office_fun?lang=en"),
+      "office_fun"
+    );
+    assert_eq!(normalize_username("@office_fun"), "office_fun");
+    assert_eq!(normalize_username(" officebrand "), "officebrand");
   }
 
   #[test]

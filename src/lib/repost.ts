@@ -56,6 +56,7 @@ export interface RepostView {
   known_posts: number;
   last_fetch: number;
   busy: boolean;
+  last_error: string | null;
 }
 
 export interface GroqKey {
