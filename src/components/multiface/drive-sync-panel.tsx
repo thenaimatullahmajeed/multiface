@@ -46,8 +46,15 @@ function message(e: unknown): string {
   const s =
     typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
   try {
-    const code = (JSON.parse(s) as { code?: string }).code;
-    if (code && MESSAGES[code]) return MESSAGES[code];
+    const parsed = JSON.parse(s) as {
+      code?: string;
+      params?: { reason?: string };
+    };
+    const reason = parsed.params?.reason;
+    if (parsed.code && MESSAGES[parsed.code])
+      return reason
+        ? `${MESSAGES[parsed.code]} (Google: ${reason})`
+        : MESSAGES[parsed.code];
   } catch {
     /* not JSON */
   }

@@ -327,7 +327,21 @@ async fn key_from_drive(access_token: &str) -> Result<String, String> {
     .await
     .map_err(|e| e.to_string())?;
   if !r.status().is_success() {
-    return Err(err("MULTIFACE_DRIVE_STORAGE_FAILED"));
+    let status = r.status().as_u16();
+    let body: serde_json::Value = r.json().await.unwrap_or_default();
+    let reason = body
+      .pointer("/error/message")
+      .and_then(|m| m.as_str())
+      .unwrap_or("")
+      .to_string();
+    log::warn!("Drive key not saved status={status} reason=\"{reason}\"");
+    return Err(
+      serde_json::json!({
+        "code": "MULTIFACE_DRIVE_STORAGE_FAILED",
+        "params": { "status": status, "reason": reason }
+      })
+      .to_string(),
+    );
   }
   Ok(key)
 }
