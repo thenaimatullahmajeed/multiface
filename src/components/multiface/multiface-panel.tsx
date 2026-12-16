@@ -244,300 +244,315 @@ export function MultifacePanel({
         )}
       </div>
 
-      {/* Make unique */}
-      <div className="flex flex-col gap-3">
-        <SectionHeader
-          icon={<LuSparkles className="size-4" />}
-          title="Make unique"
-        />
-        <Card>
-          <p className="text-muted-foreground text-sm">
-            Draws a new real device for this profile, again if its GPU maker is
-            not on this PC or its canvas matches another profile, then places
-            its GPS in a home area near the proxy's city.
-          </p>
-          <Button
-            onClick={() => void runUnique()}
-            disabled={uniqueBusy || isRunning}
-            className="h-11"
-          >
-            <LuSparkles aria-hidden="true" />
-            {uniqueBusy ? "Making a new device…" : "Make unique (1 click)"}
-          </Button>
-          {isRunning && (
-            <p className="text-muted-foreground text-xs">
-              Close the profile first.
-            </p>
-          )}
-          {uniqueResult && (
-            <p className="text-sm">
-              {uniqueResult.devices_drawn === 1
-                ? "1 device drawn."
-                : `${uniqueResult.devices_drawn} devices drawn.`}{" "}
-              {uniqueResult.warning ?? "It fits this PC."}
-            </p>
-          )}
-        </Card>
-      </div>
+      <RepostPanel profileId={profile.id} openInProfile={openTestPage} />
 
-      {/* Validity checker */}
-      <div className="flex flex-col gap-3">
-        <SectionHeader
-          icon={<LuShieldCheck className="size-4" />}
-          title="Validity checker"
-        >
-          <Button
-            size="sm"
-            variant="soft"
-            onClick={() => void runCheck()}
-            disabled={checking}
-          >
-            {checking ? "Checking…" : report ? "Check again" : "Check now"}
-          </Button>
-        </SectionHeader>
-        <Card>
-          {!report && !checking && (
-            <p className="text-muted-foreground text-sm">
-              Checks the fingerprint against this PC and the proxy's exit IP:
-              OS, Chrome version, RAM, CPU, screen and taskbar, GPU maker,
-              timezone, language, GPS, UDP and canvas.
-            </p>
-          )}
-          {check?.exit?.ip && (
-            <p className="text-sm">
-              Proxy exit: <b>{check.exit.ip}</b>
-              {check.exit.city ? ` · ${check.exit.city}` : ""}
-              {check.exit.country_code ? `, ${check.exit.country_code}` : ""}
-              {check.exit.timezone ? ` · ${check.exit.timezone}` : ""}
-            </p>
-          )}
-          {check && check.host_gpus.length > 0 && (
-            <p className="text-muted-foreground text-xs">
-              This PC draws with:{" "}
-              {check.host_gpus.map((g) => g.name).join(", ")}
-            </p>
-          )}
-          {report && (
-            <ul className="flex flex-col gap-2">
-              {report.checks.map((c) => (
-                <li
-                  key={`${c.id}-${c.title}`}
-                  className="flex items-start gap-2"
-                >
-                  <span
-                    className={cn(
-                      "mt-0.5 min-w-12 shrink-0 rounded-full px-1.5 py-0.5 text-center font-bold text-[10px]",
-                      LEVEL_STYLE[c.level].className,
-                    )}
-                  >
-                    {LEVEL_STYLE[c.level].label}
-                  </span>
-                  <span className="min-w-0 text-sm">
-                    {c.title}
-                    {c.detail && (
-                      <span className="block text-muted-foreground text-xs">
-                        {c.detail}
-                      </span>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </div>
-
-      {/* Duplicate checker */}
-      <div className="flex flex-col gap-3">
-        <SectionHeader
-          icon={<LuCopy className="size-4" />}
-          title="Duplicate checker"
-        >
-          <Button
-            size="sm"
-            variant="soft"
-            onClick={() => void runDuplicates()}
-            disabled={dupBusy}
-          >
-            {dupBusy ? "Comparing…" : "Compare all profiles"}
-          </Button>
-        </SectionHeader>
-        {duplicates && (
-          <Card>
-            {myDuplicates.length === 0 ? (
-              <p className="text-sm">No other profile looks like this one.</p>
-            ) : (
-              <ul className="flex flex-col gap-1 text-sm">
-                {myDuplicates.map((g) => (
-                  <li key={`${g.kind}-${g.value}`}>
-                    This profile {DUPLICATE_TEXT[g.kind]}{" "}
-                    {g.profiles.length - 1 === 1
-                      ? "1 other profile"
-                      : `${g.profiles.length - 1} other profiles`}
-                    . Press Make unique on one of them.
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="text-muted-foreground text-xs">
-              {duplicates.length === 0
-                ? "All profiles are different devices."
-                : `${duplicates.length} shared trait(s) across all profiles.`}
-            </p>
-          </Card>
-        )}
-      </div>
-
-      {/* Upload folder */}
-      <div className="flex flex-col gap-3">
-        <SectionHeader
-          icon={<LuFolderOpen className="size-4" />}
-          title="Upload folder"
-        />
-        <Card>
-          <p className="text-muted-foreground text-sm">
-            Facebook and YouTube Studio's file picker opens straight in this
-            folder.
-          </p>
-          <div className="flex gap-2">
-            <Input
-              readOnly
-              value={settings.upload_folder ?? ""}
-              placeholder="No folder chosen"
-              aria-label="Upload folder"
-              className="font-mono text-xs"
+      <details className="group rounded-lg border bg-card">
+        <summary className="cursor-pointer select-none p-3 font-medium text-sm">
+          More tools (fingerprint checks, upload folder, start links, benchmark)
+        </summary>
+        <div className="flex flex-col gap-6 border-t p-3">
+          {/* Make unique */}
+          <div className="flex flex-col gap-3">
+            <SectionHeader
+              icon={<LuSparkles className="size-4" />}
+              title="Make unique"
             />
-            <Button variant="outline" onClick={() => void pickFolder()}>
-              Browse…
-            </Button>
-            {settings.upload_folder && (
+            <Card>
+              <p className="text-muted-foreground text-sm">
+                Draws a new real device for this profile, again if its GPU maker
+                is not on this PC or its canvas matches another profile, then
+                places its GPS in a home area near the proxy's city.
+              </p>
               <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Remove upload folder"
-                onClick={() => setLocal((s) => ({ ...s, upload_folder: null }))}
+                onClick={() => void runUnique()}
+                disabled={uniqueBusy || isRunning}
+                className="h-11"
               >
-                <LuX />
+                <LuSparkles aria-hidden="true" />
+                {uniqueBusy ? "Making a new device…" : "Make unique (1 click)"}
               </Button>
+              {isRunning && (
+                <p className="text-muted-foreground text-xs">
+                  Close the profile first.
+                </p>
+              )}
+              {uniqueResult && (
+                <p className="text-sm">
+                  {uniqueResult.devices_drawn === 1
+                    ? "1 device drawn."
+                    : `${uniqueResult.devices_drawn} devices drawn.`}{" "}
+                  {uniqueResult.warning ?? "It fits this PC."}
+                </p>
+              )}
+            </Card>
+          </div>
+
+          {/* Validity checker */}
+          <div className="flex flex-col gap-3">
+            <SectionHeader
+              icon={<LuShieldCheck className="size-4" />}
+              title="Validity checker"
+            >
+              <Button
+                size="sm"
+                variant="soft"
+                onClick={() => void runCheck()}
+                disabled={checking}
+              >
+                {checking ? "Checking…" : report ? "Check again" : "Check now"}
+              </Button>
+            </SectionHeader>
+            <Card>
+              {!report && !checking && (
+                <p className="text-muted-foreground text-sm">
+                  Checks the fingerprint against this PC and the proxy's exit
+                  IP: OS, Chrome version, RAM, CPU, screen and taskbar, GPU
+                  maker, timezone, language, GPS, UDP and canvas.
+                </p>
+              )}
+              {check?.exit?.ip && (
+                <p className="text-sm">
+                  Proxy exit: <b>{check.exit.ip}</b>
+                  {check.exit.city ? ` · ${check.exit.city}` : ""}
+                  {check.exit.country_code
+                    ? `, ${check.exit.country_code}`
+                    : ""}
+                  {check.exit.timezone ? ` · ${check.exit.timezone}` : ""}
+                </p>
+              )}
+              {check && check.host_gpus.length > 0 && (
+                <p className="text-muted-foreground text-xs">
+                  This PC draws with:{" "}
+                  {check.host_gpus.map((g) => g.name).join(", ")}
+                </p>
+              )}
+              {report && (
+                <ul className="flex flex-col gap-2">
+                  {report.checks.map((c) => (
+                    <li
+                      key={`${c.id}-${c.title}`}
+                      className="flex items-start gap-2"
+                    >
+                      <span
+                        className={cn(
+                          "mt-0.5 min-w-12 shrink-0 rounded-full px-1.5 py-0.5 text-center font-bold text-[10px]",
+                          LEVEL_STYLE[c.level].className,
+                        )}
+                      >
+                        {LEVEL_STYLE[c.level].label}
+                      </span>
+                      <span className="min-w-0 text-sm">
+                        {c.title}
+                        {c.detail && (
+                          <span className="block text-muted-foreground text-xs">
+                            {c.detail}
+                          </span>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </div>
+
+          {/* Duplicate checker */}
+          <div className="flex flex-col gap-3">
+            <SectionHeader
+              icon={<LuCopy className="size-4" />}
+              title="Duplicate checker"
+            >
+              <Button
+                size="sm"
+                variant="soft"
+                onClick={() => void runDuplicates()}
+                disabled={dupBusy}
+              >
+                {dupBusy ? "Comparing…" : "Compare all profiles"}
+              </Button>
+            </SectionHeader>
+            {duplicates && (
+              <Card>
+                {myDuplicates.length === 0 ? (
+                  <p className="text-sm">
+                    No other profile looks like this one.
+                  </p>
+                ) : (
+                  <ul className="flex flex-col gap-1 text-sm">
+                    {myDuplicates.map((g) => (
+                      <li key={`${g.kind}-${g.value}`}>
+                        This profile {DUPLICATE_TEXT[g.kind]}{" "}
+                        {g.profiles.length - 1 === 1
+                          ? "1 other profile"
+                          : `${g.profiles.length - 1} other profiles`}
+                        . Press Make unique on one of them.
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="text-muted-foreground text-xs">
+                  {duplicates.length === 0
+                    ? "All profiles are different devices."
+                    : `${duplicates.length} shared trait(s) across all profiles.`}
+                </p>
+              </Card>
             )}
           </div>
-          <div className="flex items-center gap-2 text-sm">
-            <Checkbox
-              id="multiface-reset-folder"
-              checked={settings.reset_upload_folder_on_launch}
-              onCheckedChange={(v) =>
-                setLocal((s) => ({
-                  ...s,
-                  reset_upload_folder_on_launch: v === true,
-                }))
-              }
-            />
-            <label htmlFor="multiface-reset-folder">
-              Go back to this folder every time the profile opens
-            </label>
-          </div>
-        </Card>
-      </div>
 
-      {/* Start links */}
-      <div className="flex flex-col gap-3">
-        <SectionHeader
-          icon={<LuLink className="size-4" />}
-          title="Start links"
-        />
-        <Card>
-          <p className="text-muted-foreground text-sm">
-            Open as tabs when the profile starts, such as Facebook's upload page
-            and YouTube Studio's upload page.
-          </p>
-          {settings.start_links.map((link, i) => (
-            <div key={i} className="flex gap-2">
-              <Input
-                value={link.label}
-                onChange={(e) => updateLink(i, "label", e.target.value)}
-                placeholder="Name, e.g. FB upload"
-                aria-label="Link name"
-                className="w-36 shrink-0"
-              />
-              <Input
-                value={link.url}
-                onChange={(e) => updateLink(i, "url", e.target.value)}
-                placeholder="https://…"
-                aria-label="Link address"
-              />
+          {/* Upload folder */}
+          <div className="flex flex-col gap-3">
+            <SectionHeader
+              icon={<LuFolderOpen className="size-4" />}
+              title="Upload folder"
+            />
+            <Card>
+              <p className="text-muted-foreground text-sm">
+                Facebook and YouTube Studio's file picker opens straight in this
+                folder.
+              </p>
+              <div className="flex gap-2">
+                <Input
+                  readOnly
+                  value={settings.upload_folder ?? ""}
+                  placeholder="No folder chosen"
+                  aria-label="Upload folder"
+                  className="font-mono text-xs"
+                />
+                <Button variant="outline" onClick={() => void pickFolder()}>
+                  Browse…
+                </Button>
+                {settings.upload_folder && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Remove upload folder"
+                    onClick={() =>
+                      setLocal((s) => ({ ...s, upload_folder: null }))
+                    }
+                  >
+                    <LuX />
+                  </Button>
+                )}
+              </div>
+              <div className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  id="multiface-reset-folder"
+                  checked={settings.reset_upload_folder_on_launch}
+                  onCheckedChange={(v) =>
+                    setLocal((s) => ({
+                      ...s,
+                      reset_upload_folder_on_launch: v === true,
+                    }))
+                  }
+                />
+                <label htmlFor="multiface-reset-folder">
+                  Go back to this folder every time the profile opens
+                </label>
+              </div>
+            </Card>
+          </div>
+
+          {/* Start links */}
+          <div className="flex flex-col gap-3">
+            <SectionHeader
+              icon={<LuLink className="size-4" />}
+              title="Start links"
+            />
+            <Card>
+              <p className="text-muted-foreground text-sm">
+                Open as tabs when the profile starts, such as Facebook's upload
+                page and YouTube Studio's upload page.
+              </p>
+              {settings.start_links.map((link, i) => (
+                <div key={i} className="flex gap-2">
+                  <Input
+                    value={link.label}
+                    onChange={(e) => updateLink(i, "label", e.target.value)}
+                    placeholder="Name, e.g. FB upload"
+                    aria-label="Link name"
+                    className="w-36 shrink-0"
+                  />
+                  <Input
+                    value={link.url}
+                    onChange={(e) => updateLink(i, "url", e.target.value)}
+                    placeholder="https://…"
+                    aria-label="Link address"
+                  />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Remove link"
+                    onClick={() =>
+                      setLocal((s) => ({
+                        ...s,
+                        start_links: s.start_links.filter((_, j) => j !== i),
+                      }))
+                    }
+                  >
+                    <LuTrash2 />
+                  </Button>
+                </div>
+              ))}
               <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Remove link"
+                variant="outline"
+                className="self-start"
                 onClick={() =>
                   setLocal((s) => ({
                     ...s,
-                    start_links: s.start_links.filter((_, j) => j !== i),
+                    start_links: [...s.start_links, { label: "", url: "" }],
                   }))
                 }
               >
-                <LuTrash2 />
+                <LuPlus aria-hidden="true" />
+                Add link
               </Button>
-            </div>
-          ))}
-          <Button
-            variant="outline"
-            className="self-start"
-            onClick={() =>
-              setLocal((s) => ({
-                ...s,
-                start_links: [...s.start_links, { label: "", url: "" }],
-              }))
-            }
-          >
-            <LuPlus aria-hidden="true" />
-            Add link
-          </Button>
-        </Card>
-      </div>
-
-      <div className="flex items-center justify-end gap-2">
-        {dirty && (
-          <span className="text-muted-foreground text-xs">Unsaved changes</span>
-        )}
-        <Button onClick={() => void save()} disabled={!dirty || saving}>
-          {saving ? "Saving…" : "Save upload folder and links"}
-        </Button>
-      </div>
-
-      {/* Test pages */}
-      <div className="flex flex-col gap-3">
-        <SectionHeader
-          icon={<LuFlaskConical className="size-4" />}
-          title="Test fingerprint"
-        />
-        <Card>
-          <p className="text-muted-foreground text-sm">
-            Opens inside this profile, through its proxy. Look for "lies: 0" on
-            CreepJS and a DNS country that matches the proxy.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {TEST_PAGES.map((page) => (
-              <Button
-                key={page.url}
-                variant="outline"
-                size="sm"
-                onClick={() => void openTestPage(page.url)}
-              >
-                {page.label}
-              </Button>
-            ))}
+            </Card>
           </div>
-        </Card>
-      </div>
 
-      <RepostPanel profileId={profile.id} openInProfile={openTestPage} />
+          <div className="flex items-center justify-end gap-2">
+            {dirty && (
+              <span className="text-muted-foreground text-xs">
+                Unsaved changes
+              </span>
+            )}
+            <Button onClick={() => void save()} disabled={!dirty || saving}>
+              {saving ? "Saving…" : "Save upload folder and links"}
+            </Button>
+          </div>
 
-      <BenchmarkPanel
-        profileId={profile.id}
-        isRunning={isRunning}
-        openInProfile={openTestPage}
-      />
+          {/* Test pages */}
+          <div className="flex flex-col gap-3">
+            <SectionHeader
+              icon={<LuFlaskConical className="size-4" />}
+              title="Test fingerprint"
+            />
+            <Card>
+              <p className="text-muted-foreground text-sm">
+                Opens inside this profile, through its proxy. Look for "lies: 0"
+                on CreepJS and a DNS country that matches the proxy.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {TEST_PAGES.map((page) => (
+                  <Button
+                    key={page.url}
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void openTestPage(page.url)}
+                  >
+                    {page.label}
+                  </Button>
+                ))}
+              </div>
+            </Card>
+          </div>
+
+          <BenchmarkPanel
+            profileId={profile.id}
+            isRunning={isRunning}
+            openInProfile={openTestPage}
+          />
+        </div>
+      </details>
     </div>
   );
 }

@@ -46,33 +46,6 @@ const CHAINS: Record<Preset, Preset[]> = {
   hidden_gems: ["hidden_gems", "recent_hits", "all_time"],
 };
 
-function Step({
-  n,
-  title,
-  hint,
-  children,
-}: {
-  n: number;
-  title: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex gap-3 rounded-lg border bg-card p-3 text-sm">
-      <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary font-semibold text-primary-foreground">
-        {n}
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <div>
-          <div className="font-medium">{title}</div>
-          {hint && <div className="text-muted-foreground text-xs">{hint}</div>}
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
 function AllProfilesSettings() {
   const [open, setOpen] = React.useState(false);
   const [g, setG] = React.useState<GlobalView | null>(null);
@@ -268,77 +241,60 @@ export function RepostPanel({
 
   return (
     <div className="flex flex-col gap-3">
-      <SectionHeader
-        icon={<LuRepeat className="size-4" />}
-        title="Repost: office videos → YouTube / Facebook"
-      />
+      <SectionHeader icon={<LuRepeat className="size-4" />} title="Repost" />
 
-      <Step
-        n={1}
-        title="Videos come from (source)"
-        hint="The office account whose videos you want to repost."
-      >
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[140px_1fr]">
-          <select
-            className="h-9 rounded-md bg-foreground/5 px-2"
-            value={draft.source}
-            onChange={(e) =>
-              set({ source: e.target.value as RepostSettings["source"] })
-            }
-          >
-            <option value="instagram">Instagram</option>
-            <option value="tiktok">TikTok</option>
-          </select>
+      <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-sm">
+        <div className="flex flex-col gap-1">
+          <span className="font-medium">Office Instagram / TikTok account</span>
           <Input
-            placeholder="Office account username, e.g. @officebrand"
+            placeholder="Paste the account link or @username"
             value={draft.username}
-            onChange={(e) => set({ username: e.target.value })}
+            onChange={(e) => {
+              const v = e.target.value;
+              set({
+                username: v,
+                source: /tiktok\.com/i.test(v)
+                  ? "tiktok"
+                  : /instagram\.com/i.test(v)
+                    ? "instagram"
+                    : draft.source,
+              });
+            }}
           />
+          {draft.username.trim() && (
+            <div className="text-xs">
+              {checking ? (
+                <span className="text-muted-foreground">Checking…</span>
+              ) : check?.found ? (
+                <span className="text-success">
+                  ✓ Found {site} @{check.username}
+                  {check.full_name ? ` — ${check.full_name}` : ""}
+                  {check.posts ? ` · ${check.posts} posts` : ""}
+                  {check.is_private && !check.followed
+                    ? " · private: the testing account must follow it"
+                    : ""}
+                </span>
+              ) : check?.error ? (
+                <span className="flex flex-wrap items-center gap-2 text-destructive">
+                  {repostError(check.error)}
+                  {check.error.includes("NOT_SIGNED_IN") && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7"
+                      onClick={() => void openInProfile(loginUrl)}
+                    >
+                      <LuLogIn className="size-3" /> Sign in to {site}
+                    </Button>
+                  )}
+                </span>
+              ) : null}
+            </div>
+          )}
         </div>
-        {draft.username.trim() && (
-          <div className="text-xs">
-            {checking ? (
-              <span className="text-muted-foreground">Checking account…</span>
-            ) : check?.found ? (
-              <span className="text-success">
-                ✓ Found @{check.username}
-                {check.full_name ? ` — ${check.full_name}` : ""}
-                {check.posts ? ` · ${check.posts} posts` : ""}
-                {check.is_private && !check.followed
-                  ? " · private: the testing account must follow it"
-                  : ""}
-              </span>
-            ) : check?.error ? (
-              <span className="text-destructive">
-                {repostError(check.error)}
-              </span>
-            ) : null}
-          </div>
-        )}
-        <div className="flex flex-col gap-2 text-muted-foreground text-xs">
-          <span>
-            To read the videos, this profile must be signed in to {site} once
-            with any account (a testing account is fine). The office account
-            itself never logs in here.
-          </span>
-          <div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void openInProfile(loginUrl)}
-            >
-              <LuLogIn className="size-4" /> Sign in to {site} in this profile
-            </Button>
-          </div>
-        </div>
-      </Step>
 
-      <Step
-        n={2}
-        title="Post to (destination)"
-        hint="The YouTube channel / Facebook page signed in inside this profile. MultiFace opens its upload page when the profile starts."
-      >
-        <div className="flex flex-wrap gap-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="font-medium">Post to</span>
           <div className="flex items-center gap-2">
             <Checkbox
               checked={draft.youtube}
@@ -353,13 +309,8 @@ export function RepostPanel({
             />
             Facebook
           </div>
-        </div>
-      </Step>
-
-      <Step n={3} title="How many and which">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <select
-            className="h-9 rounded-md bg-foreground/5 px-2"
+            className="h-8 rounded-md bg-foreground/5 px-2"
             value={draft.rule.per_day}
             onChange={(e) =>
               set({ rule: { ...draft.rule, per_day: Number(e.target.value) } })
@@ -367,55 +318,63 @@ export function RepostPanel({
           >
             {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
               <option key={n} value={n}>
-                {n} video{n > 1 ? "s" : ""} a day
-              </option>
-            ))}
-          </select>
-          <select
-            className="h-9 rounded-md bg-foreground/5 px-2"
-            value={first}
-            onChange={(e) =>
-              set({
-                rule: {
-                  ...draft.rule,
-                  chain: CHAINS[e.target.value as Preset],
-                },
-              })
-            }
-          >
-            {(Object.keys(PRESET_LABEL) as Preset[]).map((p) => (
-              <option key={p} value={p}>
-                {PRESET_LABEL[p]}
+                {n} a day
               </option>
             ))}
           </select>
         </div>
-        <div className="flex flex-wrap gap-4">
-          <div className="flex items-center gap-2">
-            <Checkbox
-              checked={draft.rule.shorts_only}
-              onCheckedChange={(v) =>
-                set({ rule: { ...draft.rule, shorts_only: v === true } })
+
+        <details>
+          <summary className="cursor-pointer select-none text-muted-foreground text-xs">
+            Options (which videos, Shorts only, title style)
+          </summary>
+          <div className="mt-2 flex flex-col gap-2">
+            <select
+              className="h-9 rounded-md bg-foreground/5 px-2"
+              value={first}
+              onChange={(e) =>
+                set({
+                  rule: {
+                    ...draft.rule,
+                    chain: CHAINS[e.target.value as Preset],
+                  },
+                })
               }
+            >
+              {(Object.keys(PRESET_LABEL) as Preset[]).map((p) => (
+                <option key={p} value={p}>
+                  {PRESET_LABEL[p]}
+                </option>
+              ))}
+            </select>
+            <div className="flex flex-wrap gap-4">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  checked={draft.rule.shorts_only}
+                  onCheckedChange={(v) =>
+                    set({ rule: { ...draft.rule, shorts_only: v === true } })
+                  }
+                />
+                Only Shorts (≤ 3 min)
+              </div>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  checked={draft.rule.mix}
+                  onCheckedChange={(v) =>
+                    set({ rule: { ...draft.rule, mix: v === true } })
+                  }
+                />
+                Mix (one of each kind)
+              </div>
+            </div>
+            <Input
+              placeholder="Title style (optional), e.g. Tech tutorials, friendly"
+              value={draft.style}
+              onChange={(e) => set({ style: e.target.value })}
             />
-            Only Shorts (≤ 3 min)
           </div>
-          <div className="flex items-center gap-2">
-            <Checkbox
-              checked={draft.rule.mix}
-              onCheckedChange={(v) =>
-                set({ rule: { ...draft.rule, mix: v === true } })
-              }
-            />
-            Mix (one of each kind)
-          </div>
-        </div>
-        <Input
-          placeholder="Channel style for titles (optional), e.g. Tech tutorials, friendly"
-          value={draft.style}
-          onChange={(e) => set({ style: e.target.value })}
-        />
-      </Step>
+        </details>
+      </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <Button
@@ -475,9 +434,8 @@ export function RepostPanel({
             </p>
           )}
           <p className="text-muted-foreground text-xs">
-            Open this profile: the upload page opens and the next video goes in
-            by itself with its title and description — click Next and Publish.
-            The MultiFace panel on that page has Insert for the next one.
+            Open the profile: the video goes into YouTube/Facebook by itself —
+            just click Publish.
           </p>
           <div className="mt-2 flex flex-col gap-1">
             {view.queue.map((q) => (
