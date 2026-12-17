@@ -25,7 +25,12 @@ fn manifest(icon: bool) -> serde_json::Value {
     "host_permissions": [
       "http://127.0.0.1/*",
       "https://*.instagram.com/*",
-      "https://*.tiktok.com/*"
+      "https://*.tiktok.com/*",
+      "https://*.cdninstagram.com/*",
+      "https://*.fbcdn.net/*",
+      "https://*.tiktokcdn.com/*",
+      "https://*.tiktokcdn-us.com/*",
+      "https://*.tiktokv.com/*"
     ],
     "background": { "service_worker": "background.js" },
     "action": { "default_title": "MultiFace", "default_popup": "popup.html" },

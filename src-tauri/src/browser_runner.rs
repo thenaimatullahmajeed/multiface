@@ -618,7 +618,15 @@ impl BrowserRunner {
           upstream_proxy.as_ref(),
           launch_placeholder_pid,
           Some(&profile_id_str),
-          profile.proxy_bypass_rules.clone(),
+          // The MultiFace extension talks to the app on this PC; that must
+          // not go out through the profile's proxy, which refuses it.
+          {
+            let mut rules = profile.proxy_bypass_rules.clone();
+            if !rules.iter().any(|r| r.trim() == "127.0.0.1") {
+              rules.push("127.0.0.1".to_string());
+            }
+            rules
+          },
           blocklist_file,
           dns_allowlist_mode,
           dns_server.as_deref(),

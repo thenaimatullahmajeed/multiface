@@ -66,50 +66,98 @@ async fn ensure_asset(rel: &str) -> Option<PathBuf> {
 }
 
 async fn respond(mut sock: tokio::net::TcpStream) {
-  let mut buf = vec![0u8; 64 * 1024];
-  let mut n = match sock.read(&mut buf).await {
-    Ok(n) if n > 0 => n,
-    _ => return,
+  // The request head first.
+  let mut buf: Vec<u8> = Vec::with_capacity(16 * 1024);
+  let mut chunk = vec![0u8; 64 * 1024];
+  let head_end = loop {
+    if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+      break i;
+    }
+    if buf.len() > 64 * 1024 {
+      return;
+    }
+    match sock.read(&mut chunk).await {
+      Ok(n) if n > 0 => buf.extend_from_slice(&chunk[..n]),
+      _ => return,
+    }
   };
-  // Read the rest of a POST body that came in more than one piece.
-  loop {
-    let text = String::from_utf8_lossy(&buf[..n]).to_string();
-    let Some(head_end) = text.find("\r\n\r\n") else {
-      break;
-    };
-    let want: usize = text[..head_end]
-      .lines()
-      .find_map(|l| {
-        let (k, v) = l.split_once(':')?;
-        k.trim()
-          .eq_ignore_ascii_case("content-length")
-          .then(|| v.trim().parse().ok())?
-      })
-      .unwrap_or(0);
-    if n >= head_end + 4 + want || n >= buf.len() {
-      break;
-    }
-    match sock.read(&mut buf[n..]).await {
-      Ok(m) if m > 0 => n += m,
-      _ => break,
-    }
-  }
-  let req = String::from_utf8_lossy(&buf[..n]).to_string();
-  let mut lines = req.lines();
-  let first = lines.next().unwrap_or("");
+  let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
+  let mut body_bytes = buf[head_end + 4..].to_vec();
+  let want: usize = head
+    .lines()
+    .find_map(|l| {
+      let (k, v) = l.split_once(':')?;
+      k.trim()
+        .eq_ignore_ascii_case("content-length")
+        .then(|| v.trim().parse().ok())?
+    })
+    .unwrap_or(0);
+  let mut lines = head.lines();
+  let first = lines.next().unwrap_or("").to_string();
+  let method = first.split_whitespace().next().unwrap_or("GET").to_string();
   let target = first.split_whitespace().nth(1).unwrap_or("/");
-  let path = target.split('?').next().unwrap_or("/");
+  let path = target.split('?').next().unwrap_or("/").to_string();
   let range = lines
     .find(|l| l.to_ascii_lowercase().starts_with("range:"))
     .and_then(|l| l.split_once('='))
     .map(|(_, r)| r.trim().to_string());
 
   if let Some(rest) = path.strip_prefix("/mf/") {
-    let method = first.split_whitespace().next().unwrap_or("GET").to_string();
-    let body = req.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
+    // A video the browser downloaded: stream it straight to disk.
+    let parts: Vec<&str> = rest.split('/').collect();
+    if method == "POST" && parts.get(1) == Some(&"video") {
+      let Some(profile_id) = crate::multiface_repost::profile_for_token(parts[0]) else {
+        send(sock, "403 Forbidden", "text/plain", b"").await;
+        return;
+      };
+      let id = parts.get(2).copied().unwrap_or("").to_string();
+      let out = crate::multiface_repost::raw_path(&id);
+      if let Some(dir) = out.parent() {
+        let _ = std::fs::create_dir_all(dir);
+      }
+      let Ok(mut f) = tokio::fs::File::create(&out).await else {
+        send(sock, "500 Internal Server Error", "text/plain", b"").await;
+        return;
+      };
+      use tokio::io::AsyncWriteExt as _;
+      let mut got = body_bytes.len();
+      if f.write_all(&body_bytes).await.is_err() {
+        return;
+      }
+      while got < want {
+        match sock.read(&mut chunk).await {
+          Ok(n) if n > 0 => {
+            if f.write_all(&chunk[..n]).await.is_err() {
+              return;
+            }
+            got += n;
+          }
+          _ => break,
+        }
+      }
+      let _ = f.flush().await;
+      drop(f);
+      if got >= want && want > 0 {
+        crate::multiface_repost::browser_video_done(&profile_id, &id);
+        send_json(sock, &serde_json::json!({ "ok": true })).await;
+      } else {
+        let _ = std::fs::remove_file(&out);
+        send(sock, "400 Bad Request", "text/plain", b"").await;
+      }
+      return;
+    }
+    // Other bodies are small JSON (posts list up to a few MB).
+    while body_bytes.len() < want.min(16 * 1024 * 1024) {
+      match sock.read(&mut chunk).await {
+        Ok(n) if n > 0 => body_bytes.extend_from_slice(&chunk[..n]),
+        _ => break,
+      }
+    }
+    let body = String::from_utf8_lossy(&body_bytes).to_string();
     api(sock, &method, rest, range.as_deref(), &body).await;
     return;
   }
+  let path = path.as_str();
   if path == "/" || path == "/feed" || path == "/feed/" || path == "/feed/index.html" {
     if path == "/" || path == "/feed" {
       let _ = sock
@@ -329,6 +377,20 @@ async fn api(
       if domain == "instagram.com" || domain == "tiktok.com" {
         rp::remember_cookies(&profile_id, &domain, body.trim());
       }
+      send_json(sock, &serde_json::json!({ "ok": true })).await;
+    }
+    ("GET", "job") => {
+      send_json(sock, &rp::browser_job(&profile_id)).await;
+    }
+    ("POST", "items") => match serde_json::from_str::<Vec<rp::BrowserItem>>(body.trim()) {
+      Ok(items) => {
+        rp::browser_items(&profile_id, items);
+        send_json(sock, &serde_json::json!({ "ok": true })).await;
+      }
+      Err(_) => send(sock, "400 Bad Request", "text/plain", b"").await,
+    },
+    ("POST", "fetch-failed") => {
+      rp::browser_fetch_failed(&profile_id, body.trim());
       send_json(sock, &serde_json::json!({ "ok": true })).await;
     }
     ("POST", "refresh") => {

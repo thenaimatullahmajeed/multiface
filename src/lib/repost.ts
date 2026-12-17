@@ -125,8 +125,14 @@ const MESSAGES: Record<string, string> = {
   MULTIFACE_REPOST_NOT_SIGNED_IN:
     "Sign in to the testing account in this profile first (open the site in the profile and log in).",
   MULTIFACE_REPOST_FETCH_BLOCKED:
-    "The site did not answer with the posts. Open the site in this profile once, then try again later.",
+    "Instagram/TikTok did not give the posts. Open the site in this profile, make sure you are signed in, then press Get today's videos now.",
   MULTIFACE_REPOST_ACCOUNT_NOT_FOUND: "That account was not found.",
+  MULTIFACE_REPOST_PRIVATE:
+    "That account is private. Follow it from the signed-in account first.",
+  MULTIFACE_REPOST_CHECK_IN_BROWSER:
+    "Saved. MultiFace checks this account inside the profile when you open it.",
+  MULTIFACE_REPOST_WAIT_BROWSER:
+    "Open this profile once: MultiFace reads the account inside the browser and gets today's videos (about a minute).",
   MULTIFACE_REPOST_NOTHING_FOUND: "No videos found on that account.",
   MULTIFACE_REPOST_NO_VIDEO: "This post has no video file.",
   MULTIFACE_REPOST_DOWNLOAD_FAILED: "The download failed. Try again later.",

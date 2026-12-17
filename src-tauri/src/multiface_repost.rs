@@ -137,6 +137,9 @@ pub struct QueueItem {
   pub hashtags: Vec<String>,
   pub uploaded: Vec<Destination>,
   pub checker_ok: bool,
+  /// The app could not download it: the profile's browser does.
+  #[serde(default)]
+  pub browser_download: bool,
   /// Local copy of the preview picture, used as the drag image.
   #[serde(default)]
   pub thumb_file: Option<String>,
@@ -155,6 +158,10 @@ pub struct ProfileState {
   pub queue: Vec<QueueItem>,
   /// Ids that went to every destination; never picked again.
   pub done: HashSet<String>,
+  /// The app could not read the account itself: the profile's MultiFace
+  /// extension does it from the open browser (same sign-in, same address).
+  #[serde(default)]
+  pub want_browser_fetch: bool,
   /// Why the last fetch or preparation failed, shown to the person.
   #[serde(default)]
   pub last_error: Option<String>,
@@ -647,9 +654,10 @@ async fn run_day_inner(profile_id: &str, force_fetch: bool) -> Result<(), String
     .map_err(|e| e.to_string())?;
   let http = client_for(&profile)?;
 
-  // 1. Fetch: a full crawl once, then the newest pages once a day.
+  // 1. Fetch: a full crawl once, then the newest pages every few hours.
   let new_day = st.last_pick_day != today();
-  if force_fetch || new_day || st.items.is_empty() {
+  let stale = now().saturating_sub(st.last_fetch) > 6 * 3600;
+  if force_fetch || stale || st.items.is_empty() {
     let pages = if st.crawled_full {
       DAILY_PAGES
     } else {
@@ -658,17 +666,23 @@ async fn run_day_inner(profile_id: &str, force_fetch: bool) -> Result<(), String
     let fetched = match settings.source {
       Source::Instagram => fetch_instagram(&http, &profile, &settings.username, pages).await,
       Source::Tiktok => fetch_tiktok(&http, &profile, &settings.username).await,
-    }?;
-    with_db(|db| {
-      let s = db.state.entry(profile_id.to_string()).or_default();
-      for f in fetched {
-        s.video_urls.insert(f.item.id.clone(), f.video_url);
-        s.thumbs.insert(f.item.id.clone(), f.thumb);
-        s.items.insert(f.item.id.clone(), f.item);
+    };
+    match fetched {
+      Ok(fetched) => store_fetched(profile_id, fetched),
+      Err(e) => {
+        // Ask the open browser to read it instead (see `browser_items`).
+        with_db(|db| {
+          db.state
+            .entry(profile_id.to_string())
+            .or_default()
+            .want_browser_fetch = true
+        });
+        if st.items.is_empty() {
+          log::info!("Repost fetch handed to the browser profile={profile_id} err=\"{e}\"");
+          return Err(err("MULTIFACE_REPOST_WAIT_BROWSER"));
+        }
       }
-      s.crawled_full = true;
-      s.last_fetch = now();
-    });
+    }
   }
 
   // 2. Pick the day's videos once a day.
@@ -713,6 +727,7 @@ async fn run_day_inner(profile_id: &str, force_fetch: bool) -> Result<(), String
           uploaded: Vec::new(),
           checker_ok: false,
           thumb_file: None,
+          browser_download: false,
         });
       }
       s.last_pick_day = today();
@@ -726,7 +741,7 @@ async fn run_day_inner(profile_id: &str, force_fetch: bool) -> Result<(), String
       .map(|s| {
         s.queue
           .iter()
-          .filter(|q| q.stage != Stage::Ready)
+          .filter(|q| q.stage != Stage::Ready && !(q.browser_download && q.stage != Stage::Failed))
           .cloned()
           .collect()
       })
@@ -870,8 +885,8 @@ pub async fn multiface_repost_check_account(
     Source::Instagram => {
       let cookies = match cookie_header(&profile, "instagram.com") {
         Ok(c) => c,
-        Err(e) => {
-          out.error = Some(e);
+        Err(_) => {
+          out.error = Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER"));
           return out;
         }
       };
@@ -917,11 +932,13 @@ pub async fn multiface_repost_check_account(
                 .and_then(|x| x.as_bool())
                 .unwrap_or(false);
             }
-            _ => out.error = Some(err("MULTIFACE_REPOST_ACCOUNT_NOT_FOUND")),
+            // Instagram answers "no user" to callers it doesn't trust, so
+            // this is not proof the account is missing.
+            _ => out.error = Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER")),
           },
-          Err(_) => out.error = Some(err("MULTIFACE_REPOST_FETCH_BLOCKED")),
+          Err(_) => out.error = Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER")),
         },
-        Err(e) => out.error = Some(e.to_string()),
+        Err(_) => out.error = Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER")),
       }
     }
     Source::Tiktok => match fetch_tiktok(&http, &profile, &user).await {
@@ -929,10 +946,179 @@ pub async fn multiface_repost_check_account(
         out.found = true;
         out.posts = items.len() as u64;
       }
-      Err(e) => out.error = Some(e),
+      Err(_) => out.error = Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER")),
     },
   }
   out
+}
+
+fn store_fetched(profile_id: &str, fetched: Vec<Fetched>) {
+  with_db(|db| {
+    let s = db.state.entry(profile_id.to_string()).or_default();
+    for f in fetched {
+      s.video_urls.insert(f.item.id.clone(), f.video_url);
+      s.thumbs.insert(f.item.id.clone(), f.thumb);
+      s.items.insert(f.item.id.clone(), f.item);
+    }
+    s.crawled_full = true;
+    s.last_fetch = now();
+    s.want_browser_fetch = false;
+  });
+}
+
+/// One post as the profile's extension read it in the browser.
+#[derive(Deserialize)]
+pub struct BrowserItem {
+  id: String,
+  #[serde(default)]
+  posted_at: u64,
+  #[serde(default)]
+  views: u64,
+  #[serde(default)]
+  likes: u64,
+  #[serde(default)]
+  comments: u64,
+  #[serde(default)]
+  shares: u64,
+  #[serde(default)]
+  duration_s: f64,
+  #[serde(default)]
+  caption: String,
+  video_url: String,
+  #[serde(default)]
+  thumb: String,
+}
+
+/// What the profile's extension should do now in the open browser.
+pub fn browser_job(profile_id: &str) -> Value {
+  read_db(|db| {
+    let Some(s) = db.profiles.get(profile_id).filter(|s| s.enabled) else {
+      return serde_json::json!({});
+    };
+    let st = db.state.get(profile_id);
+    let fetch = st.map(|x| x.want_browser_fetch).unwrap_or(true)
+      || st.map(|x| x.items.is_empty()).unwrap_or(true);
+    let downloads: Vec<Value> = st
+      .map(|x| {
+        x.queue
+          .iter()
+          .filter(|q| q.browser_download && q.stage != Stage::Ready && !q.video_url.is_empty())
+          .map(|q| serde_json::json!({ "id": q.id, "url": q.video_url, "thumb": q.thumb }))
+          .collect()
+      })
+      .unwrap_or_default();
+    let pages = if st.map(|x| x.crawled_full).unwrap_or(false) {
+      DAILY_PAGES
+    } else {
+      FULL_PAGES
+    };
+    serde_json::json!({
+      "fetch": if fetch && !s.username.trim().is_empty() {
+        serde_json::json!({ "source": s.source, "username": repost::normalize_username(&s.username), "pages": pages })
+      } else { Value::Null },
+      "downloads": downloads,
+    })
+  })
+}
+
+/// Posts read by the extension; then the day's videos are picked and
+/// prepared.
+pub fn browser_items(profile_id: &str, items: Vec<BrowserItem>) {
+  let fetched: Vec<Fetched> = items
+    .into_iter()
+    .filter(|i| !i.id.is_empty() && !i.video_url.is_empty())
+    .map(|i| Fetched {
+      item: Item {
+        id: i.id,
+        posted_at: i.posted_at,
+        views: i.views,
+        likes: i.likes,
+        comments: i.comments,
+        shares: i.shares,
+        duration_s: i.duration_s,
+        caption: i.caption,
+      },
+      video_url: i.video_url,
+      thumb: i.thumb,
+    })
+    .collect();
+  if fetched.is_empty() {
+    with_db(|db| {
+      db.state
+        .entry(profile_id.to_string())
+        .or_default()
+        .last_error = Some(err("MULTIFACE_REPOST_NOTHING_FOUND"))
+    });
+    return;
+  }
+  store_fetched(profile_id, fetched);
+  let id = profile_id.to_string();
+  tauri::async_runtime::spawn(async move {
+    // Wait for a run already going for this profile, then pick and prepare.
+    for _ in 0..120 {
+      let busy = BUSY
+        .lock()
+        .map(|b| b.as_ref().is_some_and(|s| s.contains(&id)))
+        .unwrap_or(false);
+      if !busy {
+        break;
+      }
+      tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    if let Err(e) = run_day(&id, false).await {
+      log::warn!("Repost day failed profile={id} err=\"{e}\"");
+    }
+  });
+}
+
+/// The extension could not read the account either.
+pub fn browser_fetch_failed(profile_id: &str, reason: &str) {
+  let code = match reason {
+    "not_signed_in" => "MULTIFACE_REPOST_NOT_SIGNED_IN",
+    "not_found" => "MULTIFACE_REPOST_ACCOUNT_NOT_FOUND",
+    "private" => "MULTIFACE_REPOST_PRIVATE",
+    "empty" => "MULTIFACE_REPOST_NOTHING_FOUND",
+    _ => "MULTIFACE_REPOST_FETCH_BLOCKED",
+  };
+  with_db(|db| {
+    let st = db.state.entry(profile_id.to_string()).or_default();
+    st.last_error = Some(err(code));
+    st.want_browser_fetch = false;
+  });
+}
+
+/// Where a browser-downloaded video is written before cleaning.
+pub fn raw_path(item_id: &str) -> PathBuf {
+  crate::app_dirs::cache_dir()
+    .join("multiface-repost")
+    .join(format!("{}.download", sha_hex(item_id)))
+}
+
+/// A video the browser downloaded: clean, check, and make it ready.
+pub fn browser_video_done(profile_id: &str, item_id: &str) {
+  let pid = profile_id.to_string();
+  let iid = item_id.to_string();
+  tauri::async_runtime::spawn(async move {
+    let (settings, global, q) = read_db(|db| {
+      (
+        db.profiles.get(&pid).cloned().unwrap_or_default(),
+        db.global.clone(),
+        db.state
+          .get(&pid)
+          .and_then(|s| s.queue.iter().find(|q| q.id == iid).cloned()),
+      )
+    });
+    let (Some(folder), Some(q)) = (folder_for(&global, &settings), q) else {
+      return;
+    };
+    let _ = std::fs::create_dir_all(&folder);
+    if let Err(e) = finish(&pid, &folder, &q, &raw_path(&iid)).await {
+      update_item(&pid, &iid, |x| {
+        x.stage = Stage::Failed;
+        x.error = Some(e.clone());
+      });
+    }
+  });
 }
 
 struct Fetched {
@@ -1184,14 +1370,6 @@ async fn prepare(
       });
     }
   }
-  let title = read_db(|db| {
-    db.state
-      .get(profile_id)
-      .and_then(|s| s.queue.iter().find(|x| x.id == q.id))
-      .map(|x| x.title.clone())
-      .unwrap_or_default()
-  });
-
   // Download to a temporary name outside the folder people look at.
   update_item(profile_id, &q.id, |x| {
     x.stage = Stage::Downloading;
@@ -1206,16 +1384,24 @@ async fn prepare(
   } else {
     "https://www.instagram.com/"
   };
-  let mut resp = http
+  let resp = http
     .get(&q.video_url)
     .header("referer", referer)
     .send()
-    .await
-    .map_err(|e| e.to_string())?;
-  if !resp.status().is_success() {
-    let _ = std::fs::remove_file(&raw);
-    return Err(err("MULTIFACE_REPOST_DOWNLOAD_FAILED"));
-  }
+    .await;
+  let mut resp = match resp {
+    Ok(r) if r.status().is_success() => r,
+    _ => {
+      // The open browser downloads it instead.
+      let _ = std::fs::remove_file(&raw);
+      update_item(profile_id, &q.id, |x| {
+        x.browser_download = true;
+        x.stage = Stage::Waiting;
+        x.error = None;
+      });
+      return Ok(());
+    }
+  };
   let total = resp.content_length().unwrap_or(0);
   let mut got: u64 = 0;
   {
@@ -1248,6 +1434,19 @@ async fn prepare(
     }
   }
 
+  finish(profile_id, folder, &q, &raw).await
+}
+
+/// Cleans a downloaded video, checks it, and puts it in the folder as ready.
+async fn finish(profile_id: &str, folder: &Path, q: &QueueItem, raw: &Path) -> Result<(), String> {
+  let tmp_dir = crate::app_dirs::cache_dir().join("multiface-repost");
+  let title = read_db(|db| {
+    db.state
+      .get(profile_id)
+      .and_then(|s| s.queue.iter().find(|x| x.id == q.id))
+      .map(|x| x.title.clone())
+      .unwrap_or_default()
+  });
   // Clean, then check: a file the checker fails never reaches the folder.
   update_item(profile_id, &q.id, |x| {
     x.stage = Stage::Cleaning;
@@ -1260,7 +1459,7 @@ async fn prepare(
   let creation = chrono::Utc::now()
     .format("%Y-%m-%dT%H:%M:%S%.6fZ")
     .to_string();
-  let codec = probe_codec(&ffprobe, &raw);
+  let codec = probe_codec(&ffprobe, raw);
   let staged = tmp_dir.join(format!("{}.mp4", sha_hex(&q.id)));
   let mut args = repost::clean_args(
     &raw.to_string_lossy(),
@@ -1275,7 +1474,7 @@ async fn prepare(
     args.insert(at + 1, "filter_units=remove_types=6".into());
   }
   run_hidden(&ffmpeg, &args)?;
-  let _ = std::fs::remove_file(&raw);
+  let _ = std::fs::remove_file(raw);
   let probe = run_hidden_output(
     &ffprobe,
     &[

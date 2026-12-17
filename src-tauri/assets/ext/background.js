@@ -53,7 +53,7 @@ async function handle(m) {
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   handle(msg).then(
     (v) => reply({ ok: true, v }),
-    (e) => reply({ ok: false, error: String(e && e.message ? e.message : e) }),
+    (e) => reply({ ok: false, error: String(e?.message ? e.message : e) }),
   );
   return true;
 });
@@ -92,3 +92,234 @@ chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === "mf-cookies") sendAll();
 });
 sendAll();
+
+// ---------------------------------------------------------------------------
+// Reading the office account inside this browser. Instagram and TikTok often
+// refuse the app's own requests, but answer this profile's browser normally
+// (same sign-in, same address, same browser). The app asks for this through
+// `job`; nothing is posted or clicked anywhere.
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function siteTab(origin, path) {
+  const tabs = await chrome.tabs.query({ url: `${origin}/*` });
+  const ready = tabs.find((t) => t.status === "complete");
+  if (ready) return { tab: ready, made: false };
+  const tab = await chrome.tabs.create({
+    url: `${origin}${path}`,
+    active: false,
+  });
+  for (let i = 0; i < 60; i++) {
+    await sleep(1000);
+    const t = await chrome.tabs.get(tab.id).catch(() => null);
+    if (!t) break;
+    if (t.status === "complete") {
+      await sleep(2500);
+      return { tab: t, made: true };
+    }
+  }
+  return { tab, made: true };
+}
+
+async function inTab(origin, path, func, args) {
+  const { tab, made } = await siteTab(origin, path);
+  try {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func,
+      args,
+    });
+    return res ? res.result : { error: "blocked" };
+  } finally {
+    if (made) chrome.tabs.remove(tab.id).catch(() => {});
+  }
+}
+
+// Runs inside an instagram.com page.
+async function igRead(user, pages) {
+  const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || "";
+  if (!/ds_user_id=/.test(document.cookie)) return { error: "not_signed_in" };
+  const h = {
+    "x-ig-app-id": "936619743392459",
+    "x-csrftoken": csrf,
+    "x-requested-with": "XMLHttpRequest",
+  };
+  const get = async (u) => {
+    const r = await fetch(u, { headers: h, credentials: "include" });
+    if (r.status === 404) return { status: 404 };
+    if (!r.ok) return { status: r.status };
+    try {
+      return { status: 200, v: await r.json() };
+    } catch (_) {
+      return { status: 0 };
+    }
+  };
+  const info = await get(
+    `/api/v1/users/web_profile_info/?username=${encodeURIComponent(user)}`,
+  );
+  if (info.status === 404) return { error: "not_found" };
+  const u = info.v?.data?.user;
+  if (!u) return { error: info.status === 200 ? "not_found" : "blocked" };
+  if (u.is_private && !u.followed_by_viewer) return { error: "private" };
+  const out = [];
+  let maxId = "";
+  for (let p = 0; p < pages; p++) {
+    if (p > 0)
+      await new Promise((r) => setTimeout(r, 2000 + Math.random() * 2000));
+    const q = await get(
+      `/api/v1/feed/user/${u.id}/?count=33${maxId ? `&max_id=${maxId}` : ""}`,
+    );
+    if (q.status !== 200) break;
+    for (const it of q.v.items || []) {
+      if (it.media_type !== 2 || !it.video_versions || !it.video_versions[0])
+        continue;
+      out.push({
+        // `pk` is too big for a JS number; `id` is "<pk>_<owner>" as text.
+        id: `ig_${String(it.id || it.pk).split("_")[0]}`,
+        posted_at: it.taken_at || 0,
+        views: it.play_count || it.ig_play_count || it.view_count || 0,
+        likes: it.like_count || 0,
+        comments: it.comment_count || 0,
+        duration_s: it.video_duration || 0,
+        caption: it.caption?.text || "",
+        video_url: it.video_versions[0].url,
+        thumb: it.image_versions2?.candidates?.[0]?.url || "",
+      });
+    }
+    if (!q.v.more_available || !q.v.next_max_id) break;
+    maxId = q.v.next_max_id;
+  }
+  return out.length ? { items: out } : { error: "empty" };
+}
+
+// Runs inside a tiktok.com page: the account's video links, then each
+// video page's own data.
+async function ttRead(user, limit) {
+  const parse = (html) => {
+    const m = html.match(
+      /id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application\/json">([\s\S]*?)<\/script>/,
+    );
+    if (!m) return null;
+    try {
+      return JSON.parse(m[1]);
+    } catch (_) {
+      return null;
+    }
+  };
+  const found = new Map();
+  const walk = (v) => {
+    const stack = [v];
+    while (stack.length) {
+      const x = stack.pop();
+      if (!x || typeof x !== "object") continue;
+      if (x.video && x.stats && x.createTime && x.id && x.video.playAddr) {
+        found.set(String(x.id), {
+          id: `tt_${x.id}`,
+          posted_at: Number(x.createTime) || 0,
+          views: x.stats.playCount || 0,
+          likes: x.stats.diggCount || 0,
+          comments: x.stats.commentCount || 0,
+          shares: x.stats.shareCount || 0,
+          duration_s: x.video.duration || 0,
+          caption: x.desc || "",
+          video_url: x.video.playAddr,
+          thumb: x.video.cover || "",
+        });
+      }
+      for (const k in x) stack.push(x[k]);
+    }
+  };
+  const page = await fetch(`/@${encodeURIComponent(user)}`, {
+    credentials: "include",
+  });
+  if (page.status === 404) return { error: "not_found" };
+  const html = await page.text();
+  const data = parse(html);
+  if (data) walk(data);
+  const ids = new Set(
+    [...html.matchAll(new RegExp(`/@${user}/video/(\\d+)`, "gi"))].map(
+      (m) => m[1],
+    ),
+  );
+  for (const a of document.querySelectorAll('a[href*="/video/"]')) {
+    const m = a.href.match(/\/@([^/]+)\/video\/(\d+)/);
+    if (m && m[1].toLowerCase() === user.toLowerCase()) ids.add(m[2]);
+  }
+  for (const id of [...ids].slice(0, limit)) {
+    if (found.has(id)) continue;
+    await new Promise((r) => setTimeout(r, 1200 + Math.random() * 1200));
+    const r = await fetch(`/@${encodeURIComponent(user)}/video/${id}`, {
+      credentials: "include",
+    });
+    if (!r.ok) continue;
+    const d = parse(await r.text());
+    if (d) walk(d);
+  }
+  const items = [...found.values()];
+  return items.length ? { items } : { error: data ? "empty" : "blocked" };
+}
+
+async function upload(id, url, referer) {
+  const r = await fetch(url, { credentials: "include", referrer: referer });
+  if (!r.ok) throw new Error(`download ${r.status}`);
+  const body = await r.arrayBuffer();
+  const up = await fetch(`${CFG.base}video/${encodeURIComponent(id)}`, {
+    method: "POST",
+    body,
+  });
+  if (!up.ok) throw new Error(`save ${up.status}`);
+}
+
+let working = false;
+const tried = new Set();
+async function runJob() {
+  if (working) return;
+  working = true;
+  try {
+    const r = await fetch(`${CFG.base}job`, { cache: "no-store" });
+    if (!r.ok) return;
+    const job = await r.json();
+    if (job.fetch) {
+      const { source, username, pages } = job.fetch;
+      const res =
+        source === "tiktok"
+          ? await inTab("https://www.tiktok.com", `/@${username}`, ttRead, [
+              username,
+              30,
+            ])
+          : await inTab("https://www.instagram.com", `/${username}/`, igRead, [
+              username,
+              pages || 2,
+            ]);
+      if (res?.items) {
+        await fetch(`${CFG.base}items`, {
+          method: "POST",
+          body: JSON.stringify(res.items),
+        });
+      } else {
+        await fetch(`${CFG.base}fetch-failed`, {
+          method: "POST",
+          body: res?.error || "blocked",
+        });
+      }
+    }
+    for (const d of job.downloads || []) {
+      if (tried.has(d.id)) continue;
+      tried.add(d.id);
+      const ref = d.id.startsWith("tt_")
+        ? "https://www.tiktok.com/"
+        : "https://www.instagram.com/";
+      await upload(d.id, d.url, ref).catch(() => tried.delete(d.id));
+    }
+  } catch (_) {
+    /* the app may be closed; try again on the next alarm */
+  } finally {
+    working = false;
+  }
+}
+chrome.alarms.create("mf-job", { periodInMinutes: 1 });
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === "mf-job") runJob();
+});
+chrome.runtime.onStartup.addListener(runJob);
+setTimeout(runJob, 4000);

@@ -275,7 +275,9 @@ export function RepostPanel({
                     : ""}
                 </span>
               ) : check?.error ? (
-                <span className="flex flex-wrap items-center gap-2 text-destructive">
+                <span
+                  className={`flex flex-wrap items-center gap-2 ${check.error.includes("_IN_BROWSER") ? "text-muted-foreground" : "text-destructive"}`}
+                >
                   {repostError(check.error)}
                   {check.error.includes("NOT_SIGNED_IN") && (
                     <Button
@@ -429,7 +431,9 @@ export function RepostPanel({
             </span>
           </div>
           {view.last_error && (
-            <p className="text-destructive text-xs">
+            <p
+              className={`text-xs ${view.last_error.includes("WAIT_BROWSER") ? "text-muted-foreground" : "text-destructive"}`}
+            >
               {repostError(view.last_error)}
             </p>
           )}
