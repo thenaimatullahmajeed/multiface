@@ -5,6 +5,7 @@
   "windows": ["main"],
   "webviews": ["main"],
   "permissions": [
+    "core:app:allow-version",
     "core:event:allow-listen",
     "core:event:allow-emit",
     "core:event:allow-emit-to",

@@ -14,7 +14,15 @@ async function handle(m) {
   const base = CFG.base;
   if (m.t === "queue") {
     const r = await fetch(`${base}queue`, { cache: "no-store" });
-    if (!r.ok) throw new Error(`MultiFace answered ${r.status}`);
+    if (!r.ok) {
+      // Our app marks its answers; anything else came from something in
+      // between (a proxy or a filter), not from MultiFace.
+      throw new Error(
+        r.headers.get("X-MultiFace")
+          ? `MultiFace refused this profile (${r.status}). Close and open the profile once.`
+          : `Something between the browser and MultiFace blocked it (${r.status}).`,
+      );
+    }
     return await r.json();
   }
   if (m.t === "chunk") {
@@ -270,6 +278,69 @@ async function upload(id, url, referer) {
   if (!up.ok) throw new Error(`save ${up.status}`);
 }
 
+// Runs inside an instagram.com page: is the account there?
+async function igCheck(user) {
+  if (!/ds_user_id=/.test(document.cookie))
+    return { username: user, error: "not_signed_in" };
+  const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || "";
+  const r = await fetch(
+    `/api/v1/users/web_profile_info/?username=${encodeURIComponent(user)}`,
+    {
+      headers: {
+        "x-ig-app-id": "936619743392459",
+        "x-csrftoken": csrf,
+        "x-requested-with": "XMLHttpRequest",
+      },
+      credentials: "include",
+    },
+  );
+  if (r.status === 404) return { username: user, error: "not_found" };
+  let u = null;
+  try {
+    u = (await r.json())?.data?.user;
+  } catch (_) {}
+  if (!u) return { username: user, error: r.ok ? "not_found" : "blocked" };
+  return {
+    username: user,
+    found: true,
+    full_name: u.full_name || "",
+    posts: u.edge_owner_to_timeline_media?.count || 0,
+    is_private: !!u.is_private,
+    followed: !!u.followed_by_viewer,
+  };
+}
+
+// Runs inside a tiktok.com page.
+async function ttCheck(user) {
+  const r = await fetch(`/@${encodeURIComponent(user)}`, {
+    credentials: "include",
+  });
+  if (r.status === 404) return { username: user, error: "not_found" };
+  const html = await r.text();
+  const m = html.match(
+    /id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application\/json">([\s\S]*?)<\/script>/,
+  );
+  let info = null;
+  try {
+    info = JSON.parse(m[1]).__DEFAULT_SCOPE__["webapp.user-detail"].userInfo;
+  } catch (_) {}
+  if (!info?.user?.uniqueId) return { username: user, error: "not_found" };
+  return {
+    username: user,
+    found: true,
+    full_name: info.user.nickname || "",
+    posts: info.stats?.videoCount || 0,
+    is_private: !!info.user.privateAccount,
+    followed: false,
+  };
+}
+
+const REASON = {
+  not_signed_in: '{"code":"MULTIFACE_REPOST_NOT_SIGNED_IN"}',
+  not_found: '{"code":"MULTIFACE_REPOST_ACCOUNT_NOT_FOUND"}',
+  blocked: '{"code":"MULTIFACE_REPOST_FETCH_BLOCKED"}',
+};
+
 let working = false;
 const tried = new Set();
 async function runJob() {
@@ -279,6 +350,23 @@ async function runJob() {
     const r = await fetch(`${CFG.base}job`, { cache: "no-store" });
     if (!r.ok) return;
     const job = await r.json();
+    if (job.check) {
+      const { source, username } = job.check;
+      const res =
+        source === "tiktok"
+          ? await inTab("https://www.tiktok.com", `/@${username}`, ttCheck, [
+              username,
+            ])
+          : await inTab("https://www.instagram.com", `/${username}/`, igCheck, [
+              username,
+            ]);
+      const a = res || { username, error: "blocked" };
+      if (a.error) a.error = REASON[a.error] || REASON.blocked;
+      await fetch(`${CFG.base}account`, {
+        method: "POST",
+        body: JSON.stringify(a),
+      });
+    }
     if (job.fetch) {
       const { source, username, pages } = job.fetch;
       const res =
@@ -317,7 +405,7 @@ async function runJob() {
     working = false;
   }
 }
-chrome.alarms.create("mf-job", { periodInMinutes: 1 });
+chrome.alarms.create("mf-job", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === "mf-job") runJob();
 });

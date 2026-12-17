@@ -200,6 +200,17 @@ export function RepostPanel({
     };
   }, [source, username, profileId]);
 
+  // The open browser answers within half a minute: ask again until it has.
+  const waitingForBrowser = Boolean(check?.error?.includes("_IN_BROWSER"));
+  React.useEffect(() => {
+    if (!waitingForBrowser || !username.trim()) return;
+    const id = window.setInterval(async () => {
+      const r = await repostCheckAccount(profileId, source, username);
+      setCheck(r);
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [waitingForBrowser, source, username, profileId]);
+
   const load = React.useCallback(async () => {
     const v = await repostGet(profileId);
     setView(v);

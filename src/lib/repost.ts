@@ -130,7 +130,7 @@ const MESSAGES: Record<string, string> = {
   MULTIFACE_REPOST_PRIVATE:
     "That account is private. Follow it from the signed-in account first.",
   MULTIFACE_REPOST_CHECK_IN_BROWSER:
-    "Saved. MultiFace checks this account inside the profile when you open it.",
+    "Checking inside the profile's browser… (open the profile if it is closed)",
   MULTIFACE_REPOST_WAIT_BROWSER:
     "Open this profile once: MultiFace reads the account inside the browser and gets today's videos (about a minute).",
   MULTIFACE_REPOST_NOTHING_FOUND: "No videos found on that account.",

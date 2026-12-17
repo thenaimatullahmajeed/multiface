@@ -20,7 +20,6 @@ use std::time::Duration;
 
 const MAGIC: &[u8; 6] = b"MFGRQ1";
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
-const IG_APP_ID: &str = "936619743392459";
 /// Pages read on the first full crawl of an account, and on a daily refresh.
 const FULL_PAGES: usize = 12;
 const DAILY_PAGES: usize = 2;
@@ -148,6 +147,10 @@ pub struct QueueItem {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct ProfileState {
+  /// The account the browser should look up for the "Found" line.
+  pub check_user: String,
+  /// What the browser found for it.
+  pub account: Option<AccountCheck>,
   /// Everything seen on the account, by id.
   pub items: BTreeMap<String, Item>,
   pub video_urls: HashMap<String, String>,
@@ -347,15 +350,17 @@ pub fn multiface_repost_set(profile_id: String, mut settings: RepostSettings) ->
     if changed_account {
       // A new account starts from nothing; the old one's history is not its.
       // Keep the extension's token: the running browser still uses it.
-      let token = db
+      let (token, account) = db
         .state
         .get(&profile_id)
-        .map(|s| s.token.clone())
+        .map(|s| (s.token.clone(), s.account.clone()))
         .unwrap_or_default();
       db.state.insert(
         profile_id.clone(),
         ProfileState {
           token,
+          account: account.filter(|a| a.username == settings.username),
+          want_browser_fetch: true,
           ..Default::default()
         },
       );
@@ -663,25 +668,16 @@ async fn run_day_inner(profile_id: &str, force_fetch: bool) -> Result<(), String
     } else {
       FULL_PAGES
     };
-    let fetched = match settings.source {
-      Source::Instagram => fetch_instagram(&http, &profile, &settings.username, pages).await,
-      Source::Tiktok => fetch_tiktok(&http, &profile, &settings.username).await,
-    };
-    match fetched {
-      Ok(fetched) => store_fetched(profile_id, fetched),
-      Err(e) => {
-        // Ask the open browser to read it instead (see `browser_items`).
-        with_db(|db| {
-          db.state
-            .entry(profile_id.to_string())
-            .or_default()
-            .want_browser_fetch = true
-        });
-        if st.items.is_empty() {
-          log::info!("Repost fetch handed to the browser profile={profile_id} err=\"{e}\"");
-          return Err(err("MULTIFACE_REPOST_WAIT_BROWSER"));
-        }
-      }
+    let _ = pages;
+    // The app's own requests are refused; the browser reads the account.
+    with_db(|db| {
+      db.state
+        .entry(profile_id.to_string())
+        .or_default()
+        .want_browser_fetch = true
+    });
+    if st.items.is_empty() {
+      return Err(err("MULTIFACE_REPOST_WAIT_BROWSER"));
     }
   }
 
@@ -801,41 +797,8 @@ pub fn remember_cookies(profile_id: &str, domain: &str, header: &str) {
   let _ = crate::vault::seal(&path, COOKIE_MAGIC, header);
 }
 
-fn cached_cookies(profile_id: &str, domain: &str) -> Option<String> {
-  crate::vault::open(&cookie_cache_path(profile_id, domain), COOKIE_MAGIC)
-    .ok()
-    .flatten()
-    .filter(|h| !h.trim().is_empty())
-}
-
-/// The site's cookies for this profile: from the profile's cookie file when
-/// the browser is closed, otherwise the copy the profile's MultiFace
-/// extension sent from the running browser.
-fn cookie_header(profile: &BrowserProfile, domain: &str) -> Result<String, String> {
-  let id = profile.id.to_string();
-  match crate::cookie_manager::CookieManager::read_cookies(&id) {
-    Ok(read) => {
-      let mut parts = Vec::new();
-      for d in read.domains {
-        if d.domain.trim_start_matches('.').ends_with(domain) {
-          for c in d.cookies {
-            parts.push(format!("{}={}", c.name, c.value));
-          }
-        }
-      }
-      if parts.is_empty() {
-        return cached_cookies(&id, domain).ok_or_else(|| err("MULTIFACE_REPOST_NOT_SIGNED_IN"));
-      }
-      let header = parts.join("; ");
-      remember_cookies(&id, domain, &header);
-      Ok(header)
-    }
-    // The running browser holds its cookie file open.
-    Err(_) => cached_cookies(&id, domain).ok_or_else(|| err("MULTIFACE_REPOST_COOKIES_WAIT")),
-  }
-}
-
-#[derive(Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct AccountCheck {
   found: bool,
   username: String,
@@ -853,104 +816,40 @@ pub async fn multiface_repost_check_account(
   source: Source,
   username: String,
 ) -> AccountCheck {
+  // Instagram and TikTok answer the app's own requests with "not found" or
+  // nothing, so the profile's browser looks the account up (see `job`).
+  let _ = source;
   let user = repost::normalize_username(&username);
-  let mut out = AccountCheck {
-    found: false,
-    username: user.clone(),
-    full_name: String::new(),
-    posts: 0,
-    is_private: false,
-    followed: false,
-    error: None,
-  };
   if user.is_empty() {
-    out.error = Some(err("MULTIFACE_REPOST_NO_USERNAME"));
-    return out;
+    return AccountCheck {
+      error: Some(err("MULTIFACE_REPOST_NO_USERNAME")),
+      ..Default::default()
+    };
   }
-  let profile = match ProfileManager::instance().find_profile(&profile_id) {
-    Ok(p) => p,
-    Err(e) => {
-      out.error = Some(e.to_string());
-      return out;
+  with_db(|db| {
+    let st = db.state.entry(profile_id.clone()).or_default();
+    if let Some(a) = st.account.as_ref().filter(|a| a.username == user) {
+      return a.clone();
     }
-  };
-  let http = match client_for(&profile) {
-    Ok(h) => h,
-    Err(e) => {
-      out.error = Some(e);
-      return out;
+    st.check_user = user.clone();
+    AccountCheck {
+      username: user,
+      error: Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER")),
+      ..Default::default()
     }
-  };
-  match source {
-    Source::Instagram => {
-      let cookies = match cookie_header(&profile, "instagram.com") {
-        Ok(c) => c,
-        Err(_) => {
-          out.error = Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER"));
-          return out;
-        }
-      };
-      let csrf = cookies
-        .split("; ")
-        .find_map(|c| c.strip_prefix("csrftoken="))
-        .unwrap_or("")
-        .to_string();
-      let resp = http
-        .get(format!(
-          "https://www.instagram.com/api/v1/users/web_profile_info/?username={user}"
-        ))
-        .header("cookie", &cookies)
-        .header("x-ig-app-id", IG_APP_ID)
-        .header("x-csrftoken", &csrf)
-        .header("x-requested-with", "XMLHttpRequest")
-        .header("referer", format!("https://www.instagram.com/{user}/"))
-        .send()
-        .await;
-      match resp {
-        // Instagram answers 404 to callers it doesn't trust too.
-        Ok(r) if r.status().as_u16() == 404 => {
-          out.error = Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER"))
-        }
-        Ok(r) => match r.json::<Value>().await {
-          Ok(v) => match v.pointer("/data/user") {
-            Some(u) if !u.is_null() => {
-              out.found = true;
-              out.full_name = u
-                .get("full_name")
-                .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .to_string();
-              out.posts = u
-                .pointer("/edge_owner_to_timeline_media/count")
-                .and_then(|x| x.as_u64())
-                .unwrap_or(0);
-              out.is_private = u
-                .get("is_private")
-                .and_then(|x| x.as_bool())
-                .unwrap_or(false);
-              out.followed = u
-                .get("followed_by_viewer")
-                .and_then(|x| x.as_bool())
-                .unwrap_or(false);
-            }
-            // Instagram answers "no user" to callers it doesn't trust, so
-            // this is not proof the account is missing.
-            _ => out.error = Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER")),
-          },
-          Err(_) => out.error = Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER")),
-        },
-        Err(_) => out.error = Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER")),
-      }
+  })
+}
+
+/// The browser's answer for the "Found" line.
+pub fn browser_account(profile_id: &str, mut a: AccountCheck) {
+  a.username = repost::normalize_username(&a.username);
+  with_db(|db| {
+    let st = db.state.entry(profile_id.to_string()).or_default();
+    if st.check_user == a.username {
+      st.check_user.clear();
     }
-    Source::Tiktok => match fetch_tiktok(&http, &profile, &user).await {
-      Ok(items) => {
-        out.found = true;
-        out.posts = items.len() as u64;
-      }
-      Err(_) => out.error = Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER")),
-    },
-  }
-  out
+    st.account = Some(a);
+  });
 }
 
 fn store_fetched(profile_id: &str, fetched: Vec<Fetched>) {
@@ -993,10 +892,16 @@ pub struct BrowserItem {
 /// What the profile's extension should do now in the open browser.
 pub fn browser_job(profile_id: &str) -> Value {
   read_db(|db| {
-    let Some(s) = db.profiles.get(profile_id).filter(|s| s.enabled) else {
-      return serde_json::json!({});
-    };
     let st = db.state.get(profile_id);
+    let saved = db.profiles.get(profile_id);
+    let source = saved.map(|s| s.source).unwrap_or_default();
+    let check = st
+      .map(|x| x.check_user.clone())
+      .filter(|u| !u.is_empty())
+      .map(|u| serde_json::json!({ "source": source, "username": u }));
+    let Some(s) = saved.filter(|s| s.enabled) else {
+      return serde_json::json!({ "check": check });
+    };
     let fetch = st.map(|x| x.want_browser_fetch).unwrap_or(true)
       || st.map(|x| x.items.is_empty()).unwrap_or(true);
     let downloads: Vec<Value> = st
@@ -1014,6 +919,7 @@ pub fn browser_job(profile_id: &str) -> Value {
       FULL_PAGES
     };
     serde_json::json!({
+      "check": check,
       "fetch": if fetch && !s.username.trim().is_empty() {
         serde_json::json!({ "source": s.source, "username": repost::normalize_username(&s.username), "pages": pages })
       } else { Value::Null },
@@ -1126,212 +1032,6 @@ struct Fetched {
   item: Item,
   video_url: String,
   thumb: String,
-}
-
-fn num(v: &Value, keys: &[&str]) -> u64 {
-  keys
-    .iter()
-    .find_map(|k| v.get(*k).and_then(|x| x.as_u64()))
-    .unwrap_or(0)
-}
-
-/// Public posts of `username`, read with the profile's own Instagram session.
-async fn fetch_instagram(
-  http: &reqwest::Client,
-  profile: &BrowserProfile,
-  username: &str,
-  pages: usize,
-) -> Result<Vec<Fetched>, String> {
-  let cookies = cookie_header(profile, "instagram.com")?;
-  let csrf = cookies
-    .split("; ")
-    .find_map(|c| c.strip_prefix("csrftoken="))
-    .unwrap_or("")
-    .to_string();
-  let user = username.trim().trim_start_matches('@');
-  let get = |url: String| {
-    http
-      .get(url)
-      .header("cookie", &cookies)
-      .header("x-ig-app-id", IG_APP_ID)
-      .header("x-csrftoken", &csrf)
-      .header("x-requested-with", "XMLHttpRequest")
-      .header("referer", format!("https://www.instagram.com/{user}/"))
-      .send()
-  };
-  let info: Value = get(format!(
-    "https://www.instagram.com/api/v1/users/web_profile_info/?username={user}"
-  ))
-  .await
-  .map_err(|e| e.to_string())?
-  .json()
-  .await
-  .map_err(|_| err("MULTIFACE_REPOST_FETCH_BLOCKED"))?;
-  let uid = info
-    .pointer("/data/user/id")
-    .and_then(|v| v.as_str())
-    .ok_or_else(|| err("MULTIFACE_REPOST_ACCOUNT_NOT_FOUND"))?
-    .to_string();
-  let mut out = Vec::new();
-  let mut max_id = String::new();
-  for page in 0..pages {
-    if page > 0 {
-      tokio::time::sleep(Duration::from_millis(2500 + (page as u64 * 700) % 2000)).await;
-    }
-    let mut url = format!("https://www.instagram.com/api/v1/feed/user/{uid}/?count=33");
-    if !max_id.is_empty() {
-      url.push_str(&format!("&max_id={max_id}"));
-    }
-    let resp = get(url).await.map_err(|e| e.to_string())?;
-    if resp.status().as_u16() == 429 || resp.status().as_u16() == 401 {
-      break; // Instagram wants a break; keep what we have.
-    }
-    let v: Value = resp
-      .json()
-      .await
-      .map_err(|_| err("MULTIFACE_REPOST_FETCH_BLOCKED"))?;
-    for it in v
-      .get("items")
-      .and_then(|i| i.as_array())
-      .into_iter()
-      .flatten()
-    {
-      if it.get("media_type").and_then(|m| m.as_u64()) != Some(2) {
-        continue;
-      }
-      let Some(video) = it.pointer("/video_versions/0/url").and_then(|u| u.as_str()) else {
-        continue;
-      };
-      let id = it
-        .get("pk")
-        .map(|p| p.to_string().trim_matches('"').to_string())
-        .unwrap_or_default();
-      out.push(Fetched {
-        item: Item {
-          id: format!("ig_{id}"),
-          posted_at: num(it, &["taken_at"]),
-          views: num(it, &["play_count", "ig_play_count", "view_count"]),
-          likes: num(it, &["like_count"]),
-          comments: num(it, &["comment_count"]),
-          shares: 0,
-          duration_s: it
-            .get("video_duration")
-            .and_then(|d| d.as_f64())
-            .unwrap_or(0.0),
-          caption: it
-            .pointer("/caption/text")
-            .and_then(|c| c.as_str())
-            .unwrap_or("")
-            .to_string(),
-        },
-        video_url: video.to_string(),
-        thumb: it
-          .pointer("/image_versions2/candidates/0/url")
-          .and_then(|u| u.as_str())
-          .unwrap_or("")
-          .to_string(),
-      });
-    }
-    match v.get("next_max_id").and_then(|m| m.as_str()) {
-      Some(m) if v.get("more_available").and_then(|b| b.as_bool()) == Some(true) => {
-        max_id = m.to_string()
-      }
-      _ => break,
-    }
-  }
-  if out.is_empty() {
-    return Err(err("MULTIFACE_REPOST_NOTHING_FOUND"));
-  }
-  Ok(out)
-}
-
-/// Public videos of a TikTok account, from the data TikTok puts into its own
-/// profile page for the signed-in session. TikTok only puts the newest posts
-/// there, so this source sees fewer videos than Instagram.
-async fn fetch_tiktok(
-  http: &reqwest::Client,
-  profile: &BrowserProfile,
-  username: &str,
-) -> Result<Vec<Fetched>, String> {
-  let cookies = cookie_header(profile, "tiktok.com")?;
-  let user = username.trim().trim_start_matches('@');
-  let html = http
-    .get(format!("https://www.tiktok.com/@{user}"))
-    .header("cookie", &cookies)
-    .send()
-    .await
-    .map_err(|e| e.to_string())?
-    .text()
-    .await
-    .map_err(|e| e.to_string())?;
-  let marker = "id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\" type=\"application/json\">";
-  let start = html
-    .find(marker)
-    .ok_or_else(|| err("MULTIFACE_REPOST_FETCH_BLOCKED"))?
-    + marker.len();
-  let end = html[start..]
-    .find("</script>")
-    .ok_or_else(|| err("MULTIFACE_REPOST_FETCH_BLOCKED"))?;
-  let data: Value = serde_json::from_str(&html[start..start + end])
-    .map_err(|_| err("MULTIFACE_REPOST_FETCH_BLOCKED"))?;
-  let mut out = Vec::new();
-  let mut stack = vec![&data];
-  // The item list sits at different paths across TikTok versions: walk it.
-  while let Some(v) = stack.pop() {
-    match v {
-      Value::Object(m) => {
-        if m.contains_key("video") && m.contains_key("stats") && m.contains_key("createTime") {
-          let id = m
-            .get("id")
-            .and_then(|x| x.as_str())
-            .unwrap_or("")
-            .to_string();
-          let play = v
-            .pointer("/video/playAddr")
-            .and_then(|x| x.as_str())
-            .unwrap_or("");
-          if !id.is_empty() && !play.is_empty() {
-            let stats = &m["stats"];
-            out.push(Fetched {
-              item: Item {
-                id: format!("tt_{id}"),
-                posted_at: m
-                  .get("createTime")
-                  .and_then(|x| x.as_str().and_then(|s| s.parse().ok()).or(x.as_u64()))
-                  .unwrap_or(0),
-                views: num(stats, &["playCount"]),
-                likes: num(stats, &["diggCount"]),
-                comments: num(stats, &["commentCount"]),
-                shares: num(stats, &["shareCount"]),
-                duration_s: v
-                  .pointer("/video/duration")
-                  .and_then(|x| x.as_f64())
-                  .unwrap_or(0.0),
-                caption: m
-                  .get("desc")
-                  .and_then(|x| x.as_str())
-                  .unwrap_or("")
-                  .to_string(),
-              },
-              video_url: play.to_string(),
-              thumb: v
-                .pointer("/video/cover")
-                .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .to_string(),
-            });
-          }
-        }
-        stack.extend(m.values());
-      }
-      Value::Array(a) => stack.extend(a.iter()),
-      _ => {}
-    }
-  }
-  if out.is_empty() {
-    return Err(err("MULTIFACE_REPOST_NOTHING_FOUND"));
-  }
-  Ok(out)
 }
 
 // ---------------------------------------------------------- prepare a file

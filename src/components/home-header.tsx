@@ -1,3 +1,4 @@
+import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { motion, Reorder } from "motion/react";
 import {
@@ -230,6 +231,14 @@ const HomeHeader = ({
 
   const isWindows = platform === "windows";
 
+  // Branding: "MultiFace by Naimat" with the version in small type.
+  const [appVersion, setAppVersion] = useState("");
+  useEffect(() => {
+    getVersion()
+      .then(setAppVersion)
+      .catch(() => {});
+  }, []);
+
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: titlebar drag surface; the interactive controls inside are real buttons/inputs
     <div
@@ -268,6 +277,21 @@ const HomeHeader = ({
           titlebar, 15px from the left edge (lib.rs). On macOS 26 they end at
           75px; this keeps the header's content a 13px gap clear of them. */}
       {isMacOS && <div aria-hidden="true" className="w-15 shrink-0" />}
+
+      <div
+        data-slot="brand"
+        className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap"
+      >
+        <span className="text-sm font-semibold tracking-tight text-card-foreground">
+          MultiFace
+        </span>
+        <span className="text-xs text-muted-foreground">by Naimat</span>
+        {appVersion ? (
+          <span className="rounded bg-foreground/5 px-1 py-px text-[10px] leading-none text-muted-foreground tabular-nums">
+            v{appVersion}
+          </span>
+        ) : null}
+      </div>
 
       {pageTitle ? (
         <h1

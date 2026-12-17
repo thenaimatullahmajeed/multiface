@@ -240,7 +240,7 @@ async fn respond(mut sock: tokio::net::TcpStream) {
 
 async fn send(mut sock: tokio::net::TcpStream, status: &str, ctype: &str, body: &[u8]) {
   let head = format!(
-    "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+    "HTTP/1.1 {status}\r\nX-MultiFace: 1\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
     body.len()
   );
   let _ = sock.write_all(head.as_bytes()).await;
@@ -321,6 +321,18 @@ async fn api(
     send(sock, "403 Forbidden", "text/plain", b"").await;
     return;
   };
+  {
+    // One line per profile and run, so the log shows the extension got here.
+    static SEEN: std::sync::Mutex<Option<std::collections::HashSet<String>>> =
+      std::sync::Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap_or_else(|p| p.into_inner());
+    if seen
+      .get_or_insert_with(Default::default)
+      .insert(profile_id.clone())
+    {
+      log::info!("Extension connected profile={profile_id}");
+    }
+  }
   let item = |i: usize| parts.get(i).map(|s| s.to_string()).unwrap_or_default();
   match (method, parts.get(1).copied().unwrap_or("")) {
     ("GET", "queue") => {
@@ -392,6 +404,13 @@ async fn api(
     ("POST", "items") => match serde_json::from_str::<Vec<rp::BrowserItem>>(body.trim()) {
       Ok(items) => {
         rp::browser_items(&profile_id, items);
+        send_json(sock, &serde_json::json!({ "ok": true })).await;
+      }
+      Err(_) => send(sock, "400 Bad Request", "text/plain", b"").await,
+    },
+    ("POST", "account") => match serde_json::from_str::<rp::AccountCheck>(body.trim()) {
+      Ok(a) => {
+        rp::browser_account(&profile_id, a);
         send_json(sock, &serde_json::json!({ "ok": true })).await;
       }
       Err(_) => send(sock, "400 Bad Request", "text/plain", b"").await,
