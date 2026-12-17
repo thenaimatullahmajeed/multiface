@@ -907,8 +907,9 @@ pub async fn multiface_repost_check_account(
         .send()
         .await;
       match resp {
+        // Instagram answers 404 to callers it doesn't trust too.
         Ok(r) if r.status().as_u16() == 404 => {
-          out.error = Some(err("MULTIFACE_REPOST_ACCOUNT_NOT_FOUND"))
+          out.error = Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER"))
         }
         Ok(r) => match r.json::<Value>().await {
           Ok(v) => match v.pointer("/data/user") {

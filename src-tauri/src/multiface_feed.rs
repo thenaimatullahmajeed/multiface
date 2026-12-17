@@ -311,6 +311,13 @@ async fn api(
   use crate::multiface_repost as rp;
   let parts: Vec<&str> = rest.split('/').collect();
   let Some(profile_id) = parts.first().and_then(|t| rp::profile_for_token(t)) else {
+    log::warn!(
+      "Extension request refused, unknown token prefix={}",
+      parts
+        .first()
+        .map(|t| t.chars().take(6).collect::<String>())
+        .unwrap_or_default()
+    );
     send(sock, "403 Forbidden", "text/plain", b"").await;
     return;
   };
