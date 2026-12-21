@@ -26,8 +26,8 @@ echo '{"v":2,"pad":"'"$(head -c 3000 /dev/zero | tr '\0' x)"'"}' > m2.json
 "$R" copyto m1.json s3:profiles/profiles/p1/manifest.json
 "$R" copyto m2.json s3:profiles/profiles/p1/manifest.json
 "$R" cat s3:profiles/profiles/p1/manifest.json | cmp - m2.json
-cmp store/profiles/profiles/p1/manifest.json m2.json
 sleep 2
+cmp store/profiles/profiles/p1/manifest.json m2.json
 if find store -name '.rclone_temp_put_*' | grep -q .; then echo "temp files left"; exit 1; fi
 echo "serve OK"
 
@@ -37,12 +37,16 @@ cmp remote/profiles/profiles/p1/manifest.json m2.json
 echo hi > remote/profiles/from-remote.txt
 "$R" copyto m1.json s3:profiles/profiles/p1/manifest.json
 touch store/profiles/.rclone_temp_put_junk
+sleep 2
 BI 0
 cmp store/profiles/from-remote.txt <(echo hi)
 cmp remote/profiles/profiles/p1/manifest.json m1.json
 test ! -e remote/profiles/.rclone_temp_put_junk
 rm remote/profiles/from-remote.txt
+echo '{"v":3}' > remote/profiles/profiles/p1/manifest.json
+touch -d '+1 minute' remote/profiles/profiles/p1/manifest.json
 BI 0
 test ! -e store/profiles/from-remote.txt
-"$R" cat s3:profiles/profiles/p1/manifest.json | cmp - m1.json
+sleep 6
+"$R" cat s3:profiles/profiles/p1/manifest.json | cmp - remote/profiles/profiles/p1/manifest.json
 echo "bisync OK"

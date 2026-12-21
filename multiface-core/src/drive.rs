@@ -181,6 +181,9 @@ pub fn rclone_serve_args(
     "writes",
     "--cache-dir",
     cache_dir,
+    // Into the folder at once, so the mirror sees every finished upload.
+    "--vfs-write-back",
+    "0s",
     // The mirror adds files from other PCs: list them within seconds.
     "--dir-cache-time",
     "5s",
