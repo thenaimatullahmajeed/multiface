@@ -14,6 +14,7 @@ const BACKGROUND: &str = include_str!("../assets/ext/background.js");
 const CONTENT: &str = include_str!("../assets/ext/content.js");
 const POPUP_HTML: &str = include_str!("../assets/ext/popup.html");
 const POPUP_JS: &str = include_str!("../assets/ext/popup.js");
+const ICON: &[u8] = include_bytes!("../assets/ext/icon.png");
 
 #[cfg(test)]
 fn manifest(icon: bool) -> serde_json::Value {
@@ -119,9 +120,10 @@ pub async fn prepare(profile_id: &str) -> Option<String> {
     std::fs::write(dir.join(&content), CONTENT)?;
     std::fs::write(dir.join("popup.html"), POPUP_HTML)?;
     std::fs::write(dir.join("popup.js"), POPUP_JS)?;
+    std::fs::write(dir.join("icon.png"), ICON)?;
     std::fs::write(
       dir.join("manifest.json"),
-      serde_json::to_vec_pretty(&manifest_for(false, &version, &worker, &content))
+      serde_json::to_vec_pretty(&manifest_for(true, &version, &worker, &content))
         .unwrap_or_default(),
     )?;
     log::info!("MultiFace extension ready profile={profile_id} version={version}");

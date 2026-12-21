@@ -1,5 +1,5 @@
-// MultiFace by Naimat: an "M" with two fading echoes behind it, one face
-// becoming many. Drawn in currentColor so it follows the theme.
+// MultiFace by Naimat: one face with two fading faces behind it, one
+// profile becoming many. Drawn in currentColor so it follows the theme.
 export const Logo = (props: React.SVGProps<SVGSVGElement>) => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
@@ -7,18 +7,28 @@ export const Logo = (props: React.SVGProps<SVGSVGElement>) => (
     height={1200}
     role="graphics-symbol img"
     fill="currentColor"
-    viewBox="0 0 900 900"
+    viewBox="140 140 760 760"
     {...props}
   >
     <title>MultiFace by Naimat</title>
-    <path
-      opacity={0.22}
-      d="M130 720V180h120l140 230 140-230h120v540H530V400L410 590h-40L250 400v320z"
-    />
-    <path
-      opacity={0.45}
-      d="M175 720V180h120l140 230 140-230h120v540H575V400L455 590h-40L295 400v320z"
-    />
-    <path d="M220 720V180h120l140 230 140-230h120v540H620V400L500 590h-40L340 400v320z" />
+    <defs>
+      <mask id="multiface-logo-face">
+        <rect x="0" y="0" width="1024" height="1024" fill="#fff" />
+        <rect x="494" y="494" width="46" height="96" rx="23" fill="#000" />
+        <rect x="616" y="494" width="46" height="96" rx="23" fill="#000" />
+        <path
+          d="M486 664 Q578 742 670 664"
+          fill="none"
+          stroke="#000"
+          strokeWidth={40}
+          strokeLinecap="round"
+        />
+      </mask>
+    </defs>
+    <g mask="url(#multiface-logo-face)">
+      <circle cx="392" cy="392" r="228" opacity={0.3} />
+      <circle cx="482" cy="482" r="228" opacity={0.55} />
+      <circle cx="578" cy="578" r="236" />
+    </g>
   </svg>
 );

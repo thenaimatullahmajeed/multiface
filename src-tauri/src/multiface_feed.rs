@@ -399,7 +399,28 @@ async fn api(
       send_json(sock, &serde_json::json!({ "ok": true })).await;
     }
     ("GET", "job") => {
+      rp::browser_seen(&profile_id);
       send_json(sock, &rp::browser_job(&profile_id)).await;
+    }
+    // Held open until there is work (up to 25 s): the browser starts the
+    // moment a username is typed, and its worker stays awake meanwhile.
+    ("GET", "job-wait") => {
+      let mut job = rp::browser_job(&profile_id);
+      for _ in 0..50 {
+        rp::browser_seen(&profile_id);
+        if rp::job_has_work(&job) {
+          break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        job = rp::browser_job(&profile_id);
+      }
+      send_json(sock, &job).await;
+    }
+    ("POST", "progress") => {
+      if let Ok(p) = serde_json::from_str::<rp::BrowserProgress>(body.trim()) {
+        rp::browser_progress(&profile_id, p);
+      }
+      send_json(sock, &serde_json::json!({ "ok": true })).await;
     }
     ("POST", "items") => match serde_json::from_str::<Vec<rp::BrowserItem>>(body.trim()) {
       Ok(items) => {

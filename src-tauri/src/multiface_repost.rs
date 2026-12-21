@@ -103,9 +103,10 @@ pub struct Global {
   pub shortcut: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
+  #[default]
   Waiting,
   Downloading,
   Cleaning,
@@ -113,7 +114,7 @@ pub enum Stage {
   Failed,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct QueueItem {
   pub id: String,
   pub caption: String,
@@ -212,6 +213,136 @@ pub fn profile_for_token(token: &str) -> Option<String> {
 
 static BUSY: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
+/// What the profile's browser is doing now, as it reports it (not saved).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct BrowserProgress {
+  /// "checking", "reading" or "downloading".
+  stage: String,
+  done: u64,
+  total: u64,
+  /// Posts found so far while reading.
+  posts: u64,
+  /// The video being downloaded.
+  item: String,
+  #[serde(skip)]
+  at: u64,
+}
+
+struct Live {
+  progress: HashMap<String, BrowserProgress>,
+  /// When each profile's browser last asked for work.
+  seen: HashMap<String, u64>,
+}
+
+static LIVE: Mutex<Option<Live>> = Mutex::new(None);
+
+fn live<T>(f: impl FnOnce(&mut Live) -> T) -> T {
+  let mut g = LIVE.lock().unwrap_or_else(|p| p.into_inner());
+  f(g.get_or_insert_with(|| Live {
+    progress: HashMap::new(),
+    seen: HashMap::new(),
+  }))
+}
+
+/// The browser asked for work: it is open.
+pub fn browser_seen(profile_id: &str) {
+  live(|l| l.seen.insert(profile_id.to_string(), now()));
+}
+
+/// A step the browser reports. A download's bytes move its queue item.
+pub fn browser_progress(profile_id: &str, mut p: BrowserProgress) {
+  p.at = now();
+  if p.stage == "downloading" && !p.item.is_empty() && p.total > 0 {
+    let frac = (p.done as f64 / p.total as f64).clamp(0.0, 1.0) as f32;
+    update_item(profile_id, &p.item, |x| {
+      x.stage = Stage::Downloading;
+      x.progress = frac;
+    });
+  }
+  live(|l| l.progress.insert(profile_id.to_string(), p));
+}
+
+fn clear_browser_progress(profile_id: &str) {
+  live(|l| l.progress.remove(profile_id));
+}
+
+/// One line and one bar for the screens: what is happening and how far.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ProgressView {
+  /// idle, open_profile, checking, reading, preparing, ready, error
+  stage: String,
+  done: u64,
+  total: u64,
+  posts: u64,
+  percent: u8,
+  browser_open: bool,
+}
+
+fn progress_view(profile_id: &str, st: &ProfileState, enabled: bool) -> ProgressView {
+  let (bp, seen) = live(|l| {
+    (
+      l.progress.get(profile_id).cloned(),
+      l.seen.get(profile_id).copied().unwrap_or(0),
+    )
+  });
+  let browser_open = now().saturating_sub(seen) < 45;
+  let mut v = ProgressView {
+    browser_open,
+    ..Default::default()
+  };
+  let fresh = bp
+    .as_ref()
+    .filter(|p| now().saturating_sub(p.at) < 90 && p.stage != "downloading");
+  if let Some(p) = fresh {
+    v.stage = p.stage.clone();
+    v.done = p.done;
+    v.total = p.total;
+    v.posts = p.posts;
+    v.percent = match p.stage.as_str() {
+      "checking" => 5,
+      _ => (10 + 30 * p.done.min(p.total) / p.total.max(1)) as u8,
+    };
+    return v;
+  }
+  let active: Vec<&QueueItem> = st
+    .queue
+    .iter()
+    .filter(|q| q.stage != Stage::Failed)
+    .collect();
+  let ready = active.iter().filter(|q| q.stage == Stage::Ready).count() as u64;
+  let total = active.len() as u64;
+  if total > 0 && ready < total {
+    let partial: f32 = active
+      .iter()
+      .filter(|q| q.stage == Stage::Downloading)
+      .map(|q| q.progress)
+      .sum();
+    v.stage = "preparing".into();
+    v.done = ready;
+    v.total = total;
+    v.percent = (40.0 + 60.0 * (ready as f32 + partial * 0.8) / total as f32).min(99.0) as u8;
+  } else if total > 0 {
+    v.stage = "ready".into();
+    v.done = ready;
+    v.total = total;
+    v.percent = 100;
+  } else if st.last_error.is_some() && !st.want_browser_fetch {
+    v.stage = "error".into();
+  } else if (enabled && st.want_browser_fetch) || !st.check_user.is_empty() {
+    v.stage = if browser_open {
+      "checking"
+    } else {
+      "open_profile"
+    }
+    .into();
+    v.percent = if browser_open { 3 } else { 0 };
+  } else {
+    v.stage = "idle".into();
+  }
+  v
+}
+
 fn db_path() -> PathBuf {
   crate::app_dirs::data_dir().join("multiface-repost.json")
 }
@@ -280,6 +411,8 @@ pub struct RepostView {
   last_fetch: u64,
   busy: bool,
   last_error: Option<String>,
+  progress: ProgressView,
+  account: Option<AccountCheck>,
 }
 
 /// Where videos go when no folder was chosen: the user's Videos folder.
@@ -323,6 +456,7 @@ pub fn multiface_repost_get(profile_id: String) -> RepostView {
   read_db(|db| {
     let settings = db.profiles.get(&profile_id).cloned().unwrap_or_default();
     let st = db.state.get(&profile_id).cloned().unwrap_or_default();
+    let progress = progress_view(&profile_id, &st, settings.enabled);
     RepostView {
       folder: folder_for(&db.global, &settings)
         .map(|p| p.to_string_lossy().into_owned())
@@ -333,6 +467,8 @@ pub fn multiface_repost_get(profile_id: String) -> RepostView {
       last_fetch: st.last_fetch,
       busy: is_busy(&profile_id),
       last_error: st.last_error.clone(),
+      progress,
+      account: st.account.clone(),
     }
   })
 }
@@ -807,6 +943,9 @@ pub struct AccountCheck {
   is_private: bool,
   followed: bool,
   error: Option<String>,
+  /// What Instagram/TikTok answered, for the log only.
+  #[serde(skip_serializing)]
+  detail: String,
 }
 
 /// Looks the source account up right away, so the person sees it was found.
@@ -843,6 +982,26 @@ pub async fn multiface_repost_check_account(
 /// The browser's answer for the "Found" line.
 pub fn browser_account(profile_id: &str, mut a: AccountCheck) {
   a.username = repost::normalize_username(&a.username);
+  if a.found {
+    log::info!(
+      "Repost account found profile={profile_id} posts={}",
+      a.posts
+    );
+  } else {
+    log::warn!(
+      "Repost account not found profile={profile_id} err={} detail=\"{}\"",
+      a.error.as_deref().unwrap_or(""),
+      a.detail.chars().take(200).collect::<String>()
+    );
+  }
+  a.detail.clear();
+  if live(|l| {
+    l.progress
+      .get(profile_id)
+      .is_some_and(|p| p.stage == "checking")
+  }) {
+    clear_browser_progress(profile_id);
+  }
   with_db(|db| {
     let st = db.state.entry(profile_id.to_string()).or_default();
     if st.check_user == a.username {
@@ -887,6 +1046,13 @@ pub struct BrowserItem {
   video_url: String,
   #[serde(default)]
   thumb: String,
+}
+
+/// Whether a job asks the browser for anything.
+pub fn job_has_work(job: &Value) -> bool {
+  !job["check"].is_null()
+    || !job["fetch"].is_null()
+    || job["downloads"].as_array().is_some_and(|d| !d.is_empty())
 }
 
 /// What the profile's extension should do now in the open browser.
@@ -959,6 +1125,7 @@ pub fn browser_items(profile_id: &str, items: Vec<BrowserItem>) {
     return;
   }
   store_fetched(profile_id, fetched);
+  clear_browser_progress(profile_id);
   let id = profile_id.to_string();
   tauri::async_runtime::spawn(async move {
     // Wait for a run already going for this profile, then pick and prepare.
@@ -980,6 +1147,7 @@ pub fn browser_items(profile_id: &str, items: Vec<BrowserItem>) {
 
 /// The extension could not read the account either.
 pub fn browser_fetch_failed(profile_id: &str, reason: &str) {
+  clear_browser_progress(profile_id);
   let code = match reason {
     "not_signed_in" => "MULTIFACE_REPOST_NOT_SIGNED_IN",
     "not_found" => "MULTIFACE_REPOST_ACCOUNT_NOT_FOUND",
@@ -1586,4 +1754,74 @@ pub fn multiface_repost_thumb(path: String) -> Option<String> {
     "data:image/jpeg;base64,{}",
     base64::engine::general_purpose::STANDARD.encode(bytes)
   ))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  // The exact shapes the extension sends (from a run in Chrome).
+  #[test]
+  fn browser_messages_parse() {
+    let a: AccountCheck = serde_json::from_str(
+      r#"{"username":"naimat_majeed","followed":false,"found":true,"full_name":"Naimat","id":"17841400000000001","is_private":false,"posts":0,"detail":"users/web_profile_info/=404 search/topsearch/=200","error":null}"#,
+    )
+    .unwrap();
+    assert!(a.found && a.error.is_none());
+    let bad: AccountCheck = serde_json::from_str(
+      r#"{"username":"x","error":"{\"code\":\"MULTIFACE_REPOST_ACCOUNT_NOT_FOUND\"}"}"#,
+    )
+    .unwrap();
+    assert!(!bad.found);
+    let items: Vec<BrowserItem> = serde_json::from_str(
+      r#"[{"caption":"post 0 #fun","comments":1,"duration_s":12.5,"id":"ig_300000000000000001","likes":5,"posted_at":1797000000,"thumb":"https://x/t.jpg","video_url":"https://x/v.mp4","views":0}]"#,
+    )
+    .unwrap();
+    assert_eq!(items[0].id, "ig_300000000000000001");
+    let p: BrowserProgress =
+      serde_json::from_str(r#"{"stage":"reading","done":1,"total":2,"posts":3}"#).unwrap();
+    assert_eq!((p.done, p.total, p.posts), (1, 2, 3));
+    let d: BrowserProgress =
+      serde_json::from_str(r#"{"stage":"downloading","item":"ig_1","done":266091,"total":300000}"#)
+        .unwrap();
+    assert_eq!(d.item, "ig_1");
+  }
+
+  #[test]
+  fn job_work_detection() {
+    assert!(!job_has_work(&serde_json::json!({ "check": null })));
+    assert!(!job_has_work(
+      &serde_json::json!({ "check": null, "fetch": null, "downloads": [] })
+    ));
+    assert!(job_has_work(
+      &serde_json::json!({ "check": { "username": "a" } })
+    ));
+    assert!(job_has_work(
+      &serde_json::json!({ "downloads": [{ "id": "x" }] })
+    ));
+  }
+
+  #[test]
+  fn progress_reads_the_queue() {
+    let mut st = ProfileState::default();
+    let pv = progress_view("p-none", &st, true);
+    assert_eq!(pv.stage, "idle");
+    st.want_browser_fetch = true;
+    assert_eq!(progress_view("p-none", &st, true).stage, "open_profile");
+    let item = |stage: Stage, progress: f32| QueueItem {
+      stage,
+      progress,
+      ..Default::default()
+    };
+    st.queue = vec![
+      item(Stage::Ready, 1.0),
+      item(Stage::Downloading, 0.5),
+      item(Stage::Waiting, 0.0),
+    ];
+    let pv = progress_view("p-none", &st, true);
+    assert_eq!((pv.stage.as_str(), pv.done, pv.total), ("preparing", 1, 3));
+    assert!(pv.percent > 40 && pv.percent < 100);
+    st.queue = vec![item(Stage::Ready, 1.0)];
+    assert_eq!(progress_view("p-none", &st, true).percent, 100);
+  }
 }

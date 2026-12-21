@@ -349,10 +349,13 @@ pub fn normalize_username(input: &str) -> String {
   }
   let s = s.split(['?', '#']).next().unwrap_or("");
   let first = s.split('/').find(|p| !p.is_empty()).unwrap_or("");
+  // Instagram and TikTok usernames are lower case; "Naimat_Majeed" is
+  // the account "naimat_majeed".
   first
     .trim_start_matches('@')
     .chars()
     .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '.')
+    .flat_map(char::to_lowercase)
     .collect()
 }
 
@@ -682,6 +685,7 @@ mod tests {
     );
     assert_eq!(normalize_username("@office_fun"), "office_fun");
     assert_eq!(normalize_username(" officebrand "), "officebrand");
+    assert_eq!(normalize_username("Naimat_Majeed"), "naimat_majeed");
   }
 
   #[test]

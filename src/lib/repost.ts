@@ -57,6 +57,42 @@ export interface RepostView {
   last_fetch: number;
   busy: boolean;
   last_error: string | null;
+  progress: RepostProgress;
+  account: AccountCheck | null;
+}
+
+/** What is happening now and how far it got, for the progress bar. */
+export interface RepostProgress {
+  stage:
+    | "idle"
+    | "open_profile"
+    | "checking"
+    | "reading"
+    | "preparing"
+    | "ready"
+    | "error";
+  done: number;
+  total: number;
+  posts: number;
+  percent: number;
+  browser_open: boolean;
+}
+
+export function progressLabel(p: RepostProgress): string {
+  switch (p.stage) {
+    case "open_profile":
+      return "Open this profile — MultiFace starts inside its browser";
+    case "checking":
+      return "Finding the account…";
+    case "reading":
+      return `Reading posts… page ${Math.min(p.done + 1, p.total)} of ${p.total} · ${p.posts} videos found`;
+    case "preparing":
+      return `Preparing videos ${p.done} of ${p.total} (download → clean → check)`;
+    case "ready":
+      return `✓ ${p.done} video${p.done === 1 ? "" : "s"} ready — open YouTube or Facebook upload`;
+    default:
+      return "";
+  }
 }
 
 export interface GroqKey {

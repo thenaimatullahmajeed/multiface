@@ -29,6 +29,8 @@ import {
   groqTestKey,
   PRESET_LABEL,
   type Preset,
+  progressLabel,
+  type RepostProgress,
   type RepostSettings,
   type RepostView,
   repostCheckAccount,
@@ -164,6 +166,61 @@ function AllProfilesSettings() {
   );
 }
 
+function ProgressCard({
+  progress,
+  error,
+}: {
+  progress: RepostProgress;
+  error: string | null;
+}) {
+  const label = progressLabel(progress);
+  const active = ["checking", "reading", "preparing"].includes(progress.stage);
+  if (!label && !error) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {label && (
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span
+            className={
+              progress.stage === "ready"
+                ? "text-success"
+                : progress.stage === "open_profile"
+                  ? "text-warning"
+                  : "text-foreground"
+            }
+          >
+            {label}
+          </span>
+          {progress.stage !== "open_profile" && (
+            <span className="text-muted-foreground tabular-nums">
+              {progress.percent}%
+            </span>
+          )}
+        </div>
+      )}
+      {progress.stage !== "open_profile" &&
+        progress.stage !== "error" &&
+        label && (
+          <div className="h-1.5 overflow-hidden rounded-full bg-foreground/10">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${progress.stage === "ready" ? "bg-success" : "bg-primary"} ${active ? "animate-pulse" : ""}`}
+              style={{
+                width: `${Math.max(progress.percent, active ? 4 : 0)}%`,
+              }}
+            />
+          </div>
+        )}
+      {error && (
+        <p
+          className={`text-xs ${error.includes("WAIT_BROWSER") ? "text-muted-foreground" : "text-destructive"}`}
+        >
+          {repostError(error)}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function RepostPanel({
   profileId,
   openInProfile,
@@ -210,6 +267,28 @@ export function RepostPanel({
     }, 5000);
     return () => window.clearInterval(id);
   }, [waitingForBrowser, source, username, profileId]);
+
+  // Found in the browser: Repost turns on by itself and starts at once.
+  const started = React.useRef("");
+  React.useEffect(() => {
+    if (!check?.found || !draft || !view) return;
+    if (started.current === check.username) return;
+    if (view.settings.enabled && view.settings.username === check.username)
+      return;
+    if (!draft.youtube && !draft.facebook) return;
+    started.current = check.username;
+    void repostSet(profileId, {
+      ...draft,
+      username: check.username,
+      enabled: true,
+    })
+      .then((v) => {
+        setView(v);
+        setDraft(v.settings);
+        setDirty(false);
+      })
+      .catch((e) => showErrorToast(repostError(e)));
+  }, [check, draft, view, profileId]);
 
   const load = React.useCallback(async () => {
     const v = await repostGet(profileId);
@@ -432,8 +511,8 @@ export function RepostPanel({
         )}
       </div>
 
-      {view.settings.enabled && (
-        <div className="rounded-lg border bg-card p-3 text-sm">
+      {(view.settings.enabled || draft.username.trim()) && (
+        <div className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm">
           <div className="font-medium">
             Today: {ready} ready of {view.queue.length}
             <span className="font-normal text-muted-foreground text-xs">
@@ -441,17 +520,7 @@ export function RepostPanel({
               · {view.known_posts} posts known
             </span>
           </div>
-          {view.last_error && (
-            <p
-              className={`text-xs ${view.last_error.includes("WAIT_BROWSER") ? "text-muted-foreground" : "text-destructive"}`}
-            >
-              {repostError(view.last_error)}
-            </p>
-          )}
-          <p className="text-muted-foreground text-xs">
-            Open the profile: the video goes into YouTube/Facebook by itself —
-            just click Publish.
-          </p>
+          <ProgressCard progress={view.progress} error={view.last_error} />
           <div className="mt-2 flex flex-col gap-1">
             {view.queue.map((q) => (
               <div key={q.id} className="flex items-center gap-2 text-xs">

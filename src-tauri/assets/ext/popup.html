@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <style>
 body{margin:0;width:260px;background:#11131a;color:#eef;font:13px system-ui,Segoe UI,Roboto,sans-serif}
 .w{padding:14px;display:flex;flex-direction:column;gap:10px}
 h1{font-size:14px;margin:0;display:flex;gap:8px;align-items:center}
-.logo{width:22px;height:22px;border-radius:6px;background:#7c5cff;display:grid;place-items:center;font-weight:800}
+.logo{width:22px;height:22px;display:grid;place-items:center}
 label{display:flex;justify-content:space-between;align-items:center;color:#bbc}
 select{background:#232838;color:#eef;border:0;border-radius:6px;padding:4px 6px}
 button{border:0;border-radius:8px;padding:8px;font-weight:700;cursor:pointer}
@@ -12,15 +12,15 @@ button{border:0;border-radius:8px;padding:8px;font-weight:700;cursor:pointer}
 small{color:#889}
 </style></head>
 <body><div class="w">
-<h1><span class="logo">M</span>MultiFace</h1>
+<h1><span class="logo"><svg viewBox="48 48 928 928" width="22" height="22"><title>MultiFace</title><defs><linearGradient id="mfg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5B5CF6"/><stop offset="1" stop-color="#9B3CF2"/></linearGradient></defs><rect x="48" y="48" width="928" height="928" rx="220" fill="url(#mfg)"/><circle cx="392" cy="392" r="228" fill="#fff" fill-opacity=".2"/><circle cx="482" cy="482" r="228" fill="#fff" fill-opacity=".38"/><circle cx="578" cy="578" r="236" fill="#fff"/><rect x="494" y="494" width="46" height="96" rx="23" fill="#6D4AF0"/><rect x="616" y="494" width="46" height="96" rx="23" fill="#6D4AF0"/><path d="M486 664 Q578 742 670 664" fill="none" stroke="#6D4AF0" stroke-width="40" stroke-linecap="round"/></svg></span>MultiFace</h1>
 <b>Auto-scroll this page</b>
 <label>Speed <select id="speed"><option value="1">Slow</option><option value="2" selected>Medium</option><option value="3">Fast</option></select></label>
 <label>Random pauses <input type="checkbox" id="pauses" checked></label>
-<button class="pri" id="start">Start scrolling</button>
-<button class="gh" id="stop">Stop</button>
+<button type="button" class="pri" id="start">Start scrolling</button>
+<button type="button" class="gh" id="stop">Stop</button>
 <small>Esc on the page also stops it.</small>
 <hr style="border-color:#232838;width:100%">
 <b id="q">Today's videos…</b>
-<button class="gh" id="yt">Open YouTube upload</button>
-<button class="gh" id="fb">Open Facebook reel</button>
+<button type="button" class="gh" id="yt">Open YouTube upload</button>
+<button type="button" class="gh" id="fb">Open Facebook reel</button>
 </div><script src="popup.js"></script></body></html>
