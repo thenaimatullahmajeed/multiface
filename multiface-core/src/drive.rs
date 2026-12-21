@@ -155,34 +155,35 @@ pub fn rclone_env(
     .collect()
 }
 
-/// `rclone serve s3` arguments: local only, with a key pair the embedded
-/// sync server signs with. The VFS cache lets S3 uploads finish locally and
-/// reach Drive in the background, and keeps Drive's per-file speed off the
-/// browser's launch path.
+/// `rclone serve s3` arguments: local only, over a folder on this PC, with a
+/// key pair the embedded sync server signs with. Serving straight from Drive
+/// left uploads half-finished (rclone's temporary files never renamed into
+/// place), so the sync server now works on a local folder, the setup
+/// donut-sync itself is tested with, and [`rclone_bisync_args`] mirrors that
+/// folder to Drive.
 pub fn rclone_serve_args(
   port: u16,
   access_key: &str,
   secret_key: &str,
+  store_dir: &str,
   cache_dir: &str,
 ) -> Vec<String> {
   [
     "serve",
     "s3",
-    "mf:",
+    store_dir,
     "--addr",
     &format!("127.0.0.1:{port}"),
     "--auth-key",
     &format!("{access_key},{secret_key}"),
+    "--force-path-style",
     "--vfs-cache-mode",
-    "full",
+    "writes",
     "--cache-dir",
     cache_dir,
-    "--vfs-write-back",
-    "5s",
+    // The mirror adds files from other PCs: list them within seconds.
     "--dir-cache-time",
-    "30s",
-    "--drive-pacer-min-sleep",
-    "10ms",
+    "5s",
     "--log-level",
     "NOTICE",
   ]
@@ -191,7 +192,49 @@ pub fn rclone_serve_args(
   .collect()
 }
 
-/// The URL Donut's sync engine uses for the embedded server.
+/// Names that are rclone's own unfinished uploads: never mirrored.
+pub const TEMP_PATTERN: &str = ".rclone_temp_put_*";
+
+/// `rclone bisync` arguments: the local folder and the encrypted Drive folder
+/// kept the same both ways, the newer copy winning a conflict. `resync` is
+/// the first run (or a run after the mirror's state was lost): it merges both
+/// sides instead of comparing with the last run.
+pub fn rclone_bisync_args(store_dir: &str, workdir: &str, resync: bool) -> Vec<String> {
+  let mut v: Vec<String> = [
+    "bisync",
+    store_dir,
+    "mf:",
+    "--workdir",
+    workdir,
+    "--exclude",
+    TEMP_PATTERN,
+    "--compare",
+    "size,modtime",
+    "--conflict-resolve",
+    "newer",
+    "--conflict-loser",
+    "delete",
+    "--resilient",
+    "--recover",
+    "--max-lock",
+    "5m",
+    "--max-delete",
+    "90",
+    "--create-empty-src-dirs",
+    "--drive-pacer-min-sleep",
+    "10ms",
+    "--log-level",
+    "NOTICE",
+  ]
+  .iter()
+  .map(|s| s.to_string())
+  .collect();
+  if resync {
+    v.extend(["--resync", "--resync-mode", "newer"].map(String::from));
+  }
+  v
+}
+
 pub fn sync_url(port: u16) -> String {
   format!("http://127.0.0.1:{port}")
 }
@@ -235,6 +278,21 @@ mod tests {
   }
 
   #[test]
+  fn serve_is_local_and_bisync_mirrors_to_drive() {
+    let a = rclone_serve_args(5000, "k", "s", "/store", "/cache");
+    assert_eq!(&a[..3], ["serve", "s3", "/store"]);
+    assert!(!a.iter().any(|x| x == "mf:"));
+    assert!(a.iter().any(|x| x == "--force-path-style"));
+    let b = rclone_bisync_args("/store", "/work", false);
+    assert_eq!(&b[..3], ["bisync", "/store", "mf:"]);
+    assert!(b.iter().any(|x| x == TEMP_PATTERN));
+    assert!(!b.iter().any(|x| x == "--resync"));
+    assert!(rclone_bisync_args("/store", "/work", true)
+      .iter()
+      .any(|x| x == "--resync"));
+  }
+
+  #[test]
   fn rclone_env_uses_app_folder_and_crypt() {
     let env = rclone_env("id", "sec", "{}", "p1", "p2");
     let get = |k: &str| env.iter().find(|(a, _)| a == k).map(|(_, b)| b.as_str());
@@ -249,7 +307,7 @@ mod tests {
 
   #[test]
   fn serve_args_are_local_only() {
-    let a = rclone_serve_args(4000, "ak", "sk", "C:/cache");
+    let a = rclone_serve_args(4000, "ak", "sk", "C:/store", "C:/cache");
     assert!(a.join(" ").contains("--addr 127.0.0.1:4000"));
     assert!(a.join(" ").contains("--auth-key ak,sk"));
     assert_eq!(sync_url(4100), "http://127.0.0.1:4100");

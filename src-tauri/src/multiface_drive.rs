@@ -94,6 +94,144 @@ static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
 struct Running {
   rclone: std::process::Child,
   server: tauri::async_runtime::JoinHandle<()>,
+  mirror: Mirror,
+}
+
+/// What the Drive mirror needs: rclone, its settings, and the two folders.
+#[derive(Clone)]
+struct Mirror {
+  rclone: PathBuf,
+  env: Vec<(String, String)>,
+  store: PathBuf,
+  workdir: PathBuf,
+}
+
+/// One mirror run at a time.
+static MIRRORING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+impl Mirror {
+  /// Whether the mirror has run here before (it keeps listings in workdir).
+  fn has_state(&self) -> bool {
+    std::fs::read_dir(&self.workdir)
+      .map(|d| {
+        d.flatten()
+          .any(|e| e.file_name().to_string_lossy().ends_with(".lst"))
+      })
+      .unwrap_or(false)
+  }
+
+  async fn run_once(&self, resync: bool) -> Result<i32, String> {
+    let _ = std::fs::create_dir_all(&self.workdir);
+    let mut cmd = tokio::process::Command::new(&self.rclone);
+    cmd.args(drive::rclone_bisync_args(
+      &self.store.to_string_lossy(),
+      &self.workdir.to_string_lossy(),
+      resync,
+    ));
+    for (k, v) in &self.env {
+      cmd.env(k, v);
+    }
+    cmd.env("RCLONE_CONFIG", dir().join("rclone-unused.conf"));
+    cmd.stdout(std::process::Stdio::null());
+    cmd.stderr(std::process::Stdio::piped());
+    cmd.kill_on_drop(true);
+    #[cfg(windows)]
+    {
+      cmd.creation_flags(0x0800_0000);
+    }
+    let started = std::time::Instant::now();
+    let out = tokio::time::timeout(std::time::Duration::from_secs(15 * 60), cmd.output())
+      .await
+      .map_err(|_| "mirror took over 15 minutes".to_string())?
+      .map_err(|e| e.to_string())?;
+    let code = out.status.code().unwrap_or(-1);
+    let tail: String = String::from_utf8_lossy(&out.stderr)
+      .lines()
+      .rev()
+      .take(3)
+      .collect::<Vec<_>>()
+      .join(" | ");
+    if code == 0 {
+      log::info!(
+        "Drive mirror done resync={resync} elapsed_ms={}",
+        started.elapsed().as_millis()
+      );
+    } else {
+      log::warn!("Drive mirror exit={code} resync={resync} tail=\"{tail}\"");
+    }
+    Ok(code)
+  }
+
+  /// One mirror pass. A first run, or a run rclone says needs it, merges
+  /// both sides instead (`--resync`).
+  async fn run(&self) -> bool {
+    if MIRRORING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+      return false;
+    }
+    let resync = !self.has_state();
+    let mut ok = matches!(self.run_once(resync).await, Ok(0));
+    if !ok && !resync {
+      // Exit 2 = "must resync"; any other failure gets one merge too.
+      ok = matches!(self.run_once(true).await, Ok(0));
+    }
+    MIRRORING.store(false, std::sync::atomic::Ordering::SeqCst);
+    ok
+  }
+}
+
+/// Leftovers of the old direct-to-Drive storage: rclone's unfinished upload
+/// files, and profile manifests that are not readable. A missing manifest
+/// makes the profile upload itself again from this PC; a broken one made
+/// every sync of it fail ("Failed to parse manifest").
+fn repair_store(store: &std::path::Path) {
+  fn walk(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
+    if let Ok(rd) = std::fs::read_dir(dir) {
+      for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+          walk(&p, out);
+        } else {
+          out.push(p);
+        }
+      }
+    }
+  }
+  let mut files = Vec::new();
+  walk(store, &mut files);
+  for f in files {
+    let name = f
+      .file_name()
+      .map(|n| n.to_string_lossy().into_owned())
+      .unwrap_or_default();
+    if name.starts_with(".rclone_temp_put_") {
+      let _ = std::fs::remove_file(&f);
+      continue;
+    }
+    if name == "manifest.json" {
+      let readable = std::fs::read(&f)
+        .ok()
+        .is_some_and(|b| serde_json::from_slice::<serde_json::Value>(&b).is_ok());
+      if !readable {
+        log::warn!(
+          "Drive store: unreadable manifest removed path={}",
+          f.display()
+        );
+        let _ = std::fs::remove_file(&f);
+      }
+    }
+  }
+}
+
+/// The sync server's own key: kept, so the app's saved key still opens it
+/// right after a restart (a new key each start made the first syncs fail
+/// with "Invalid sync token").
+fn sync_token() -> String {
+  if let Some(t) = get_secret("synctoken").filter(|t| t.len() >= 32) {
+    return t;
+  }
+  let t = random_hex(32);
+  let _ = put_secret("synctoken", &t);
+  t
 }
 
 fn set_error(e: Option<String>) {
@@ -578,10 +716,10 @@ async fn start_services(app_handle: &tauri::AppHandle) -> Result<(), String> {
   let pw = obscure(&rclone, &password)?;
   let salt = obscure(&rclone, &salt_for(&password))?;
 
-  // Keys for this run only: both servers live on this PC and die with it.
+  // S3 keys for this run only; the sync key is kept (see `sync_token`).
   let access = random_hex(10);
   let secret_key = random_hex(20);
-  let sync_token = random_hex(32);
+  let sync_token = sync_token();
   kill_stale_rclone();
   std::thread::sleep(std::time::Duration::from_millis(300));
   let mut cfg = load();
@@ -594,19 +732,33 @@ async fn start_services(app_handle: &tauri::AppHandle) -> Result<(), String> {
   save(&cfg)?;
   let (s3_port, sync_port) = (cfg.s3_port, cfg.sync_port);
 
-  let cache = crate::app_dirs::cache_dir().join("multiface-drive");
+  let store = dir().join("store");
+  let _ = std::fs::create_dir_all(store.join(drive::BUCKET));
+  let cache = crate::app_dirs::cache_dir().join("multiface-drive-serve");
   let _ = std::fs::create_dir_all(&cache);
+  let env = drive::rclone_env(&client_id, &secret, &token, &pw, &salt);
+  let mirror = Mirror {
+    rclone: rclone.clone(),
+    env: env.clone(),
+    store: store.clone(),
+    workdir: dir().join("mirror"),
+  };
+
+  // Bring Drive's copy here first, so profiles open with the latest data.
+  let mirrored = mirror.run().await;
+  repair_store(&store);
+  if !mirrored {
+    log::warn!("Drive mirror did not finish before start; using this PC's copy");
+  }
+
   let mut cmd = std::process::Command::new(&rclone);
   cmd.args(drive::rclone_serve_args(
     s3_port,
     &access,
     &secret_key,
+    &store.to_string_lossy(),
     &cache.to_string_lossy(),
   ));
-  for (k, v) in drive::rclone_env(&client_id, &secret, &token, &pw, &salt) {
-    cmd.env(k, v);
-  }
-  // rclone may try to save a refreshed token; there is no config file to save to.
   cmd.env("RCLONE_CONFIG", dir().join("rclone-unused.conf"));
   cmd.stdout(std::process::Stdio::null());
   cmd.stderr(std::process::Stdio::null());
@@ -684,14 +836,23 @@ async fn start_services(app_handle: &tauri::AppHandle) -> Result<(), String> {
   *RUNNING.lock().unwrap_or_else(|p| p.into_inner()) = Some(Running {
     rclone: child,
     server,
+    mirror: mirror.clone(),
   });
   let app = app_handle.clone();
   tauri::async_runtime::spawn(async move {
     crate::sync::start_pipeline(app.clone()).await;
-    // New profiles join sync within a minute of being created.
+    // New profiles join sync within a minute of being created, and this
+    // PC's folder and Drive are mirrored every half minute.
+    let mut tick: u64 = 0;
     while is_running() {
-      enable_all_profiles(&app).await;
-      tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+      if tick.is_multiple_of(2) {
+        enable_all_profiles(&app).await;
+      }
+      if tick > 0 {
+        mirror.run().await;
+      }
+      tick += 1;
+      tokio::time::sleep(std::time::Duration::from_secs(30)).await;
     }
   });
   set_error(None);
@@ -727,6 +888,11 @@ fn stop_services() {
     let _ = r.rclone.kill();
     let _ = std::fs::remove_file(dir().join("rclone.pid"));
     log::info!("Drive sync stopped");
+    // Last changes still go up to Drive.
+    let mirror = r.mirror;
+    tauri::async_runtime::spawn(async move {
+      mirror.run().await;
+    });
   }
 }
 
