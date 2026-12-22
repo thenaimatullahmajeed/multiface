@@ -400,7 +400,9 @@ async fn api(
     }
     ("GET", "job") => {
       rp::browser_seen(&profile_id);
-      send_json(sock, &rp::browser_job(&profile_id)).await;
+      let job = rp::browser_job(&profile_id);
+      rp::job_taken(&profile_id, &job);
+      send_json(sock, &job).await;
     }
     // Held open until there is work (up to 25 s): the browser starts the
     // moment a username is typed, and its worker stays awake meanwhile.
@@ -414,6 +416,7 @@ async fn api(
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         job = rp::browser_job(&profile_id);
       }
+      rp::job_taken(&profile_id, &job);
       send_json(sock, &job).await;
     }
     ("POST", "progress") => {

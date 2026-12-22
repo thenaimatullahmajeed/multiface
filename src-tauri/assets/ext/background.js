@@ -280,6 +280,64 @@ async function igPage(id, user, maxId) {
     } catch (_) {}
     if (v?.items) break;
   }
+  // The Reels tab's own request: what the site itself uses to list videos.
+  if (!v?.items) {
+    try {
+      const body = new URLSearchParams({
+        target_user_id: id,
+        page_size: "12",
+        include_feed_video: "true",
+      });
+      if (maxId) body.set("max_id", maxId);
+      const r = await fetch("/api/v1/clips/user/", {
+        method: "POST",
+        headers: {
+          ...headers,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body,
+        credentials: "include",
+      });
+      status = r.status;
+      if (r.ok) {
+        const c = await r.json();
+        v = {
+          items: (c.items || []).map((x) => x.media).filter(Boolean),
+          more_available: !!c.paging_info?.more_available,
+          next_max_id: c.paging_info?.max_id || "",
+        };
+      }
+    } catch (_) {}
+  }
+  // The Reels tab's own request: what the site itself uses to list videos.
+  if (!v?.items) {
+    try {
+      const body = new URLSearchParams({
+        target_user_id: id,
+        page_size: "12",
+        include_feed_video: "true",
+      });
+      if (maxId) body.set("max_id", maxId);
+      const r = await fetch("/api/v1/clips/user/", {
+        method: "POST",
+        headers: {
+          ...headers,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body,
+        credentials: "include",
+      });
+      status = r.status;
+      if (r.ok) {
+        const c = await r.json();
+        v = {
+          items: (c.items || []).map((x) => x.media).filter(Boolean),
+          more_available: !!c.paging_info?.more_available,
+          next_max_id: c.paging_info?.max_id || "",
+        };
+      }
+    } catch (_) {}
+  }
   if (!v?.items) return { error: "blocked", detail: `feed=${status}` };
   const items = [];
   for (const it of v.items) {

@@ -166,6 +166,12 @@ pub struct ProfileState {
   /// extension does it from the open browser (same sign-in, same address).
   #[serde(default)]
   pub want_browser_fetch: bool,
+  /// When the browser last started reading the account.
+  #[serde(default)]
+  pub last_browser_try: u64,
+  /// When the browser last took the account check.
+  #[serde(default)]
+  pub last_check_try: u64,
   /// Why the last fetch or preparation failed, shown to the person.
   #[serde(default)]
   pub last_error: Option<String>,
@@ -812,6 +818,14 @@ async fn run_day_inner(profile_id: &str, force_fetch: bool) -> Result<(), String
         .or_default()
         .want_browser_fetch = true
     });
+    if force_fetch {
+      with_db(|db| {
+        db.state
+          .entry(profile_id.to_string())
+          .or_default()
+          .last_browser_try = 0
+      });
+    }
     if st.items.is_empty() {
       return Err(err("MULTIFACE_REPOST_WAIT_BROWSER"));
     }
@@ -970,7 +984,10 @@ pub async fn multiface_repost_check_account(
     if let Some(a) = st.account.as_ref().filter(|a| a.username == user) {
       return a.clone();
     }
-    st.check_user = user.clone();
+    if st.check_user != user {
+      st.check_user = user.clone();
+      st.last_check_try = 0;
+    }
     AccountCheck {
       username: user,
       error: Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER")),
@@ -1048,6 +1065,33 @@ pub struct BrowserItem {
   thumb: String,
 }
 
+/// Only when asked (a new account, a new day, the button), and never twice
+/// within a minute: reading the account over and over gets it rate-limited.
+fn wants_browser_read(st: &ProfileState, now: u64) -> bool {
+  st.want_browser_fetch && now.saturating_sub(st.last_browser_try) >= 60
+}
+
+/// The browser took a job that reads the account: note when.
+pub fn job_taken(profile_id: &str, job: &Value) {
+  if !job["check"].is_null() {
+    with_db(|db| {
+      db.state
+        .entry(profile_id.to_string())
+        .or_default()
+        .last_check_try = now()
+    });
+  }
+  if !job["fetch"].is_null() {
+    with_db(|db| {
+      db.state
+        .entry(profile_id.to_string())
+        .or_default()
+        .last_browser_try = now()
+    });
+    log::info!("Repost browser read started profile={profile_id}");
+  }
+}
+
 /// Whether a job asks the browser for anything.
 pub fn job_has_work(job: &Value) -> bool {
   !job["check"].is_null()
@@ -1062,14 +1106,14 @@ pub fn browser_job(profile_id: &str) -> Value {
     let saved = db.profiles.get(profile_id);
     let source = saved.map(|s| s.source).unwrap_or_default();
     let check = st
+      .filter(|x| now().saturating_sub(x.last_check_try) >= 20)
       .map(|x| x.check_user.clone())
       .filter(|u| !u.is_empty())
       .map(|u| serde_json::json!({ "source": source, "username": u }));
     let Some(s) = saved.filter(|s| s.enabled) else {
       return serde_json::json!({ "check": check });
     };
-    let fetch = st.map(|x| x.want_browser_fetch).unwrap_or(true)
-      || st.map(|x| x.items.is_empty()).unwrap_or(true);
+    let fetch = st.is_some_and(|x| wants_browser_read(x, now()));
     let downloads: Vec<Value> = st
       .map(|x| {
         x.queue
@@ -1148,6 +1192,7 @@ pub fn browser_items(profile_id: &str, items: Vec<BrowserItem>) {
 /// The extension could not read the account either.
 pub fn browser_fetch_failed(profile_id: &str, reason: &str) {
   clear_browser_progress(profile_id);
+  log::warn!("Repost browser read failed profile={profile_id} reason={reason}");
   let code = match reason {
     "not_signed_in" => "MULTIFACE_REPOST_NOT_SIGNED_IN",
     "not_found" => "MULTIFACE_REPOST_ACCOUNT_NOT_FOUND",
@@ -1785,6 +1830,20 @@ mod tests {
       serde_json::from_str(r#"{"stage":"downloading","item":"ig_1","done":266091,"total":300000}"#)
         .unwrap();
     assert_eq!(d.item, "ig_1");
+  }
+
+  #[test]
+  fn reads_only_when_asked_and_not_in_a_loop() {
+    let mut st = ProfileState::default();
+    assert!(
+      !wants_browser_read(&st, 1000),
+      "no items alone is no reason"
+    );
+    st.want_browser_fetch = true;
+    assert!(wants_browser_read(&st, 1000));
+    st.last_browser_try = 990;
+    assert!(!wants_browser_read(&st, 1000), "not again within a minute");
+    assert!(wants_browser_read(&st, 1050));
   }
 
   #[test]
