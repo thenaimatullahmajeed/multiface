@@ -9,7 +9,7 @@ ver=$(curl -fsSL https://downloads.rclone.org/version.txt | awk '{print $2}')
 curl -fsSLO "https://downloads.rclone.org/$ver/rclone-$ver-linux-amd64.zip"
 unzip -q "rclone-$ver-linux-amd64.zip"
 R="$W/rclone-$ver-linux-amd64/rclone"
-"$R" version | head -1
+"$R" version > version.txt && head -1 version.txt
 ARGS() { (cd "$GITHUB_WORKSPACE/multiface-core" && cargo run -q --example rclone_args -- "$@"); }
 
 mkdir -p store/profiles remote cache work

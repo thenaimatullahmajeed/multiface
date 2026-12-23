@@ -81,5 +81,5 @@ chrome.runtime.sendMessage({ t: "queue" }, (r) => {
   ).length;
   el.textContent = ready
     ? `${ready} video${ready === 1 ? "" : "s"} ready for YouTube`
-    : "Open your office's Instagram or TikTok and press ▶ YouTube on a video";
+    : "Open your office's Instagram or TikTok and put the mouse on a video";
 });

@@ -68,7 +68,22 @@ class Site(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        # Groq: answers late, after the video is already in the upload box.
+        raw = self.rfile.read(int(self.headers["Content-Length"] or 0))
+        if self.path != "/chat/completions":
+            return self.out("", code=404)  # Chrome's own calls
+        sent = json.loads(raw)
+        hits.append("groq " + sent["model"])
+        time.sleep(5)
+        text = {"titles": ["Turkey Scholarship 2027 for Everyone", "Study Free in Turkey", "Turkey 2027: Apply Now"],
+                "youtube_description": "All costs paid.", "facebook_title": "Study in Turkey for free",
+                "facebook_description": "All costs paid, on Facebook.", "hashtags": ["#scholarship", "#turkey", "#study"]}
+        self.out(json.dumps({"choices": [{"message": {"content": json.dumps(text)}}]}), "application/json")
+
     def do_GET(self):
+        if self.path == "/models":
+            return self.out(json.dumps({"data": [{"id": "whisper-large-v3"}, {"id": "openai/gpt-oss-120b"}]}), "application/json")
         host, path = self.headers["Host"].split(":")[0], self.path.split("?")[0]
         hits.append(host + path)
         if path.endswith(".jpg"):
@@ -154,8 +169,12 @@ def main():
     web.socket = ctx.wrap_socket(web.socket, server_side=True)
     threading.Thread(target=web.serve_forever, daemon=True).start()
 
+    groq = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=groq.serve_forever, daemon=True).start()
+
     out = TMP / "ext"
-    env = {**os.environ, "MF_CHECK_OUT": str(out), "DONUTBROWSER_DATA_ROOT": str(TMP / "data"), "HOME": str(TMP / "home")}
+    env = {**os.environ, "MF_CHECK_OUT": str(out), "DONUTBROWSER_DATA_ROOT": str(TMP / "data"), "HOME": str(TMP / "home"),
+           "MF_CHECK_GROQ": f"http://127.0.0.1:{groq.server_port}", "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
     env.setdefault("CARGO_HOME", str(Path.home() / ".cargo"))
     env.setdefault("RUSTUP_HOME", str(Path.home() / ".rustup"))
     (TMP / "home").mkdir()
@@ -207,9 +226,9 @@ def upload_tab(b, host, n=1):
 def filled(page, name, yt):
     check(f"{name}: video is in the upload box", until(page, "window.got===1&&window.f.size>1000"))
     if yt:
-        ok = until(page, "document.querySelector('#title-textarea #textbox').textContent.startsWith('Fully funded scholarship')&&document.querySelector('#description-textarea #textbox').textContent.includes('#turkey')")
+        ok = until(page, "document.querySelector('#title-textarea #textbox').textContent.startsWith('Turkey Scholarship 2027')&&document.querySelector('#description-textarea #textbox').textContent.includes('#turkey')")
     else:
-        ok = until(page, "document.querySelector('[placeholder]').value.startsWith('Fully funded')&&document.querySelector('[role=textbox]').textContent.includes('#turkey')")
+        ok = until(page, "document.querySelector('[placeholder]').value.startsWith('Study in Turkey')&&document.querySelector('[role=textbox]').textContent.includes('#turkey')")
     check(f"{name}: title and description are filled", ok)
     page.wait_for_timeout(2500)
     check(f"{name}: inserted once only", page.evaluate("window.got") == 1)
@@ -231,6 +250,8 @@ def flow(b):
     yt.bring_to_front()
     filled(yt, "Instagram → YouTube", True)
     shot(yt, "2-youtube")
+    press(yt, "Study Free in Turkey")
+    check("YouTube: one click changes the title", until(yt, "document.querySelector('#title-textarea #textbox').textContent==='Study Free in Turkey'"))
     yt.click("#publish")
     check("YouTube: publish is noticed", until(yt, f"({TEXT})().includes('Published on YouTube')"))
     ig.bring_to_front()

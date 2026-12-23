@@ -200,7 +200,7 @@
           : ""
         : waiting.length
           ? waiting.slice(0, 30).map(row).join("")
-          : `<div class="msg">No video is waiting.<br><br>Open your office's account on Instagram or TikTok and press the button on a video. It comes here by itself.</div>`);
+          : `<div class="msg">No video is waiting.<br><br>Open your office's account on Instagram or TikTok and choose YouTube or Facebook on a video. It comes here by itself.</div>`);
     // Redraw only what changed, so a click never lands on a new button.
     if (html === painted) return;
     painted = html;
@@ -385,6 +385,19 @@
   const fillDescription = (q, wait = 5000) =>
     put(FIELDS.description, clean(description(q)).slice(0, 4900), wait);
 
+  // Groq may still be writing when the file is already in the box: give it a
+  // moment, then use what is there.
+  async function withTitles(q) {
+    const until = Date.now() + 20000;
+    let now = find(q.id) || q;
+    while (view.view.has_groq_key && !now.ai_text && Date.now() < until) {
+      await sleep(800);
+      if (!(await refresh())) break;
+      now = find(q.id) || now;
+    }
+    return now;
+  }
+
   async function insert(q) {
     if (busy) return;
     const input = await waitFor(fileInput, 1500);
@@ -411,8 +424,10 @@
       view = { ...view, ...marked };
       busy = null;
       render();
-      await fillTitle(q, 60000);
-      await fillDescription(q);
+      await waitFor(FIELDS.title, 60000);
+      const best = await withTitles(q);
+      await fillTitle(best);
+      await fillDescription(best);
     } catch (e) {
       busy = null;
       render();

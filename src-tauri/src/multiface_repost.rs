@@ -1235,9 +1235,18 @@ struct Captions {
   facebook_description: String,
 }
 
+/// Groq's address; the click check points a development build at its own copy.
+fn groq_base() -> String {
+  #[cfg(debug_assertions)]
+  if let Ok(base) = std::env::var("MF_CHECK_GROQ") {
+    return base;
+  }
+  "https://api.groq.com/openai/v1".into()
+}
+
 async fn groq_models(key: &str) -> Result<Vec<String>, String> {
   let resp = reqwest::Client::new()
-    .get("https://api.groq.com/openai/v1/models")
+    .get(format!("{}/models", groq_base()))
     .bearer_auth(key)
     .send()
     .await
@@ -1321,7 +1330,7 @@ async fn groq_captions(caption: &str, s: &RepostSettings) -> Option<Captions> {
       "response_format": {"type": "json_object"},
     });
     let resp = reqwest::Client::new()
-      .post("https://api.groq.com/openai/v1/chat/completions")
+      .post(format!("{}/chat/completions", groq_base()))
       .bearer_auth(key)
       .timeout(Duration::from_secs(60))
       .json(&body)

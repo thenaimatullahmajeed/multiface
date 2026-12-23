@@ -195,6 +195,8 @@ mod tests {
   async fn serve_for_browser_check() {
     let dir = prepare("click-check").await.expect("extension");
     let out = std::env::var("MF_CHECK_OUT").expect("MF_CHECK_OUT");
+    crate::multiface_repost::multiface_groq_add_key("check".into(), "gsk_check".into())
+      .expect("groq key");
     std::fs::write(&out, dir).unwrap();
     while std::path::Path::new(&out).exists() {
       tokio::time::sleep(std::time::Duration::from_millis(300)).await;

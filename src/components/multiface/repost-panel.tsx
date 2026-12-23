@@ -1,8 +1,7 @@
-// MultiFace by Naimat: Repost. Open the office's own Instagram or
-// TikTok in the profile, press a button on a video, and it waits in the
-// YouTube or Facebook upload page with
-// its title, description and hashtags. This panel shows what was sent, what
-// was published, and whether the profile is ready to work.
+// MultiFace by Naimat: Repost. Open the office's own Instagram or TikTok in
+// the profile, choose YouTube, Facebook or both on a video, and it waits in
+// the upload page with its title, description and hashtags. This panel shows
+// what was sent, what was published, and whether the profile is ready to work.
 
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import * as React from "react";
@@ -454,11 +453,11 @@ export function RepostPanel({
             Instagram or TikTok → YouTube and Facebook, one click
           </div>
           <p className="mt-1 text-muted-foreground text-xs">
-            Open your office's account in this profile and press{" "}
-            <b className="text-foreground">▶ YouTube</b>,{" "}
-            <b className="text-foreground">f</b> or{" "}
-            <b className="text-foreground">Both</b> on a video. It is cleaned,
-            titled and put into the upload page. You press Publish.
+            Open your office's account in this profile, put the mouse on a video
+            and choose <b className="text-foreground">YouTube</b>,{" "}
+            <b className="text-foreground">Facebook</b> or{" "}
+            <b className="text-foreground">Both</b>. It is cleaned, titled and
+            put into the upload page. You press Publish.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
