@@ -28,6 +28,22 @@ jobs:
     env:
       TARGET: x86_64-pc-windows-msvc
     steps:
+      # Without these two secrets "Sign in with Google" is dead in the
+      # installer, for everybody. Stop at once instead of shipping that.
+      - name: Check Google sign-in
+        shell: bash
+        env:
+          MULTIFACE_GOOGLE_CLIENT_ID: ${{ secrets.MULTIFACE_GOOGLE_CLIENT_ID }}
+          MULTIFACE_GOOGLE_CLIENT_SECRET: ${{ secrets.MULTIFACE_GOOGLE_CLIENT_SECRET }}
+        run: |
+          ID=$(printf %s "$MULTIFACE_GOOGLE_CLIENT_ID" | tr -d '[:space:]')
+          SECRET=$(printf %s "$MULTIFACE_GOOGLE_CLIENT_SECRET" | tr -d '[:space:]')
+          [ -n "$ID" ] || { echo "::error::Secret MULTIFACE_GOOGLE_CLIENT_ID is missing"; exit 1; }
+          [ -n "$SECRET" ] || { echo "::error::Secret MULTIFACE_GOOGLE_CLIENT_SECRET is missing"; exit 1; }
+          case "$ID" in *.apps.googleusercontent.com) ;; *) echo "::error::MULTIFACE_GOOGLE_CLIENT_ID is not a Google client ID"; exit 1;; esac
+          case "$SECRET" in *.apps.googleusercontent.com) echo "::error::MULTIFACE_GOOGLE_CLIENT_SECRET holds the client ID"; exit 1;; esac
+          echo "Google sign-in is set up"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
         with:
           persist-credentials: false
@@ -97,7 +113,11 @@ jobs:
         env:
           MULTIFACE_GOOGLE_CLIENT_ID: ${{ secrets.MULTIFACE_GOOGLE_CLIENT_ID }}
           MULTIFACE_GOOGLE_CLIENT_SECRET: ${{ secrets.MULTIFACE_GOOGLE_CLIENT_SECRET }}
-        run: pnpm tauri build --target "$TARGET" --bundles nsis --config src-tauri/ffmpeg/bundle.json
+        run: |
+          # A pasted value may end with a stray space or line break.
+          export MULTIFACE_GOOGLE_CLIENT_ID="$(printf %s "$MULTIFACE_GOOGLE_CLIENT_ID" | tr -d '[:space:]')"
+          export MULTIFACE_GOOGLE_CLIENT_SECRET="$(printf %s "$MULTIFACE_GOOGLE_CLIENT_SECRET" | tr -d '[:space:]')"
+          pnpm tauri build --target "$TARGET" --bundles nsis --config src-tauri/ffmpeg/bundle.json
 
       - name: Collect installer
         id: collect
