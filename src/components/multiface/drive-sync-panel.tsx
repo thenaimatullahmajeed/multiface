@@ -8,20 +8,9 @@ import * as React from "react";
 import { LuChevronDown, LuCloud, LuLogOut } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useVisibleInterval } from "@/hooks/use-visible-interval";
+import { backupLine, type DriveStatus, driveStatus } from "@/lib/backup";
 import { showErrorToast, showSuccessToast } from "@/lib/toast-utils";
-
-interface DriveStatus {
-  client_id: string;
-  email: string;
-  built_in_client: boolean;
-  has_secret: boolean;
-  authorized: boolean;
-  has_password: boolean;
-  enabled: boolean;
-  running: boolean;
-  rclone_installed: boolean;
-  last_error: string | null;
-}
 
 const MESSAGES: Record<string, string> = {
   MULTIFACE_DRIVE_CLIENT_MISSING:
@@ -40,6 +29,9 @@ const MESSAGES: Record<string, string> = {
     "The Drive helper did not start. Check the internet and try again.",
   MULTIFACE_DRIVE_STORAGE_FAILED:
     "Could not reach your Google Drive. Check the internet and try again.",
+  MULTIFACE_DRIVE_OFFLINE:
+    "Google Drive could not be reached. Your data is safe on this PC and goes up as soon as the internet is back.",
+  MULTIFACE_DRIVE_NOT_RUNNING: "The backup is still starting. Wait a moment.",
 };
 
 function message(e: unknown): string {
@@ -69,14 +61,10 @@ export function DriveSyncPanel() {
   const [secret, setSecret] = React.useState("");
 
   const refresh = React.useCallback(async () => {
-    setStatus(await invoke<DriveStatus>("multiface_drive_status"));
+    setStatus(await driveStatus());
   }, []);
 
-  React.useEffect(() => {
-    void refresh();
-    const id = window.setInterval(() => void refresh(), 3000);
-    return () => window.clearInterval(id);
-  }, [refresh]);
+  useVisibleInterval(() => void refresh(), 3000);
 
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
     setBusy(true);
@@ -93,6 +81,7 @@ export function DriveSyncPanel() {
 
   if (!status) return null;
   const signedIn = status.authorized && status.has_password;
+  const line = backupLine(status);
 
   return (
     <div className="flex flex-col gap-4">
@@ -101,11 +90,12 @@ export function DriveSyncPanel() {
           <LuCloud className="size-5" /> Backup &amp; sync with Google
         </div>
         <p className="text-muted-foreground text-sm">
-          Sign in with your Gmail. All your profiles — logins, cookies,
-          bookmarks, history, proxies and settings — are kept in your own Google
-          Drive (a hidden folder only MultiFace uses) and come back on any PC
-          where you sign in with the same Gmail. A profile can be open on one PC
-          at a time.
+          Sign in with your Gmail once. Your profiles with their logins,
+          cookies, bookmarks and history, plus proxies, groups, office accounts,
+          Groq keys and the published record, are kept in your own Google Drive
+          (a hidden, encrypted folder only MultiFace uses). On a new PC or after
+          a fresh Windows, sign in with the same Gmail and all of it comes back.
+          Videos are not included. A profile can be open on one PC at a time.
         </p>
 
         {!signedIn ? (
@@ -131,19 +121,7 @@ export function DriveSyncPanel() {
               Signed in as <b>{status.email || "your Google account"}</b>
             </div>
             <div>
-              {status.running ? (
-                <span className="text-success">
-                  ✓ Sync is on — profiles are backed up to your Drive.
-                </span>
-              ) : status.enabled ? (
-                <span className="text-warning">
-                  {status.rclone_installed
-                    ? "Starting sync…"
-                    : "Downloading the Drive helper (first time only)…"}
-                </span>
-              ) : (
-                <span className="text-muted-foreground">Sync is off.</span>
-              )}
+              <span className={line.className}>{line.text}</span>
             </div>
             {status.last_error && (
               <div className="text-destructive">
@@ -163,6 +141,21 @@ export function DriveSyncPanel() {
                   }
                 >
                   Turn sync on
+                </Button>
+              )}
+              {status.running && (
+                <Button
+                  size="sm"
+                  disabled={busy || status.phase === "restoring"}
+                  onClick={() =>
+                    void run(
+                      () => invoke("multiface_drive_backup_now"),
+                      "Everything is backed up",
+                    )
+                  }
+                >
+                  <LuCloud className="size-4" />
+                  {busy ? "Backing up…" : "Back up now"}
                 </Button>
               )}
               <Button

@@ -75,11 +75,11 @@ chrome.runtime.sendMessage({ t: "queue" }, (r) => {
     el.textContent = "MultiFace app not reachable";
     return;
   }
-  const v = r.v.view;
-  const ready = v.queue.filter(
-    (q) => q.stage === "ready" && q.checker_ok,
+  const q = r.v.view.queue;
+  const ready = q.filter(
+    (x) => x.stage === "ready" && !x.uploaded.includes("youtube"),
   ).length;
-  el.textContent = v.settings.enabled
-    ? `Today's videos: ${ready} ready of ${v.queue.length}`
-    : "Repost is off for this profile";
+  el.textContent = ready
+    ? `${ready} video${ready === 1 ? "" : "s"} ready for YouTube`
+    : "Open your office's Instagram or TikTok and press ▶ YouTube on a video";
 });

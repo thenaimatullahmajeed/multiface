@@ -187,6 +187,10 @@ pub fn rclone_serve_args(
     // The mirror adds files from other PCs: list them within seconds.
     "--dir-cache-time",
     "5s",
+    // Light on memory: files are on this PC, nothing needs read-ahead.
+    "--buffer-size",
+    "0",
+    "--use-mmap",
     "--log-level",
     "NOTICE",
   ]
@@ -226,6 +230,11 @@ pub fn rclone_bisync_args(store_dir: &str, workdir: &str, resync: bool) -> Vec<S
     "--create-empty-src-dirs",
     "--drive-pacer-min-sleep",
     "10ms",
+    // One listing instead of one per folder, and small buffers.
+    "--fast-list",
+    "--buffer-size",
+    "1M",
+    "--use-mmap",
     "--log-level",
     "NOTICE",
   ]

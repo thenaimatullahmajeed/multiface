@@ -1,208 +1,19 @@
-//! Repost: picks the day's videos from the office's Instagram or TikTok
-//! account for upload to YouTube and Facebook, names the files after their
-//! caption, and decides whether a cleaned file is safe to upload.
+//! Repost: one video at a time, the one the person clicked on the office's
+//! own Instagram or TikTok page, made ready for YouTube or Facebook. This part names
+//! the file after its caption, prepares the text, and decides whether a
+//! cleaned file is safe to upload.
 //!
-//! Network fetching and ffmpeg live in the app; everything here is pure and
-//! tested.
+//! The browser hands the video over and ffmpeg runs in the app; everything
+//! here is pure and tested.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum Source {
-  #[default]
-  Instagram,
-  Tiktok,
-}
-
-impl Source {
-  pub fn as_str(self) -> &'static str {
-    match self {
-      Source::Instagram => "instagram",
-      Source::Tiktok => "tiktok",
-    }
-  }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Destination {
   Youtube,
   Facebook,
-}
-
-/// One post as fetched from the source account.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Item {
-  pub id: String,
-  /// Unix seconds.
-  pub posted_at: u64,
-  pub views: u64,
-  pub likes: u64,
-  pub comments: u64,
-  #[serde(default)]
-  pub shares: u64,
-  pub duration_s: f64,
-  pub caption: String,
-}
-
-impl Item {
-  /// Likes, comments and shares per view; how much the people who saw it
-  /// cared, independent of how many saw it.
-  pub fn engagement(&self) -> f64 {
-    let acts = (self.likes + self.comments * 3 + self.shares * 5) as f64;
-    acts / (self.views.max(1) as f64)
-  }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum Preset {
-  /// Newest first. The recommended default.
-  #[default]
-  Recent,
-  /// Most viewed of the last `hits_days` days.
-  RecentHits,
-  /// Most viewed ever.
-  AllTime,
-  /// Older posts that did well with the people who saw them.
-  HiddenGems,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Rule {
-  /// Videos per day (1–3 in the UI, any number works).
-  pub per_day: u32,
-  /// Tried in order; the next fills what the previous could not. A Mix such
-  /// as "1 fresh + 1 hit + 1 all-time" is `slots`.
-  pub chain: Vec<Preset>,
-  /// When set, one video from each preset in turn instead of filling from
-  /// the first preset.
-  pub mix: bool,
-  pub hits_days: u32,
-  pub shorts_only: bool,
-  pub min_views: u64,
-  /// Captions containing any of these (case-insensitive) are skipped.
-  pub skip_words: Vec<String>,
-}
-
-impl Default for Rule {
-  fn default() -> Self {
-    Rule {
-      per_day: 3,
-      chain: vec![Preset::Recent, Preset::RecentHits, Preset::AllTime],
-      mix: false,
-      hits_days: 30,
-      shorts_only: false,
-      min_views: 0,
-      skip_words: Vec::new(),
-    }
-  }
-}
-
-/// YouTube makes anything up to three minutes a Short.
-pub const SHORTS_MAX_S: f64 = 180.0;
-const DAY: u64 = 86_400;
-const GEM_MIN_AGE_DAYS: u64 = 60;
-
-fn passes(rule: &Rule, it: &Item) -> bool {
-  if rule.shorts_only && it.duration_s > SHORTS_MAX_S {
-    return false;
-  }
-  if it.views < rule.min_views {
-    return false;
-  }
-  let cap = it.caption.to_lowercase();
-  !rule
-    .skip_words
-    .iter()
-    .map(|w| w.trim().to_lowercase())
-    .any(|w| !w.is_empty() && cap.contains(&w))
-}
-
-fn ranked<'a>(preset: Preset, rule: &Rule, items: &[&'a Item], now: u64) -> Vec<&'a Item> {
-  let mut v: Vec<&Item> = items.to_vec();
-  match preset {
-    Preset::Recent => v.sort_by_key(|i| std::cmp::Reverse(i.posted_at)),
-    Preset::RecentHits => {
-      let from = now.saturating_sub(rule.hits_days.max(1) as u64 * DAY);
-      v.retain(|i| i.posted_at >= from);
-      v.sort_by_key(|i| std::cmp::Reverse(i.views));
-    }
-    Preset::AllTime => v.sort_by_key(|i| std::cmp::Reverse(i.views)),
-    Preset::HiddenGems => {
-      let before = now.saturating_sub(GEM_MIN_AGE_DAYS * DAY);
-      v.retain(|i| i.posted_at <= before && i.views > 0);
-      v.sort_by(|a, b| b.engagement().total_cmp(&a.engagement()));
-    }
-  }
-  v
-}
-
-fn take_from<'a>(list: &[&'a Item], out: &mut Vec<String>, taken: &mut HashSet<&'a str>) -> bool {
-  for it in list {
-    if taken.insert(it.id.as_str()) {
-      out.push(it.id.clone());
-      return true;
-    }
-  }
-  false
-}
-
-/// Today's picks: ids in the order they should appear. `done` holds ids that
-/// went to every destination already; `pending` holds ids picked on an
-/// earlier day but not uploaded yet (they stay, and don't use today's count).
-pub fn pick(
-  items: &[Item],
-  rule: &Rule,
-  done: &HashSet<String>,
-  pending: &HashSet<String>,
-  now: u64,
-) -> Vec<String> {
-  let pool: Vec<&Item> = items
-    .iter()
-    .filter(|i| !done.contains(&i.id) && !pending.contains(&i.id) && passes(rule, i))
-    .collect();
-  let chain = if rule.chain.is_empty() {
-    Rule::default().chain
-  } else {
-    rule.chain.clone()
-  };
-  let want = rule.per_day as usize;
-  let mut out: Vec<String> = Vec::new();
-  let mut taken: HashSet<&str> = HashSet::new();
-  let lists: Vec<Vec<&Item>> = chain.iter().map(|p| ranked(*p, rule, &pool, now)).collect();
-  if rule.mix {
-    // One from each preset in turn; a preset with nothing left is skipped.
-    let mut progress = true;
-    while out.len() < want && progress {
-      progress = false;
-      for list in &lists {
-        if out.len() >= want {
-          break;
-        }
-        if take_from(list, &mut out, &mut taken) {
-          progress = true;
-        }
-      }
-    }
-  } else {
-    for list in &lists {
-      while out.len() < want && take_from(list, &mut out, &mut taken) {}
-    }
-  }
-  out
-}
-
-/// Which destinations still need this video.
-pub fn remaining(enabled: &[Destination], uploaded: &HashSet<Destination>) -> Vec<Destination> {
-  enabled
-    .iter()
-    .copied()
-    .filter(|d| !uploaded.contains(d))
-    .collect()
 }
 
 // ---------------------------------------------------------------- captions
@@ -359,20 +170,106 @@ pub fn normalize_username(input: &str) -> String {
     .collect()
 }
 
-/// `instagram_officebrand`: one folder per account, the source in front so
-/// the same name on both platforms never mixes.
+/// Where a video was clicked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+  #[default]
+  Instagram,
+  Tiktok,
+}
+
+/// How an office account is written in the list: `name` on Instagram,
+/// `tiktok:name` on TikTok. The same name on the two sites can belong to two
+/// people, so each is confirmed on its own.
+pub fn account_key(source: Source, username: &str) -> String {
+  let user = normalize_username(username);
+  match source {
+    _ if user.is_empty() => user,
+    Source::Instagram => user,
+    Source::Tiktok => format!("tiktok:{user}"),
+  }
+}
+
+/// The account key from what a person typed or pasted: a TikTok link or
+/// `tiktok:name` is TikTok, anything else Instagram.
+pub fn account_from_text(text: &str) -> String {
+  let t = text.trim();
+  let lower = t.to_lowercase();
+  if let Some(name) = lower.strip_prefix("tiktok:") {
+    return account_key(Source::Tiktok, name);
+  }
+  if lower.contains("tiktok.com") {
+    return account_key(Source::Tiktok, t);
+  }
+  account_key(Source::Instagram, t)
+}
+
+/// `instagram_officebrand`: one folder per account, the site in front so the
+/// same name on both never mixes.
 pub fn folder_name(source: Source, username: &str) -> String {
-  let user: String = username
-    .trim()
-    .trim_start_matches('@')
-    .chars()
-    .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '.')
-    .collect();
+  let user = normalize_username(username);
   format!(
     "{}_{}",
-    source.as_str(),
+    match source {
+      Source::Instagram => "instagram",
+      Source::Tiktok => "tiktok",
+    },
     if user.is_empty() { "account" } else { &user }
   )
+}
+
+/// Whether the browser may fetch this address as a video: only the file
+/// servers of the site it was clicked on.
+pub fn is_source_file(source: Source, host: &str) -> bool {
+  let ends = |list: &[&str]| list.iter().any(|d| host.ends_with(d));
+  match source {
+    Source::Instagram => ends(&[".cdninstagram.com", ".fbcdn.net"]),
+    Source::Tiktok => ends(&[
+      ".tiktok.com",
+      ".tiktokcdn.com",
+      ".tiktokcdn-us.com",
+      ".tiktokcdn-eu.com",
+      ".tiktokv.com",
+      ".tiktokv.us",
+      ".tiktokv.eu",
+    ]),
+  }
+}
+
+/// A description that ends with its hashtags: the ones already in the text
+/// stay where they are, missing ones go on a last line. At most `max` tags
+/// are added.
+pub fn with_hashtags(description: &str, tags: &[String], max: usize) -> String {
+  let lower = description.to_lowercase();
+  let mut seen = HashSet::new();
+  let add: Vec<String> = tags
+    .iter()
+    .filter_map(|t| {
+      let t: String = t
+        .trim()
+        .trim_start_matches('#')
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '_')
+        .collect();
+      if t.is_empty() {
+        return None;
+      }
+      let tag = format!("#{t}");
+      let l = tag.to_lowercase();
+      let present = lower
+        .split_whitespace()
+        .any(|w| w.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '_') == l);
+      (!present && seen.insert(l)).then_some(tag)
+    })
+    .take(max)
+    .collect();
+  let d = description.trim();
+  match (d.is_empty(), add.is_empty()) {
+    (_, true) => d.to_string(),
+    (true, false) => add.join(" "),
+    (false, false) => format!("{d}\n\n{}", add.join(" ")),
+  }
 }
 
 // ------------------------------------------------------- metadata checker
@@ -539,119 +436,46 @@ pub fn clean_args(input: &str, output: &str, title: &str, creation_time: &str) -
 mod tests {
   use super::*;
 
-  const NOW: u64 = 1_800_000_000;
-
-  fn it(id: &str, days_ago: u64, views: u64, likes: u64, dur: f64) -> Item {
-    Item {
-      id: id.into(),
-      posted_at: NOW - days_ago * DAY,
-      views,
-      likes,
-      comments: 0,
-      shares: 0,
-      duration_s: dur,
-      caption: format!("video {id}"),
-    }
-  }
-
-  fn items() -> Vec<Item> {
-    vec![
-      it("new", 1, 100, 5, 30.0),
-      it("hit", 10, 90_000, 900, 40.0),
-      it("old_star", 400, 500_000, 2000, 50.0),
-      it("gem", 200, 1_000, 400, 45.0),
-      it("long", 3, 50, 1, 600.0),
-    ]
-  }
-
-  fn none() -> HashSet<String> {
-    HashSet::new()
-  }
-
   #[test]
-  fn default_rule_is_recent_first() {
-    let r = Rule::default();
-    assert_eq!(r.chain[0], Preset::Recent);
+  fn accounts_are_kept_per_site() {
+    assert_eq!(account_from_text("@ScholarshipPost"), "scholarshippost");
     assert_eq!(
-      pick(&items(), &r, &none(), &none(), NOW),
-      vec!["new", "long", "hit"]
+      account_from_text("https://www.instagram.com/scholarshippost/"),
+      "scholarshippost"
     );
-  }
-
-  #[test]
-  fn uploaded_and_pending_never_come_back() {
-    let r = Rule {
-      per_day: 2,
-      ..Rule::default()
-    };
-    let done: HashSet<String> = ["new".to_string()].into();
-    let pending: HashSet<String> = ["long".to_string()].into();
-    assert_eq!(pick(&items(), &r, &done, &pending, NOW), vec!["hit", "gem"]);
-  }
-
-  #[test]
-  fn fallback_fills_from_the_next_preset() {
-    let r = Rule {
-      per_day: 3,
-      chain: vec![Preset::RecentHits, Preset::AllTime],
-      hits_days: 30,
-      ..Rule::default()
-    };
-    // Only three posts are in the last 30 days; all-time fills nothing more
-    // because they come first.
     assert_eq!(
-      pick(&items(), &r, &none(), &none(), NOW),
-      vec!["hit", "new", "long"]
+      account_from_text("https://www.tiktok.com/@Office_Fun?lang=en"),
+      "tiktok:office_fun"
     );
+    assert_eq!(account_from_text("tiktok:office_fun"), "tiktok:office_fun");
+    assert_eq!(account_key(Source::Tiktok, "@"), "");
+    assert!(is_source_file(
+      Source::Tiktok,
+      "v16-webapp-prime.tiktok.com"
+    ));
+    assert!(is_source_file(
+      Source::Instagram,
+      "scontent.cdninstagram.com"
+    ));
+    assert!(!is_source_file(
+      Source::Instagram,
+      "v16-webapp-prime.tiktok.com"
+    ));
+    assert!(!is_source_file(Source::Tiktok, "eviltiktok.com"));
   }
 
   #[test]
-  fn mix_takes_one_from_each() {
-    let r = Rule {
-      per_day: 3,
-      mix: true,
-      chain: vec![Preset::Recent, Preset::RecentHits, Preset::AllTime],
-      ..Rule::default()
-    };
+  fn hashtags_go_last_once() {
+    let tags: Vec<String> = ["#AI", "ai", "study tips", "#Scholarship", ""]
+      .iter()
+      .map(|s| s.to_string())
+      .collect();
     assert_eq!(
-      pick(&items(), &r, &none(), &none(), NOW),
-      vec!["new", "hit", "old_star"]
+      with_hashtags("Apply now. #ai", &tags, 8),
+      "Apply now. #ai\n\n#studytips #Scholarship"
     );
-  }
-
-  #[test]
-  fn hidden_gems_are_old_and_loved() {
-    let r = Rule {
-      per_day: 1,
-      chain: vec![Preset::HiddenGems],
-      ..Rule::default()
-    };
-    assert_eq!(pick(&items(), &r, &none(), &none(), NOW), vec!["gem"]);
-  }
-
-  #[test]
-  fn filters_apply() {
-    let r = Rule {
-      per_day: 5,
-      shorts_only: true,
-      min_views: 60,
-      skip_words: vec!["HIT".into()],
-      ..Rule::default()
-    };
-    assert_eq!(
-      pick(&items(), &r, &none(), &none(), NOW),
-      vec!["new", "gem", "old_star"]
-    );
-  }
-
-  #[test]
-  fn remaining_destinations() {
-    let up: HashSet<Destination> = [Destination::Youtube].into();
-    assert_eq!(
-      remaining(&[Destination::Youtube, Destination::Facebook], &up),
-      vec![Destination::Facebook]
-    );
-    assert!(remaining(&[Destination::Youtube], &up).is_empty());
+    assert_eq!(with_hashtags("", &tags, 1), "#AI");
+    assert_eq!(with_hashtags(" text ", &[], 8), "text");
   }
 
   #[test]
@@ -699,7 +523,7 @@ mod tests {
     assert_eq!(file_stem(&"a".repeat(150), "x").len(), 100);
     assert_eq!(
       folder_name(Source::Tiktok, "@Office.Fun "),
-      "tiktok_Office.Fun"
+      "tiktok_office.fun"
     );
     assert_eq!(folder_name(Source::Instagram, "@@"), "instagram_account");
   }

@@ -50,3 +50,13 @@ test ! -e store/profiles/from-remote.txt
 sleep 6
 "$R" cat s3:profiles/profiles/p1/manifest.json | cmp - remote/profiles/profiles/p1/manifest.json
 echo "bisync OK"
+
+# A new PC (or a fresh Windows): an empty folder, the same Drive. Everything
+# comes back and nothing is lost on the Drive.
+cp -r remote before
+mkdir -p store2/profiles work2
+mapfile -t A < <(ARGS bisync "$W/store2" "$W/work2" 1)
+"$R" "${A[@]/#mf:/$W/remote}"
+diff -r before/profiles store2/profiles
+diff -r before remote
+echo "restore OK"

@@ -1,98 +1,44 @@
+// MultiFace by Naimat: Repost. Typed calls to the `multiface_repost_*` and
+// `multiface_groq_*` backend commands.
+
 import { invoke } from "@tauri-apps/api/core";
 
-export type Source = "instagram" | "tiktok";
 export type Destination = "youtube" | "facebook";
-export type Preset = "recent" | "recent_hits" | "all_time" | "hidden_gems";
-
-export interface Rule {
-  per_day: number;
-  chain: Preset[];
-  mix: boolean;
-  hits_days: number;
-  shorts_only: boolean;
-  min_views: number;
-  skip_words: string[];
-}
 
 export interface RepostSettings {
-  enabled: boolean;
-  source: Source;
-  username: string;
-  youtube: boolean;
   facebook: boolean;
-  rule: Rule;
   style: string;
   language: string;
 }
 
 export interface QueueItem {
   id: string;
-  caption: string;
-  thumb: string;
-  views: number;
-  likes: number;
-  posted_at: number;
+  code: string;
+  user: string;
   duration_s: number;
-  picked_day: string;
+  picked_at: number;
   stage: "waiting" | "downloading" | "cleaning" | "ready" | "failed";
   progress: number;
   error: string | null;
   file: string | null;
-  titles: string[];
   title: string;
-  youtube_description: string;
-  facebook_title: string;
-  facebook_description: string;
-  hashtags: string[];
+  ai_text: boolean;
   uploaded: Destination[];
+  published: Destination[];
   checker_ok: boolean;
-  thumb_file: string | null;
+}
+
+export interface Login {
+  signed_in: boolean;
+  at: number;
 }
 
 export interface RepostView {
   settings: RepostSettings;
   queue: QueueItem[];
-  folder: string;
-  known_posts: number;
-  last_fetch: number;
-  busy: boolean;
-  last_error: string | null;
-  progress: RepostProgress;
-  account: AccountCheck | null;
-}
-
-/** What is happening now and how far it got, for the progress bar. */
-export interface RepostProgress {
-  stage:
-    | "idle"
-    | "open_profile"
-    | "checking"
-    | "reading"
-    | "preparing"
-    | "ready"
-    | "error";
-  done: number;
-  total: number;
-  posts: number;
-  percent: number;
-  browser_open: boolean;
-}
-
-export function progressLabel(p: RepostProgress): string {
-  switch (p.stage) {
-    case "open_profile":
-      return "Open this profile — MultiFace starts inside its browser";
-    case "checking":
-      return "Finding the account…";
-    case "reading":
-      return `Reading posts… page ${Math.min(p.done + 1, p.total)} of ${p.total} · ${p.posts} videos found`;
-    case "preparing":
-      return `Preparing videos ${p.done} of ${p.total} (download → clean → check)`;
-    case "ready":
-      return `✓ ${p.done} video${p.done === 1 ? "" : "s"} ready — open YouTube or Facebook upload`;
-    default:
-      return "";
-  }
+  accounts: string[];
+  logins: Partial<Record<"instagram" | "youtube" | "facebook", Login>>;
+  has_groq_key: boolean;
 }
 
 export interface GroqKey {
@@ -105,46 +51,37 @@ export interface GlobalView {
   root: string;
   groq_keys: GroqKey[];
   groq_model: string;
-  shortcut: string;
-  ffmpeg_installed: boolean;
+  accounts: string[];
+}
+
+export interface RecordLine {
+  item: string;
+  code: string;
+  user: string;
+  title: string;
+  destination: Destination;
+  profile_id: string;
+  profile_name: string;
+  url: string;
+  at: number;
 }
 
 export const repostGet = (profileId: string) =>
   invoke<RepostView>("multiface_repost_get", { profileId });
 export const repostSet = (profileId: string, settings: RepostSettings) =>
   invoke<RepostView>("multiface_repost_set", { profileId, settings });
-export const repostRefresh = (profileId: string, forceFetch: boolean) =>
-  invoke<RepostView>("multiface_repost_refresh", { profileId, forceFetch });
-export const repostMark = (
-  profileId: string,
-  itemId: string,
-  destination: Destination,
-  uploaded: boolean,
-) =>
-  invoke<RepostView>("multiface_repost_mark", {
-    profileId,
-    itemId,
-    destination,
-    uploaded,
-  });
-export const repostChooseTitle = (
-  profileId: string,
-  itemId: string,
-  title: string,
-) =>
-  invoke<RepostView>("multiface_repost_choose_title", {
-    profileId,
-    itemId,
-    title,
-  });
+export const repostRemove = (profileId: string, itemId: string) =>
+  invoke<RepostView>("multiface_repost_remove", { profileId, itemId });
+export const repostRecord = () =>
+  invoke<RecordLine[]>("multiface_repost_record");
+export const accountAdd = (username: string) =>
+  invoke<GlobalView>("multiface_repost_account_add", { username });
+export const accountRemove = (username: string) =>
+  invoke<GlobalView>("multiface_repost_account_remove", { username });
 export const globalGet = () =>
   invoke<GlobalView>("multiface_repost_global_get");
-export const globalSet = (root: string, groqModel: string, shortcut: string) =>
-  invoke<GlobalView>("multiface_repost_global_set", {
-    root,
-    groqModel,
-    shortcut,
-  });
+export const globalSet = (root: string, groqModel: string) =>
+  invoke<GlobalView>("multiface_repost_global_set", { root, groqModel });
 export const groqAddKey = (label: string, key: string) =>
   invoke<GlobalView>("multiface_groq_add_key", { label, key });
 export const groqRemoveKey = (index: number) =>
@@ -153,29 +90,12 @@ export const groqTestKey = (index: number) =>
   invoke<string[]>("multiface_groq_test_key", { index });
 
 const MESSAGES: Record<string, string> = {
-  MULTIFACE_REPOST_NO_USERNAME: "Type the account's username first.",
-  MULTIFACE_REPOST_NO_FOLDER:
-    "Choose the videos folder first (Repost settings, top).",
-  MULTIFACE_REPOST_PROXY_UNSUPPORTED:
-    "This profile's proxy type can't be used for fetching. Use an HTTP or SOCKS proxy.",
-  MULTIFACE_REPOST_NOT_SIGNED_IN:
-    "Sign in to the testing account in this profile first (open the site in the profile and log in).",
-  MULTIFACE_REPOST_FETCH_BLOCKED:
-    "Instagram/TikTok did not give the posts. Open the site in this profile, make sure you are signed in, then press Get today's videos now.",
-  MULTIFACE_REPOST_ACCOUNT_NOT_FOUND: "That account was not found.",
-  MULTIFACE_REPOST_PRIVATE:
-    "That account is private. Follow it from the signed-in account first.",
-  MULTIFACE_REPOST_CHECK_IN_BROWSER:
-    "Checking inside the profile's browser… (open the profile if it is closed)",
-  MULTIFACE_REPOST_WAIT_BROWSER:
-    "Open this profile once: MultiFace reads the account inside the browser and gets today's videos (about a minute).",
-  MULTIFACE_REPOST_NOTHING_FOUND: "No videos found on that account.",
-  MULTIFACE_REPOST_NO_VIDEO: "This post has no video file.",
-  MULTIFACE_REPOST_DOWNLOAD_FAILED: "The download failed. Try again later.",
+  MULTIFACE_REPOST_DOWNLOAD_FAILED:
+    "The download did not finish. Click the button on the video again.",
+  MULTIFACE_REPOST_INTERRUPTED:
+    "It was cut off. Click the button on the video again.",
   MULTIFACE_REPOST_FFMPEG_CHECKSUM:
-    "The video tool download was damaged. Check the internet and try again.",
-  MULTIFACE_REPOST_COOKIES_WAIT:
-    "This profile is open: MultiFace takes the sign-in from the open browser within a minute. Wait a moment and try again (or close the profile once).",
+    "The video tool is missing. Install MultiFace again.",
   MULTIFACE_GROQ_KEY_EMPTY: "Paste a Groq key.",
   MULTIFACE_GROQ_KEY_BAD: "Groq refused this key.",
 };
@@ -192,32 +112,39 @@ export function repostError(e: unknown): string {
   return s;
 }
 
-export const PRESET_LABEL: Record<Preset, string> = {
-  recent: "Recent (recommended)",
-  recent_hits: "Recent hits",
-  all_time: "All-time best",
-  hidden_gems: "Hidden gems",
-};
-export const repostThumb = (path: string) =>
-  invoke<string | null>("multiface_repost_thumb", { path });
-
-export interface AccountCheck {
-  found: boolean;
-  username: string;
-  full_name: string;
-  posts: number;
-  is_private: boolean;
-  followed: boolean;
-  error: string | null;
+/** An office account's name and page: `name` is Instagram, `tiktok:name`
+ * TikTok. */
+export function accountLink(key: string) {
+  const tiktok = key.startsWith("tiktok:");
+  const user = tiktok ? key.slice(7) : key;
+  return {
+    key,
+    name: `@${user}`,
+    url: tiktok
+      ? `https://www.tiktok.com/@${user}`
+      : `https://www.instagram.com/${user}/reels/`,
+    tiktok,
+  };
 }
 
-export const repostCheckAccount = (
-  profileId: string,
-  source: Source,
-  username: string,
-) =>
-  invoke<AccountCheck>("multiface_repost_check_account", {
-    profileId,
-    source,
-    username,
-  });
+/** Published videos of the last `days` days, counted per profile. */
+export function weekly(record: RecordLine[], days: number, now: number) {
+  const from = now / 1000 - days * 86_400;
+  const by = new Map<
+    string,
+    { name: string; youtube: number; facebook: number }
+  >();
+  for (const r of record) {
+    if (r.at < from) continue;
+    const row = by.get(r.profile_id) ?? {
+      name: r.profile_name || "Profile",
+      youtube: 0,
+      facebook: 0,
+    };
+    row[r.destination] += 1;
+    by.set(r.profile_id, row);
+  }
+  return [...by.values()].sort(
+    (a, b) => b.youtube + b.facebook - (a.youtube + a.facebook),
+  );
+}

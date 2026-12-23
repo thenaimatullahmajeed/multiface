@@ -1,46 +1,54 @@
 //! MultiFace's own extension, written fresh for each profile at launch:
-//! the Repost panel inside YouTube Studio and Facebook's reel composer, and
-//! Auto-scroll from the toolbar button. Each profile gets its own copy in its
+//! the send buttons on the office's Instagram and TikTok videos, the panel inside
+//! YouTube Studio and Facebook's reel composer, and Auto-scroll from the
+//! toolbar button. Each profile gets its own copy in its
 //! own folder (so its own extension id) and its own token for the local
 //! server, which serves it only that profile's videos.
 //!
 //! The extension adds nothing a page can probe: no resources open to pages,
-//! its panel lives in a closed shadow root, and it only runs on the two
-//! upload sites (Auto-scroll is injected into the current tab on request).
+//! its panels live in closed shadow roots, and it only runs on Instagram,
+//! TikTok and the two upload sites (Auto-scroll is injected into the current tab on
+//! request).
 
 use std::path::PathBuf;
 
 const BACKGROUND: &str = include_str!("../assets/ext/background.js");
 const CONTENT: &str = include_str!("../assets/ext/content.js");
+const SOURCE: &str = include_str!("../assets/ext/source.js");
 const POPUP_HTML: &str = include_str!("../assets/ext/popup.html");
 const POPUP_JS: &str = include_str!("../assets/ext/popup.js");
 const ICON: &[u8] = include_bytes!("../assets/ext/icon.png");
 
 #[cfg(test)]
 fn manifest(icon: bool) -> serde_json::Value {
-  manifest_for(icon, "2.0.0", "background.js", "content.js")
+  manifest_for(icon, "2.0.0", "background.js", "content.js", "source.js")
 }
 
 /// The browser keeps the service worker it registered before as long as
 /// the extension's version and script name stay the same, so an old copy
 /// (with an old token) kept running after updates. Version and file names
 /// now follow the contents: any change is a new script the browser loads.
-fn manifest_for(icon: bool, version: &str, worker: &str, content: &str) -> serde_json::Value {
+fn manifest_for(
+  icon: bool,
+  version: &str,
+  worker: &str,
+  content: &str,
+  source: &str,
+) -> serde_json::Value {
   let mut m = serde_json::json!({
     "manifest_version": 3,
     "name": "MultiFace",
     "version": version,
-    "description": "MultiFace tools for this profile: Repost panel and Auto-scroll.",
-    "permissions": ["activeTab", "scripting", "cookies", "alarms"],
+    "description": "MultiFace tools for this profile: send your office's videos to YouTube, and Auto-scroll.",
+    "permissions": ["activeTab", "scripting", "storage"],
     "host_permissions": [
       "http://127.0.0.1/*",
-      "https://*.instagram.com/*",
-      "https://*.tiktok.com/*",
       "https://*.cdninstagram.com/*",
       "https://*.fbcdn.net/*",
+      "https://*.tiktok.com/*",
       "https://*.tiktokcdn.com/*",
       "https://*.tiktokcdn-us.com/*",
-      "https://*.tiktokv.com/*"
+      "https://*.tiktokcdn-eu.com/*"
     ],
     "background": { "service_worker": worker },
     "action": { "default_title": "MultiFace", "default_popup": "popup.html" },
@@ -51,6 +59,10 @@ fn manifest_for(icon: bool, version: &str, worker: &str, content: &str) -> serde
         "https://www.facebook.com/*"
       ],
       "js": [content],
+      "run_at": "document_idle"
+    }, {
+      "matches": ["https://www.instagram.com/*", "https://www.tiktok.com/*"],
+      "js": [source],
       "run_at": "document_idle"
     }]
   });
@@ -97,9 +109,10 @@ pub async fn prepare(profile_id: &str) -> Option<String> {
     std::fs::create_dir_all(&dir)?;
     let cfg = serde_json::json!({ "base": format!("http://127.0.0.1:{port}/mf/{token}/") });
     let background = BACKGROUND.replace("__MF_CONFIG__", &cfg.to_string());
-    let (version, tag) = version_and_tag(&[&background, CONTENT, POPUP_HTML, POPUP_JS]);
+    let (version, tag) = version_and_tag(&[&background, CONTENT, SOURCE, POPUP_HTML, POPUP_JS]);
     let worker = format!("bg-{tag}.js");
     let content = format!("content-{tag}.js");
+    let source = format!("source-{tag}.js");
     // Old scripts go, so only the current one can be loaded.
     if let Ok(entries) = std::fs::read_dir(&dir) {
       for e in entries.flatten() {
@@ -107,10 +120,12 @@ pub async fn prepare(profile_id: &str) -> Option<String> {
         let old_script = name.ends_with(".js")
           && (name.starts_with("bg-")
             || name.starts_with("content-")
+            || name.starts_with("source-")
             || name == "background.js"
             || name == "content.js")
           && name != worker
-          && name != content;
+          && name != content
+          && name != source;
         if old_script {
           let _ = std::fs::remove_file(e.path());
         }
@@ -118,12 +133,13 @@ pub async fn prepare(profile_id: &str) -> Option<String> {
     }
     std::fs::write(dir.join(&worker), background)?;
     std::fs::write(dir.join(&content), CONTENT)?;
+    std::fs::write(dir.join(&source), SOURCE)?;
     std::fs::write(dir.join("popup.html"), POPUP_HTML)?;
     std::fs::write(dir.join("popup.js"), POPUP_JS)?;
     std::fs::write(dir.join("icon.png"), ICON)?;
     std::fs::write(
       dir.join("manifest.json"),
-      serde_json::to_vec_pretty(&manifest_for(true, &version, &worker, &content))
+      serde_json::to_vec_pretty(&manifest_for(true, &version, &worker, &content, &source))
         .unwrap_or_default(),
     )?;
     log::info!("MultiFace extension ready profile={profile_id} version={version}");
@@ -150,6 +166,8 @@ mod tests {
     assert_eq!(m["manifest_version"], 3);
     assert!(m.get("web_accessible_resources").is_none());
     assert_eq!(m["host_permissions"][0], "http://127.0.0.1/*");
+    // No sign-in cookies are read.
+    assert!(!m["permissions"].to_string().contains("cookies"));
   }
 
   #[test]
@@ -160,7 +178,7 @@ mod tests {
     assert_ne!(t1, t2);
     assert_eq!(version_and_tag(&["a", "b"]).0, v1);
     assert_eq!(v1.split('.').count(), 4);
-    let m = manifest_for(false, &v1, "bg-x.js", "content-x.js");
+    let m = manifest_for(false, &v1, "bg-x.js", "content-x.js", "source-x.js");
     assert_eq!(m["background"]["service_worker"], "bg-x.js");
     assert_eq!(m["content_scripts"][0]["js"][0], "content-x.js");
   }
@@ -168,5 +186,28 @@ mod tests {
   #[test]
   fn config_placeholder_present() {
     assert!(BACKGROUND.contains("__MF_CONFIG__"));
+  }
+
+  /// Not a check of its own: the real local server and extension for the
+  /// browser run in `scripts/multiface-click-check.py`.
+  #[tokio::test(flavor = "multi_thread")]
+  #[ignore]
+  async fn serve_for_browser_check() {
+    let dir = prepare("click-check").await.expect("extension");
+    let out = std::env::var("MF_CHECK_OUT").expect("MF_CHECK_OUT");
+    std::fs::write(&out, dir).unwrap();
+    while std::path::Path::new(&out).exists() {
+      tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
+    let view = crate::multiface_repost::multiface_repost_get("click-check".into());
+    std::fs::write(
+      format!("{out}.json"),
+      serde_json::to_vec_pretty(&serde_json::json!({
+        "view": view,
+        "record": crate::multiface_repost::multiface_repost_record(),
+      }))
+      .unwrap(),
+    )
+    .unwrap();
   }
 }

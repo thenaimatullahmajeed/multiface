@@ -821,7 +821,6 @@ impl BrowserRunner {
       // the exact folder the browser starts from (a decrypted copy for a
       // protected profile, a RAM disk for an ephemeral one).
       crate::multiface::before_launch(&updated_profile, &profile_data_path);
-      crate::multiface_repost::on_launch(&updated_profile);
 
       let profile_path_str = profile_data_path.to_string_lossy().to_string();
 

@@ -70,12 +70,34 @@ jobs:
       - name: Download verified Xray-core sidecar
         run: node src-tauri/download-xray.mjs --target x86_64-pc-windows-msvc
 
+      # The video cleaner travels inside the installer, so nothing has to be
+      # downloaded on the person's PC. Checked against its published checksum.
+      - name: Add ffmpeg
+        shell: bash
+        run: |
+          URL=https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+          curl -fsSL --retry 5 --retry-all-errors -o ffmpeg.zip "$URL"
+          SUM=$(curl -fsSL --retry 5 --retry-all-errors "$URL.sha256" | tr -d '[:space:]' | cut -c1-64)
+          echo "$SUM  ffmpeg.zip" | sha256sum -c -
+          mkdir -p ffmpeg-zip src-tauri/ffmpeg
+          unzip -q ffmpeg.zip -d ffmpeg-zip
+          cp ffmpeg-zip/*/bin/ffmpeg.exe ffmpeg-zip/*/bin/ffprobe.exe src-tauri/ffmpeg/
+          cp ffmpeg-zip/*/LICENSE src-tauri/ffmpeg/LICENSE.txt
+          src-tauri/ffmpeg/ffmpeg.exe -hide_banner -version
+          src-tauri/ffmpeg/ffprobe.exe -hide_banner -version
+          cat > src-tauri/ffmpeg/bundle.json <<'JSON'
+          {"bundle":{"resources":{
+            "ffmpeg/ffmpeg.exe":"ffmpeg/ffmpeg.exe",
+            "ffmpeg/ffprobe.exe":"ffmpeg/ffprobe.exe",
+            "ffmpeg/LICENSE.txt":"licenses/FFmpeg-LICENSE.txt"}}}
+          JSON
+
       - name: Build installer
         shell: bash
         env:
           MULTIFACE_GOOGLE_CLIENT_ID: ${{ secrets.MULTIFACE_GOOGLE_CLIENT_ID }}
           MULTIFACE_GOOGLE_CLIENT_SECRET: ${{ secrets.MULTIFACE_GOOGLE_CLIENT_SECRET }}
-        run: pnpm tauri build --target "$TARGET" --bundles nsis
+        run: pnpm tauri build --target "$TARGET" --bundles nsis --config src-tauri/ffmpeg/bundle.json
 
       - name: Collect installer
         id: collect

@@ -86,7 +86,93 @@ pub struct DriveStatus {
   running: bool,
   rclone_installed: bool,
   last_error: Option<String>,
+  /// off, starting, restoring, backing_up, pending, offline or done.
+  phase: &'static str,
+  /// Unix seconds of the last complete backup.
+  last_backup: u64,
+  /// Something on this PC has not reached Drive yet.
+  pending: bool,
 }
+
+/// What is known about the backup itself, kept between runs.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct BackupState {
+  last_ok: u64,
+  /// Something here has not reached Drive yet.
+  pending: bool,
+  /// The settings as last written to or read from the backup.
+  settings_hash: String,
+  settings_at: u64,
+}
+
+static BACKUP: Mutex<Option<BackupState>> = Mutex::new(None);
+
+fn backup_state() -> BackupState {
+  let mut g = BACKUP.lock().unwrap_or_else(|p| p.into_inner());
+  g.get_or_insert_with(|| {
+    std::fs::read_to_string(dir().join("backup.json"))
+      .ok()
+      .and_then(|s| serde_json::from_str(&s).ok())
+      .unwrap_or_default()
+  })
+  .clone()
+}
+
+fn set_backup_state(f: impl FnOnce(&mut BackupState)) {
+  let mut s = backup_state();
+  f(&mut s);
+  if let Ok(b) = serde_json::to_vec_pretty(&s) {
+    let tmp = dir().join("backup.json.tmp");
+    if std::fs::write(&tmp, b).is_ok() {
+      let _ = std::fs::rename(tmp, dir().join("backup.json"));
+    }
+  }
+  *BACKUP.lock().unwrap_or_else(|p| p.into_inner()) = Some(s);
+}
+
+fn unix_now() -> u64 {
+  std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map(|d| d.as_secs())
+    .unwrap_or(0)
+}
+
+/// The first exchange with Drive since the app started: not begun, going on,
+/// or over (done or given up).
+#[derive(Clone, Copy, PartialEq)]
+enum FirstPass {
+  Idle,
+  Going,
+  Over,
+}
+static FIRST_PASS: Mutex<FirstPass> = Mutex::new(FirstPass::Idle);
+
+fn first_pass() -> FirstPass {
+  *FIRST_PASS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn set_first_pass(v: FirstPass) {
+  *FIRST_PASS.lock().unwrap_or_else(|p| p.into_inner()) = v;
+}
+
+/// A profile launch waits here (at most 45 s) while the newest copies are
+/// still on their way from Drive.
+pub async fn wait_for_first_pass() {
+  if first_pass() != FirstPass::Going {
+    return;
+  }
+  log::info!("Launch waits for the first Drive pass");
+  for _ in 0..90 {
+    if first_pass() != FirstPass::Going {
+      return;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+  }
+}
+
+/// The last pass could not reach Drive.
+static OFFLINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
@@ -120,7 +206,7 @@ impl Mirror {
       .unwrap_or(false)
   }
 
-  async fn run_once(&self, resync: bool) -> Result<i32, String> {
+  async fn run_once(&self, resync: bool) -> Result<(i32, String), String> {
     let _ = std::fs::create_dir_all(&self.workdir);
     let mut cmd = tokio::process::Command::new(&self.rclone);
     cmd.args(drive::rclone_bisync_args(
@@ -132,6 +218,7 @@ impl Mirror {
       cmd.env(k, v);
     }
     cmd.env("RCLONE_CONFIG", dir().join("rclone-unused.conf"));
+    cmd.env("GOMEMLIMIT", "160MiB");
     cmd.stdout(std::process::Stdio::null());
     cmd.stderr(std::process::Stdio::piped());
     cmd.kill_on_drop(true);
@@ -159,24 +246,215 @@ impl Mirror {
     } else {
       log::warn!("Drive mirror exit={code} resync={resync} tail=\"{tail}\"");
     }
-    Ok(code)
+    Ok((code, tail))
   }
 
-  /// One mirror pass. A first run, or a run rclone says needs it, merges
-  /// both sides instead (`--resync`).
+  /// One mirror pass. A first run, or one after rclone says its listings
+  /// are lost, merges both sides instead (`--resync`). A pass that only met
+  /// a network fault or a file still being written is repeated as it is:
+  /// merging then would bring deleted files back.
   async fn run(&self) -> bool {
-    if MIRRORING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if MIRRORING.swap(true, SeqCst) {
       return false;
     }
-    let resync = !self.has_state();
-    let mut ok = matches!(self.run_once(resync).await, Ok(0));
-    if !ok && !resync {
-      // Exit 2 = "must resync"; any other failure gets one merge too.
-      ok = matches!(self.run_once(true).await, Ok(0));
+    let first = !self.has_state();
+    let mut result = self.run_once(first).await;
+    if let Ok((code, tail)) = &result {
+      if *code != 0 && !first {
+        result = if *code == 7 && !tail.contains("without --resync") {
+          self.run_once(true).await
+        } else {
+          self.run_once(false).await
+        };
+      }
     }
-    MIRRORING.store(false, std::sync::atomic::Ordering::SeqCst);
+    let ok = matches!(result, Ok((0, _)));
+    if let Err(e) = &result {
+      log::warn!("Drive mirror did not run err=\"{e}\"");
+    }
+    OFFLINE.store(!ok, SeqCst);
+    MIRRORING.store(false, SeqCst);
     ok
   }
+
+  /// A cheap picture of the folder: it changes when any file does.
+  fn stamp(&self) -> String {
+    fn walk(dir: &std::path::Path, h: &mut Sha256) {
+      let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+      };
+      let mut entries: Vec<_> = rd.flatten().collect();
+      entries.sort_by_key(|e| e.file_name());
+      for e in entries {
+        let name = e.file_name();
+        if name.to_string_lossy().starts_with(".rclone_temp_put_") {
+          continue;
+        }
+        let Ok(m) = e.metadata() else { continue };
+        h.update(name.as_encoded_bytes());
+        if m.is_dir() {
+          h.update(b"/");
+          walk(&e.path(), h);
+          h.update(b"..");
+        } else {
+          h.update(m.len().to_le_bytes());
+          let at = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+          h.update(at.to_le_bytes());
+        }
+      }
+    }
+    let mut h = Sha256::new();
+    walk(&self.store, &mut h);
+    hex(&h.finalize())
+  }
+
+  /// One pass, with the backup's state kept: `Some(stamp)` of what is now
+  /// safe in Drive, `None` when it did not finish. A folder that changed
+  /// during the pass (a new write here, or files that came in) counts as
+  /// still pending, so the next pass confirms it.
+  async fn back_up(&self) -> Option<String> {
+    let before = self.stamp();
+    if !self.run().await {
+      set_backup_state(|s| s.pending = true);
+      return None;
+    }
+    let settled = self.stamp() == before;
+    set_backup_state(|s| {
+      s.last_ok = unix_now();
+      s.pending = !settled;
+    });
+    Some(before)
+  }
+}
+
+fn hex(bytes: &[u8]) -> String {
+  bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+// ------------------------------------------------------- MultiFace settings
+
+const SETTINGS_MAGIC: &[u8; 6] = b"MFSET1";
+
+/// MultiFace's own settings as they travel: sealed with the account's key.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct SettingsBackup {
+  at: u64,
+  hash: String,
+  repost: crate::multiface_repost::Portable,
+  profiles: Option<multiface_core::store::Store>,
+}
+
+fn collect_settings() -> SettingsBackup {
+  let mut b = SettingsBackup {
+    repost: crate::multiface_repost::export(),
+    profiles: crate::multiface::export(),
+    ..Default::default()
+  };
+  b.hash = hex(&Sha256::digest(serde_json::to_vec(&b).unwrap_or_default()));
+  b
+}
+
+#[derive(Debug, PartialEq)]
+enum SettingsMove {
+  Nothing,
+  Write,
+  Take { merge: bool },
+}
+
+/// Which way the settings go. `known` is what this PC last agreed on with
+/// the backup. The backup wins when it is newer; changes made here meanwhile
+/// are merged into it, never dropped.
+fn settings_move(mine: &str, known: &BackupState, backup: Option<(u64, &str)>) -> SettingsMove {
+  let changed_here = mine != known.settings_hash;
+  match backup {
+    Some((_, hash)) if hash == mine => SettingsMove::Nothing,
+    Some((at, _)) if at > known.settings_at => SettingsMove::Take {
+      merge: changed_here,
+    },
+    Some(_) if !changed_here => SettingsMove::Nothing,
+    _ => SettingsMove::Write,
+  }
+}
+
+/// Brings MultiFace's settings and their copy in the backup together.
+/// Returns whether settings came in from another PC.
+fn sync_settings(
+  store: &std::path::Path,
+  key: &str,
+  seen: &mut Option<(u64, SettingsBackup)>,
+) -> bool {
+  let file = store.join("multiface").join("settings.dat");
+  let stamp = std::fs::metadata(&file)
+    .and_then(|m| m.modified())
+    .ok()
+    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+    .map(|d| d.as_nanos() as u64);
+  match stamp {
+    None => *seen = None,
+    Some(s) if seen.as_ref().is_some_and(|(at, _)| *at == s) => {}
+    Some(s) => {
+      *seen = crate::vault::open_shared(&file, SETTINGS_MAGIC, key)
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .map(|b| (s, b));
+    }
+  }
+  let mut mine = collect_settings();
+  let known = backup_state();
+  let step = settings_move(
+    &mine.hash,
+    &known,
+    seen.as_ref().map(|(_, b)| (b.at, b.hash.as_str())),
+  );
+  let mut came_in = false;
+  if let (SettingsMove::Take { merge }, Some((_, b))) = (&step, seen.as_ref()) {
+    crate::multiface_repost::import(b.repost.clone(), *merge);
+    if let Some(p) = b.profiles.clone() {
+      crate::multiface::import(p, *merge);
+    }
+    log::info!("Settings came in from the backup merged={merge}");
+    came_in = true;
+    let (at, hash) = (b.at, b.hash.clone());
+    mine = collect_settings();
+    if mine.hash == hash || !merge {
+      let h = mine.hash.clone();
+      set_backup_state(|s| {
+        s.settings_at = at;
+        s.settings_hash = h;
+      });
+      return true;
+    }
+  } else if step == SettingsMove::Nothing {
+    if known.settings_hash != mine.hash {
+      let at = seen.as_ref().map(|(_, b)| b.at).unwrap_or(0);
+      set_backup_state(|s| {
+        s.settings_at = at;
+        s.settings_hash = mine.hash.clone();
+      });
+    }
+    return false;
+  }
+  mine.at = unix_now().max(known.settings_at + 1);
+  let Ok(text) = serde_json::to_string(&mine) else {
+    return came_in;
+  };
+  match crate::vault::seal_shared(&file, SETTINGS_MAGIC, &text, key) {
+    Ok(()) => {
+      *seen = None;
+      set_backup_state(|s| {
+        s.settings_at = mine.at;
+        s.settings_hash = mine.hash.clone();
+      });
+    }
+    Err(e) => log::warn!("Settings not written to the backup err=\"{e}\""),
+  }
+  came_in
 }
 
 /// Leftovers of the old direct-to-Drive storage: rclone's unfinished upload
@@ -281,6 +559,23 @@ fn random_hex(n: usize) -> String {
 #[tauri::command]
 pub fn multiface_drive_status() -> DriveStatus {
   let c = load();
+  let b = backup_state();
+  let running = is_running();
+  let phase = if !c.enabled {
+    "off"
+  } else if !running {
+    "starting"
+  } else if first_pass() == FirstPass::Going && b.last_ok == 0 {
+    "restoring"
+  } else if MIRRORING.load(std::sync::atomic::Ordering::SeqCst) {
+    "backing_up"
+  } else if OFFLINE.load(std::sync::atomic::Ordering::SeqCst) {
+    "offline"
+  } else if b.pending {
+    "pending"
+  } else {
+    "done"
+  };
   DriveStatus {
     client_id: c.client_id,
     email: c.email,
@@ -289,9 +584,12 @@ pub fn multiface_drive_status() -> DriveStatus {
     authorized: get_secret("token").is_some(),
     has_password: get_secret("password").is_some(),
     enabled: c.enabled,
-    running: RUNNING.lock().map(|r| r.is_some()).unwrap_or(false),
+    running,
     rclone_installed: rclone_path().exists(),
     last_error: LAST_ERROR.lock().ok().and_then(|e| e.clone()),
+    phase,
+    last_backup: b.last_ok,
+    pending: c.enabled && b.pending,
   }
 }
 
@@ -706,7 +1004,7 @@ fn kill_stale_rclone() {
 // ------------------------------------------------------------ start / stop
 
 async fn start_services(app_handle: &tauri::AppHandle) -> Result<(), String> {
-  if RUNNING.lock().map(|r| r.is_some()).unwrap_or(false) {
+  if is_running() {
     return Ok(());
   }
   let (client_id, secret) = client().ok_or_else(|| err("MULTIFACE_DRIVE_NOT_AUTHORIZED"))?;
@@ -744,12 +1042,7 @@ async fn start_services(app_handle: &tauri::AppHandle) -> Result<(), String> {
     workdir: dir().join("mirror"),
   };
 
-  // Bring Drive's copy here first, so profiles open with the latest data.
-  let mirrored = mirror.run().await;
   repair_store(&store);
-  if !mirrored {
-    log::warn!("Drive mirror did not finish before start; using this PC's copy");
-  }
 
   let mut cmd = std::process::Command::new(&rclone);
   cmd.args(drive::rclone_serve_args(
@@ -760,6 +1053,7 @@ async fn start_services(app_handle: &tauri::AppHandle) -> Result<(), String> {
     &cache.to_string_lossy(),
   ));
   cmd.env("RCLONE_CONFIG", dir().join("rclone-unused.conf"));
+  cmd.env("GOMEMLIMIT", "64MiB");
   cmd.stdout(std::process::Stdio::null());
   cmd.stderr(std::process::Stdio::null());
   hidden(&mut cmd);
@@ -833,30 +1127,129 @@ async fn start_services(app_handle: &tauri::AppHandle) -> Result<(), String> {
     )
     .await;
   }
+  set_first_pass(FirstPass::Going);
   *RUNNING.lock().unwrap_or_else(|p| p.into_inner()) = Some(Running {
     rclone: child,
     server,
     mirror: mirror.clone(),
   });
   let app = app_handle.clone();
-  tauri::async_runtime::spawn(async move {
-    crate::sync::start_pipeline(app.clone()).await;
-    // New profiles join sync within a minute of being created, and this
-    // PC's folder and Drive are mirrored every half minute.
-    let mut tick: u64 = 0;
-    while is_running() {
-      if tick.is_multiple_of(2) {
-        enable_all_profiles(&app).await;
-      }
-      if tick > 0 {
-        mirror.run().await;
-      }
-      tick += 1;
-      tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-    }
-  });
+  tauri::async_runtime::spawn(run_backup(app, mirror, password));
   set_error(None);
   Ok(())
+}
+
+/// Keeps this PC and Drive the same while the app runs: once at the start
+/// (which also finishes a backup the last session left), then a few seconds
+/// after anything changes here, and every five minutes for other PCs' work.
+async fn run_backup(app: tauri::AppHandle, mirror: Mirror, key: String) {
+  const TICK: std::time::Duration = std::time::Duration::from_secs(10);
+  const REMOTE_EVERY: u32 = 30;
+  let mut settings_seen = None;
+  let fresh = backup_state().last_ok == 0;
+
+  // The newest from Drive first. The sync server answers meanwhile, and sync
+  // starts at the latest after a minute and a half with what is here.
+  let first = {
+    let m = mirror.clone();
+    tauri::async_runtime::spawn(async move { m.back_up().await })
+  };
+  let limit = std::time::Duration::from_secs(if fresh { 15 * 60 } else { 90 });
+  let mut safe = match tokio::time::timeout(limit, first).await {
+    Ok(Ok(stamp)) => stamp,
+    _ => None,
+  };
+  if safe.is_some() {
+    repair_store(&mirror.store);
+  }
+  if sync_settings(&mirror.store, &key, &mut settings_seen) {
+    use tauri::Emitter;
+    let _ = app.emit("multiface-restored", ());
+  }
+  set_first_pass(FirstPass::Over);
+  if !is_running() {
+    return;
+  }
+  enable_everything(&app).await;
+  crate::sync::start_pipeline(app.clone()).await;
+
+  let mut ticks: u32 = 0;
+  let mut last = String::new();
+  while is_running() {
+    tokio::time::sleep(TICK).await;
+    if !is_running() {
+      break;
+    }
+    ticks += 1;
+    if ticks.is_multiple_of(6) {
+      enable_everything(&app).await;
+    }
+    sync_settings(&mirror.store, &key, &mut settings_seen);
+    let stamp = mirror.stamp();
+    let changed = safe.as_ref() != Some(&stamp);
+    if changed && !backup_state().pending {
+      set_backup_state(|s| s.pending = true);
+    }
+    // Wait until nothing was written for one tick, so a profile goes up whole.
+    let settled = stamp == last;
+    last = stamp;
+    let offline = OFFLINE.load(std::sync::atomic::Ordering::SeqCst);
+    let due = if offline {
+      ticks.is_multiple_of(6)
+    } else {
+      (changed && settled) || ticks.is_multiple_of(REMOTE_EVERY)
+    };
+    if due {
+      if let Some(s) = mirror.back_up().await {
+        safe = Some(s);
+      }
+    }
+  }
+}
+
+async fn enable_everything(app: &tauri::AppHandle) {
+  enable_all_profiles(app).await;
+  if let Err(e) = crate::sync::enable_sync_for_all_entities(app.clone()).await {
+    log::warn!("Backup: not every proxy or group could be included err=\"{e}\"");
+  }
+}
+
+/// Backs up now and waits for it: before quitting, or from the button.
+#[tauri::command]
+pub async fn multiface_drive_backup_now() -> Result<DriveStatus, String> {
+  let mirror = RUNNING
+    .lock()
+    .unwrap_or_else(|p| p.into_inner())
+    .as_ref()
+    .map(|r| r.mirror.clone())
+    .ok_or_else(|| err("MULTIFACE_DRIVE_NOT_RUNNING"))?;
+  let key = get_secret("password").ok_or_else(|| err("MULTIFACE_DRIVE_NO_PASSWORD"))?;
+  // A profile closed a moment ago is still being written here.
+  let mut last = mirror.stamp();
+  for _ in 0..20 {
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let s = mirror.stamp();
+    if s == last {
+      break;
+    }
+    last = s;
+  }
+  for _ in 0..600 {
+    if !MIRRORING.load(std::sync::atomic::Ordering::SeqCst) {
+      break;
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+  }
+  sync_settings(&mirror.store, &key, &mut None);
+  for _ in 0..3 {
+    if mirror.back_up().await.is_none() {
+      return Err(err("MULTIFACE_DRIVE_OFFLINE"));
+    }
+    if !backup_state().pending {
+      break;
+    }
+  }
+  Ok(multiface_drive_status())
 }
 
 /// Turns sync on for every profile that has it off. Drive already encrypts
@@ -887,6 +1280,7 @@ fn stop_services() {
     r.server.abort();
     let _ = r.rclone.kill();
     let _ = std::fs::remove_file(dir().join("rclone.pid"));
+    set_first_pass(FirstPass::Idle);
     log::info!("Drive sync stopped");
     // Last changes still go up to Drive.
     let mirror = r.mirror;
@@ -936,17 +1330,68 @@ pub async fn multiface_drive_sign_out(app_handle: tauri::AppHandle) -> Result<Dr
   Ok(multiface_drive_status())
 }
 
-/// Called once at startup: brings sync back up when it was on.
-pub fn start_on_launch(app_handle: tauri::AppHandle) {
+/// Called once at startup: brings the backup back up when it was on, and with
+/// it sync itself. `false`: it is off, and Donut's own sync may start.
+pub async fn start_on_launch(app_handle: &tauri::AppHandle) -> bool {
   if !load().enabled {
-    return;
+    return false;
   }
-  tauri::async_runtime::spawn(async move {
-    // Give the network a moment after login.
-    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-    if let Err(e) = start_services(&app_handle).await {
-      log::warn!("Drive sync did not start err=\"{e}\"");
-      set_error(Some(e));
+  set_first_pass(FirstPass::Going);
+  for wait in [0u64, 15, 60, 300] {
+    tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+    match start_services(app_handle).await {
+      Ok(()) => return true,
+      Err(e) => {
+        log::warn!("Google backup did not start err=\"{e}\"");
+        set_error(Some(e));
+        set_first_pass(FirstPass::Over);
+      }
     }
-  });
+  }
+  true
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn settings_go_the_right_way() {
+    let known = |hash: &str, at: u64| BackupState {
+      settings_hash: hash.into(),
+      settings_at: at,
+      ..Default::default()
+    };
+    // First PC, nothing in Drive yet.
+    assert_eq!(settings_move("a", &known("", 0), None), SettingsMove::Write);
+    // A new PC takes the backup and keeps what it already has.
+    assert_eq!(
+      settings_move("empty", &known("", 0), Some((5, "a"))),
+      SettingsMove::Take { merge: true }
+    );
+    // Nothing changed anywhere.
+    assert_eq!(
+      settings_move("a", &known("a", 5), Some((5, "a"))),
+      SettingsMove::Nothing
+    );
+    // Changed here only, then on the other PC only, then on both.
+    assert_eq!(
+      settings_move("b", &known("a", 5), Some((5, "a"))),
+      SettingsMove::Write
+    );
+    assert_eq!(
+      settings_move("a", &known("a", 5), Some((9, "c"))),
+      SettingsMove::Take { merge: false }
+    );
+    assert_eq!(
+      settings_move("b", &known("a", 5), Some((9, "c"))),
+      SettingsMove::Take { merge: true }
+    );
+    // A key removed on the other PC stays removed here.
+    // An old backup never replaces newer settings.
+    assert_eq!(
+      settings_move("b", &known("b", 9), Some((5, "a"))),
+      SettingsMove::Nothing
+    );
+  }
 }

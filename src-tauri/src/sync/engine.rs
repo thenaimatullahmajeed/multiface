@@ -634,6 +634,8 @@ pub(super) async fn pull_before_launch(
   app_handle: &tauri::AppHandle,
   profile: &BrowserProfile,
 ) -> Result<(), String> {
+  // Google backup: first let the newest copy arrive from Drive.
+  crate::multiface_drive::wait_for_first_pass().await;
   let started = Instant::now();
   let profile_id = profile.id.to_string();
   let engine = match SyncEngine::create_from_settings(app_handle).await {

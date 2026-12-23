@@ -62,3 +62,4 @@ HANDOFF.md
 .claude/quota-blocked.json
 session-recover.yaml
 # Claude Code session-recovery state
+src-tauri/ffmpeg/

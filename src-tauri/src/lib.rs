@@ -3506,11 +3506,14 @@ pub fn run_with_builder(
       let app_handle_sync = app.handle().clone();
       tauri::async_runtime::spawn(async move {
         STARTUP_SCAN_DONE.wait().await;
-        sync::start_pipeline(app_handle_sync).await;
+        // With Google backup on, the sync server is this app's own: sync
+        // starts once it answers, not before ("server unreachable").
+        if !multiface_drive::start_on_launch(&app_handle_sync).await {
+          sync::start_pipeline(app_handle_sync).await;
+        }
       });
-      multiface_drive::start_on_launch(app.handle().clone());
       multiface_windows::start();
-      multiface_repost::start_daily();
+      multiface_repost::start();
 
       tauri::async_runtime::spawn(cookie_bot_exit::run_checks());
       // Launches wait briefly for the first look at remote work done while
@@ -3586,11 +3589,11 @@ pub fn run_with_builder(
       multiface_repost::multiface_groq_add_key,
       multiface_repost::multiface_groq_remove_key,
       multiface_repost::multiface_groq_test_key,
-      multiface_repost::multiface_repost_mark,
-      multiface_repost::multiface_repost_choose_title,
-      multiface_repost::multiface_repost_refresh,
-      multiface_repost::multiface_repost_thumb,
-      multiface_repost::multiface_repost_check_account,
+      multiface_repost::multiface_repost_remove,
+      multiface_repost::multiface_repost_record,
+      multiface_repost::multiface_repost_account_add,
+      multiface_repost::multiface_repost_account_remove,
+      multiface_drive::multiface_drive_backup_now,
       multiface_feed::multiface_feed_base,
       confirm_quit,
       hide_to_tray,

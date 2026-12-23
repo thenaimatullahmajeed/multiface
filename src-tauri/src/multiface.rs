@@ -25,7 +25,7 @@ use multiface_core::duplicates::{find_duplicates, DuplicateGroup, ProfileFingerp
 use multiface_core::host::{parse_windows_video_controllers, GpuVendor, HostGpu};
 use multiface_core::proxy::{parse_proxy_list, ParsedLine, ProxyScheme};
 use multiface_core::rng::Rng;
-use multiface_core::store::{ProfileSettings, StartLink, Store};
+use multiface_core::store::{ProfileSettings, Store};
 use multiface_core::unique::{self, UniqueInputs, MAX_REDRAWS};
 use multiface_core::validity::{self, CheckContext, ExitInfo, HostOs, Report};
 use serde::Serialize;
@@ -123,31 +123,24 @@ pub fn multiface_set_settings(
   Ok(settings)
 }
 
-/// Adds start links (label, url) a feature needs, keeping the user's own,
-/// and points the upload folder at `folder` when the user chose none.
-pub fn ensure_start_links(profile_id: &str, wanted: &[(&str, &str)], folder: Option<&Path>) {
-  let current = {
-    let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    load_store().map(|s| s.get(profile_id)).unwrap_or_default()
+/// The per-profile MultiFace settings, for the Google backup.
+pub fn export() -> Option<Store> {
+  let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+  load_store().ok()
+}
+
+/// Takes in a backup's settings. `merge` keeps what only this PC has.
+pub fn import(backup: Store, merge: bool) {
+  let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+  let mut store = if merge {
+    load_store().unwrap_or_default()
+  } else {
+    Store::default()
   };
-  let mut next = current.clone();
-  for (label, url) in wanted {
-    if !next.start_links.iter().any(|l| l.url == *url) {
-      next.start_links.push(StartLink {
-        label: label.to_string(),
-        url: url.to_string(),
-      });
-    }
-  }
-  if next.upload_folder.is_none() {
-    if let Some(f) = folder.filter(|f| f.is_dir()) {
-      next.upload_folder = Some(f.to_string_lossy().into_owned());
-    }
-  }
-  if next != current {
-    if let Err(e) = multiface_set_settings(profile_id.to_string(), next) {
-      log::warn!("Start links not saved profile={profile_id} err=\"{e}\"");
-    }
+  store.profiles.extend(backup.profiles);
+  store.canvas_seeds.extend(backup.canvas_seeds);
+  if let Err(e) = store.save(&store_dir()) {
+    log::warn!("Backup: MultiFace settings not stored err=\"{e}\"");
   }
 }
 

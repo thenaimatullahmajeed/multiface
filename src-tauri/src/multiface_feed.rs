@@ -111,7 +111,11 @@ async fn respond(mut sock: tokio::net::TcpStream) {
         return;
       };
       let id = parts.get(2).copied().unwrap_or("").to_string();
-      let out = crate::multiface_repost::raw_path(&id);
+      if !crate::multiface_repost::expects(&profile_id, &id) {
+        send(sock, "404 Not Found", "text/plain", b"").await;
+        return;
+      }
+      let out = crate::multiface_repost::raw_path(&profile_id, &id);
       if let Some(dir) = out.parent() {
         let _ = std::fs::create_dir_all(dir);
       }
@@ -138,7 +142,7 @@ async fn respond(mut sock: tokio::net::TcpStream) {
       let _ = f.flush().await;
       drop(f);
       if got >= want && want > 0 {
-        crate::multiface_repost::browser_video_done(&profile_id, &id);
+        crate::multiface_repost::video_received(&profile_id, &id);
         send_json(sock, &serde_json::json!({ "ok": true })).await;
       } else {
         let _ = std::fs::remove_file(&out);
@@ -301,6 +305,14 @@ async fn send_file(
   }
 }
 
+fn destination(name: &str) -> multiface_core::repost::Destination {
+  if name == "facebook" {
+    multiface_core::repost::Destination::Facebook
+  } else {
+    multiface_core::repost::Destination::Youtube
+  }
+}
+
 async fn api(
   sock: tokio::net::TcpStream,
   method: &str,
@@ -369,13 +381,67 @@ async fn api(
         None => send(sock, "404 Not Found", "text/plain", b"").await,
       }
     }
-    ("POST", "mark") => {
-      let dest = match item(3).as_str() {
-        "facebook" => multiface_core::repost::Destination::Facebook,
-        _ => multiface_core::repost::Destination::Youtube,
+    // The video the person clicked on Instagram.
+    ("POST", "pick") => {
+      let answer = match serde_json::from_str::<rp::Picked>(body.trim()) {
+        Ok(p) => match rp::pick(&profile_id, p) {
+          Ok(download) => serde_json::json!({ "ok": true, "download": download }),
+          Err(e) => serde_json::json!({ "ok": false, "error": e }),
+        },
+        Err(_) => serde_json::json!({ "ok": false, "error": "bad request" }),
       };
-      let v = rp::multiface_repost_mark(profile_id, item(2), dest, item(4) == "1");
+      send_json(sock, &answer).await;
+    }
+    ("POST", "account") => {
+      // `tiktok:name` arrives with its colon escaped.
+      let name = item(2);
+      let name = urlencoding::decode(&name)
+        .map(|n| n.into_owned())
+        .unwrap_or(name.clone());
+      rp::multiface_repost_account_add(name);
+      send_json(sock, &serde_json::json!({ "ok": true })).await;
+    }
+    ("POST", "progress") => {
+      rp::download_progress(&profile_id, &item(2), body.trim().parse().unwrap_or(0.0));
+      send_json(sock, &serde_json::json!({ "ok": true })).await;
+    }
+    ("POST", "failed") => {
+      rp::download_failed(&profile_id, &item(2), body.trim());
+      send_json(sock, &serde_json::json!({ "ok": true })).await;
+    }
+    ("POST", "thumb") => {
+      use base64::Engine as _;
+      if let Ok(b) = base64::engine::general_purpose::STANDARD.decode(body.trim()) {
+        rp::save_thumb(&profile_id, &item(2), &b);
+      }
+      send_json(sock, &serde_json::json!({ "ok": true })).await;
+    }
+    ("POST", "mark") => {
+      let v = rp::mark(&profile_id, &item(2), destination(&item(3)), item(4) == "1");
       send_json(sock, &serde_json::json!({ "view": v })).await;
+    }
+    ("POST", "published") => {
+      let url = body.trim();
+      let url = if url.starts_with("https://") && url.len() < 300 {
+        url
+      } else {
+        ""
+      };
+      rp::published(&profile_id, &item(2), destination(&item(3)), url);
+      send_json(sock, &serde_json::json!({ "ok": true })).await;
+    }
+    ("POST", "remove") => {
+      let v = rp::multiface_repost_remove(profile_id, item(2));
+      send_json(sock, &serde_json::json!({ "view": v })).await;
+    }
+    ("POST", "rewrite") => {
+      rp::rewrite(&profile_id, &item(2)).await;
+      let v = rp::multiface_repost_get(profile_id);
+      send_json(sock, &serde_json::json!({ "view": v })).await;
+    }
+    ("POST", "login") => {
+      rp::login_seen(&profile_id, &item(2), item(3) == "1");
+      send_json(sock, &serde_json::json!({ "ok": true })).await;
     }
     ("POST", "title") => {
       match rp::multiface_repost_choose_title(profile_id, item(2), body.trim().to_string()) {
@@ -390,64 +456,6 @@ async fn api(
           .await
         }
       }
-    }
-    ("POST", "cookies") => {
-      let domain = item(2);
-      if domain == "instagram.com" || domain == "tiktok.com" {
-        rp::remember_cookies(&profile_id, &domain, body.trim());
-      }
-      send_json(sock, &serde_json::json!({ "ok": true })).await;
-    }
-    ("GET", "job") => {
-      rp::browser_seen(&profile_id);
-      let job = rp::browser_job(&profile_id);
-      rp::job_taken(&profile_id, &job);
-      send_json(sock, &job).await;
-    }
-    // Held open until there is work (up to 25 s): the browser starts the
-    // moment a username is typed, and its worker stays awake meanwhile.
-    ("GET", "job-wait") => {
-      let mut job = rp::browser_job(&profile_id);
-      for _ in 0..50 {
-        rp::browser_seen(&profile_id);
-        if rp::job_has_work(&job) {
-          break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        job = rp::browser_job(&profile_id);
-      }
-      rp::job_taken(&profile_id, &job);
-      send_json(sock, &job).await;
-    }
-    ("POST", "progress") => {
-      if let Ok(p) = serde_json::from_str::<rp::BrowserProgress>(body.trim()) {
-        rp::browser_progress(&profile_id, p);
-      }
-      send_json(sock, &serde_json::json!({ "ok": true })).await;
-    }
-    ("POST", "items") => match serde_json::from_str::<Vec<rp::BrowserItem>>(body.trim()) {
-      Ok(items) => {
-        rp::browser_items(&profile_id, items);
-        send_json(sock, &serde_json::json!({ "ok": true })).await;
-      }
-      Err(_) => send(sock, "400 Bad Request", "text/plain", b"").await,
-    },
-    ("POST", "account") => match serde_json::from_str::<rp::AccountCheck>(body.trim()) {
-      Ok(a) => {
-        rp::browser_account(&profile_id, a);
-        send_json(sock, &serde_json::json!({ "ok": true })).await;
-      }
-      Err(_) => send(sock, "400 Bad Request", "text/plain", b"").await,
-    },
-    ("POST", "fetch-failed") => {
-      rp::browser_fetch_failed(&profile_id, body.trim());
-      send_json(sock, &serde_json::json!({ "ok": true })).await;
-    }
-    ("POST", "refresh") => {
-      tauri::async_runtime::spawn(async move {
-        let _ = rp::run_day(&profile_id, true).await;
-      });
-      send_json(sock, &serde_json::json!({ "ok": true })).await;
     }
     _ => send(sock, "404 Not Found", "text/plain", b"").await,
   }

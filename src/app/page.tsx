@@ -40,6 +40,7 @@ import { ImportProfileDialog } from "@/components/import-profile-dialog";
 import { IntegrationsDialog } from "@/components/integrations-dialog";
 import { LeavePromptDialog } from "@/components/leave-prompt-dialog";
 import { MoveProfilesDialog } from "@/components/move-profiles-dialog";
+import { BackupNotice } from "@/components/multiface/backup-notice";
 import { OnboardingTour } from "@/components/onboarding-tour";
 import { PageTransition } from "@/components/page-transition";
 import { PaidWelcomeDialog } from "@/components/paid-welcome-dialog";
@@ -2677,9 +2678,15 @@ export default function Home() {
           } else if (status === "error") {
             dismissToast(toastId);
             profilesWithTransfer.delete(profile_id);
+            // Offline is not the person's problem to solve: sync goes on by
+            // itself, and the backup page says so.
+            if (error?.includes("SYNC_SERVER_UNREACHABLE")) return;
             showErrorToast(
               error
-                ? t("sync.toast.profileSyncFailedWithError", { name, error })
+                ? t("sync.toast.profileSyncFailedWithError", {
+                    name,
+                    error: translateBackendError(t, error),
+                  })
                 : t("sync.toast.profileSyncFailed", { name }),
             );
           }
@@ -3126,6 +3133,7 @@ export default function Home() {
     >
       <div className="flex h-dvh flex-col bg-background">
         <CloseConfirmDialog />
+        <BackupNotice />
         <HomeHeader
           newAction={
             pageCreateKind && !teamReadOnly ? (

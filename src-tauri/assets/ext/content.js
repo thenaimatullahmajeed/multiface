@@ -1,7 +1,7 @@
-// MultiFace Repost panel inside YouTube Studio and Facebook's reel composer.
-// Today's videos come ready from the MultiFace app; "Insert" puts one into
-// the upload box and fills the title and description. Publishing stays
-// with the person.
+// MultiFace panel inside YouTube Studio and Facebook's reel composer. The
+// video the person clicked on Instagram or TikTok goes into the upload box of the tab
+// that click opened, with its title and description. Everything else on the
+// page (audience, visibility, Publish) stays with the person.
 (() => {
   if (window.__mfRepost) return;
   window.__mfRepost = true;
@@ -41,7 +41,7 @@
     .hd b{flex:1}
     .logo{width:22px;height:22px;display:grid;place-items:center}
     button{border:0;border-radius:8px;padding:6px 10px;cursor:pointer;font-weight:600;font-size:12px}
-    .pri{background:#7c5cff;color:#fff}.pri:disabled{opacity:.45;cursor:default}
+    .pri{background:linear-gradient(135deg,#5B5CF6,#9B3CF2);color:#fff}.pri:disabled{opacity:.45;cursor:default}
     .gh{background:#232838;color:#dde}
     .it{display:flex;gap:10px;padding:10px 12px;border-bottom:1px solid #1d2130}
     .th{width:54px;height:86px;border-radius:8px;background:#232838;object-fit:cover;flex:none}
@@ -50,11 +50,16 @@
     .row{display:flex;gap:6px;flex-wrap:wrap}
     .ok{color:#3ddc97}.wait{color:#f5a524}.bad{color:#ff6b7a}
     .bar{height:5px;background:#232838;border-radius:4px;overflow:hidden;margin:4px 0}
-    .bar i{display:block;height:100%;background:#7c5cff}
-    .pill{position:fixed;top:72px;right:12px;background:#7c5cff;color:#fff;border-radius:20px;padding:8px 12px;font-weight:700;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+    .bar i{display:block;height:100%;background:linear-gradient(135deg,#5B5CF6,#9B3CF2)}
+    .pill{position:fixed;top:72px;right:12px;background:linear-gradient(135deg,#5B5CF6,#9B3CF2);color:#fff;border-radius:20px;padding:8px 12px;font-weight:700;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4)}
     .msg{padding:10px 12px;color:#bbc}
+    .cur{padding:12px;border-bottom:1px solid #1d2130}
+    .opt{display:block;width:100%;text-align:left;background:#1a1e2b;color:#dde;border:1px solid #2a2e3a;font-weight:500;line-height:1.35;margin-top:6px;padding:8px 10px}
+    .opt.on{border-color:#8b6bff;background:#231d3d;color:#fff}
+    .h{color:#99a;font-size:11px;text-transform:uppercase;letter-spacing:.04em;margin-top:10px}
+    summary{cursor:pointer;padding:10px 12px;color:#99a}
   </style>
-  <div class="pill" id="pill" style="display:none">MF ▸ Videos</div>
+  <div class="pill" id="pill" style="display:none">MultiFace ▸</div>
   <div class="box" id="box">
     <div class="hd"><div class="logo"><svg viewBox="48 48 928 928" width="22" height="22"><title>MultiFace</title><defs><linearGradient id="mfg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5B5CF6"/><stop offset="1" stop-color="#9B3CF2"/></linearGradient></defs><rect x="48" y="48" width="928" height="928" rx="220" fill="url(#mfg)"/><circle cx="392" cy="392" r="228" fill="#fff" fill-opacity=".2"/><circle cx="482" cy="482" r="228" fill="#fff" fill-opacity=".38"/><circle cx="578" cy="578" r="236" fill="#fff"/><rect x="494" y="494" width="46" height="96" rx="23" fill="#6D4AF0"/><rect x="616" y="494" width="46" height="96" rx="23" fill="#6D4AF0"/><path d="M486 664 Q578 742 670 664" fill="none" stroke="#6D4AF0" stroke-width="40" stroke-linecap="round"/></svg></div><b id="name">MultiFace</b>
       <button class="gh" id="min" title="Hide">–</button></div>
@@ -79,30 +84,19 @@
 
   let view = null;
   let busy = null;
+  // The video this tab was opened for, and the one now in the upload box.
+  let mine = null;
+  let inBox = null;
+  let videoLink = "";
   const thumbs = {};
+  const SITE = isYT ? "YouTube" : "Facebook";
 
-  function items() {
-    if (!view) return [];
-    const s = view.view.settings;
-    const dests = [s.youtube && "youtube", s.facebook && "facebook"].filter(
-      Boolean,
-    );
-    return view.view.queue.filter(
-      (q) => !dests.every((d) => q.uploaded.includes(d)),
-    );
-  }
-
-  // The app's error codes, in words (the same text as in the app).
   const ERRORS = {
-    MULTIFACE_REPOST_ACCOUNT_NOT_FOUND: "That account was not found.",
-    MULTIFACE_REPOST_NOT_SIGNED_IN:
-      "Sign in to Instagram/TikTok in this profile, then it starts by itself.",
-    MULTIFACE_REPOST_PRIVATE:
-      "That account is private. Follow it from the signed-in account first.",
-    MULTIFACE_REPOST_FETCH_BLOCKED:
-      "Instagram/TikTok did not give the posts right now. It tries again by itself.",
-    MULTIFACE_REPOST_NOTHING_FOUND: "No videos found on that account.",
-    MULTIFACE_REPOST_WAIT_BROWSER: "Getting today's videos…",
+    MULTIFACE_REPOST_DOWNLOAD_FAILED:
+      "The download did not finish. Check the internet, then try again.",
+    MULTIFACE_REPOST_INTERRUPTED: "It was cut off. Try again.",
+    MULTIFACE_REPOST_FFMPEG_CHECKSUM:
+      "The video tool is missing. Install MultiFace again.",
   };
   function errorText(e) {
     try {
@@ -112,7 +106,6 @@
       return String(e);
     }
   }
-
   function esc(s) {
     return String(s).replace(
       /[&<>"]/g,
@@ -120,111 +113,164 @@
     );
   }
 
+  const find = (id) => view?.view.queue.find((q) => q.id === id) || null;
+  const isReady = (q) => q.stage === "ready" && q.checker_ok;
+
+  function status(q) {
+    if (q.published.includes(DEST))
+      return `<span class="ok">✓ Published on ${SITE}</span>`;
+    if (isReady(q)) return `<span class="ok">✓ Ready · metadata removed</span>`;
+    if (q.stage === "failed")
+      return `<span class="bad">${esc(errorText(q.error || "Failed"))}</span>`;
+    const f = q.stage === "cleaning" ? 0.9 : 0.05 + 0.8 * (q.progress || 0);
+    const t =
+      q.stage === "cleaning"
+        ? "Cleaning and checking…"
+        : `Downloading ${Math.round((q.progress || 0) * 100)}%`;
+    return `<span class="wait">${t}</span><div class="bar"><i style="width:${Math.round(f * 100)}%"></i></div>`;
+  }
+
+  function thumb(q) {
+    return `<img class="th" data-th="${esc(q.id)}" ${thumbs[q.id] ? `src="${thumbs[q.id]}"` : ""}>`;
+  }
+
+  // The video of this tab, large: its state, title choices, what is next.
+  function current(q) {
+    const titles = isYT
+      ? q.titles
+      : [...new Set([q.facebook_title, ...q.titles].filter(Boolean))];
+    const now = title(q);
+    const where = inBox === q.id;
+    return `<div class="cur" data-id="${esc(q.id)}">
+      <div style="display:flex;gap:10px">${thumb(q)}
+        <div style="min-width:0;flex:1">
+          <div class="m">from @${esc(q.user)}</div>
+          <div class="t">${esc(now)}</div>
+          <div class="m">${busy === q.id ? '<span class="wait">Putting it into the upload box…</span>' : where && !q.published.includes(DEST) ? `<span class="ok">✓ In the upload box.</span> Check the settings, then press Publish.` : status(q)}</div>
+        </div></div>
+      ${
+        titles.length > 1
+          ? `<div class="h">Title${q.ai_text ? " (Groq)" : ""}</div>${titles
+              .slice(0, 4)
+              .map(
+                (t, i) =>
+                  `<button class="opt ${t === now ? "on" : ""}" data-title="${i}">${esc(t)}</button>`,
+              )
+              .join("")}`
+          : view.view.has_groq_key
+            ? ""
+            : `<div class="m" style="margin-top:8px">Add a Groq key in MultiFace for better titles and hashtags.</div>`
+      }
+      <div class="row" style="margin-top:10px">
+        ${q.stage === "failed" ? `<button class="pri" data-a="retry">Try again</button>` : ""}
+        ${isReady(q) && !where ? `<button class="pri" data-a="ins" ${busy ? "disabled" : ""}>Insert</button>` : ""}
+        ${view.view.has_groq_key && isReady(q) ? `<button class="gh" data-a="rewrite">New titles</button>` : ""}
+        <button class="gh" data-a="cd">Copy description</button>
+        ${where && !q.published.includes(DEST) ? `<button class="gh" data-a="pub">Mark published</button>` : ""}
+      </div></div>`;
+  }
+
+  function row(q) {
+    const sent = q.uploaded.includes(DEST);
+    return `<div class="it" data-id="${esc(q.id)}">${thumb(q)}
+      <div style="min-width:0;flex:1">
+        <div class="t">${esc(title(q))}</div>
+        <div class="m">${status(q)}${sent && !q.published.includes(DEST) ? ` · sent` : ""}</div>
+        <div class="row">
+          ${isReady(q) ? `<button class="pri" data-a="ins" ${busy ? "disabled" : ""}>${sent ? "Insert again" : "Insert"}</button>` : ""}
+          ${q.stage === "failed" ? `<button class="pri" data-a="retry">Try again</button>` : ""}
+          <button class="gh" data-a="rm">Remove</button>
+        </div></div></div>`;
+  }
+
+  let painted = "";
+  let openList = false;
   function render() {
     if (!view) return;
     $("name").textContent = view.profile || "MultiFace";
-    const list = items();
-    if (!view.view.settings.enabled) {
-      $("list").innerHTML =
-        `<div class="msg">Repost is off for this profile. Turn it on in MultiFace → profile → MultiFace tab.</div>`;
-      return;
-    }
-    const p = view.view.progress || {};
-    const err = view.view.last_error;
-    const active = ["checking", "reading", "preparing"].includes(p.stage);
-    const label = {
-      checking: "Finding the account…",
-      reading: `Reading posts… page ${Math.min((p.done || 0) + 1, p.total || 1)} of ${p.total || 1} · ${p.posts || 0} videos found`,
-      preparing: `Preparing videos ${p.done} of ${p.total} (download → clean → check)`,
-    }[p.stage];
-    const bar = label
-      ? `<div class="msg"><span class="wait">${esc(label)}</span> <small>${p.percent || 0}%</small><div class="bar"><i style="width:${Math.max(p.percent || 0, 4)}%"></i></div></div>`
-      : "";
-    const errMsg =
-      err && !active ? `<div class="msg bad">${esc(errorText(err))}</div>` : "";
-    if (!list.length) {
-      const allDone = view.view.queue.length > 0;
-      $("list").innerHTML =
-        bar ||
-        errMsg ||
-        (allDone
-          ? `<div class="msg">All done for today ✓<br><br><button class="gh" id="rf">Check for new videos</button></div>`
-          : `<div class="msg">No videos yet. MultiFace is getting today's videos from the office account…<br><br><button class="gh" id="rf">Get them now</button></div>`);
-      const rf = $("rf");
-      if (rf) rf.onclick = () => ask({ t: "refresh" }).catch(() => {});
-      return;
-    }
-    const head = bar + errMsg;
-    $("list").innerHTML =
-      head +
-      list
-        .map((q) => {
-          const ready = q.stage === "ready" && q.checker_ok;
-          const done = q.uploaded.includes(DEST);
-          const status = ready
-            ? `<span class="ok">✓ Ready · clean</span>`
-            : q.stage === "failed"
-              ? `<span class="bad">${esc(q.error || "Failed")}</span>`
-              : q.stage === "downloading"
-                ? `<span class="wait">Downloading ${Math.round(q.progress * 100)}%</span><div class="bar"><i style="width:${Math.round(q.progress * 100)}%"></i></div>`
-                : `<span class="wait">${q.stage === "cleaning" ? "Cleaning…" : "Waiting…"}</span>`;
-          return `<div class="it" data-id="${esc(q.id)}">
-          <img class="th" data-th="${esc(q.id)}" ${thumbs[q.id] ? `src="${thumbs[q.id]}"` : ""}>
-          <div style="min-width:0;flex:1">
-            <div class="t">${esc(q.title)}</div>
-            <div class="m">${q.views.toLocaleString()} views · ${Math.round(q.duration_s)}s</div>
-            <div class="m">${status}${done ? ` · <span class="ok">${isYT ? "YT" : "FB"} done</span>` : ""}</div>
-            <div class="row">
-              <button class="pri" data-a="ins" ${ready && !busy ? "" : "disabled"}>${busy === q.id ? "Inserting…" : done ? "Insert again" : "Insert"}</button>
-              <button class="gh" data-a="ct">Copy title</button>
-              <button class="gh" data-a="cd">Copy description</button>
-              ${done ? `<button class="gh" data-a="undo">Undo done</button>` : ""}
-            </div>
-          </div></div>`;
-        })
-        .join("");
-    root.querySelectorAll(".it").forEach((el) => {
-      const q = list.find((x) => x.id === el.dataset.id);
+    const list = [...view.view.queue].reverse();
+    const cur = find(inBox || mine);
+    const rest = list.filter((q) => q !== cur);
+    const waiting = rest.filter((q) => !q.uploaded.includes(DEST));
+    const html =
+      (cur ? current(cur) : "") +
+      (cur
+        ? rest.length
+          ? `<details ${openList ? "open" : ""}><summary>Other videos (${rest.length})</summary>${rest.slice(0, 30).map(row).join("")}</details>`
+          : ""
+        : waiting.length
+          ? waiting.slice(0, 30).map(row).join("")
+          : `<div class="msg">No video is waiting.<br><br>Open your office's account on Instagram or TikTok and press the button on a video. It comes here by itself.</div>`);
+    // Redraw only what changed, so a click never lands on a new button.
+    if (html === painted) return;
+    painted = html;
+    $("list").innerHTML = html;
+    const d = root.querySelector("details");
+    if (d) d.ontoggle = () => (openList = d.open);
+    root.querySelectorAll("[data-id]").forEach((el) => {
+      const id = el.dataset.id;
       el.querySelectorAll("button").forEach((b) => {
-        b.onclick = () => action(b.dataset.a, q);
+        b.onclick = () => action(b.dataset, id);
       });
     });
-    list.forEach((q) => {
-      if (thumbs[q.id] || thumbs[q.id] === null) return;
+    for (const q of list) {
+      if (!q.thumb_file || thumbs[q.id] !== undefined) continue;
       thumbs[q.id] = null;
       ask({ t: "thumb", id: q.id })
         .then((r) => {
-          if (r.url) {
-            thumbs[q.id] = r.url;
-            const img = root.querySelector(
-              `img[data-th="${CSS.escape(q.id)}"]`,
-            );
-            if (img) img.src = r.url;
-          }
+          thumbs[q.id] = r.url;
+          const img = root.querySelector(`img[data-th="${CSS.escape(q.id)}"]`);
+          if (r.url && img) img.src = r.url;
         })
         .catch(() => {});
-    });
+    }
   }
 
+  const chosen = {};
   function title(q) {
-    return isYT ? q.title : q.facebook_title || q.title;
+    if (isYT) return q.title;
+    return chosen[q.id] || q.facebook_title || q.title;
   }
   function description(q) {
     const d = isYT ? q.youtube_description : q.facebook_description;
     return d || q.caption || "";
   }
 
-  async function action(a, q) {
-    if (a === "ct") return navigator.clipboard.writeText(title(q));
-    if (a === "cd") return navigator.clipboard.writeText(description(q));
-    if (a === "undo") {
-      view = {
-        ...view,
-        ...(await ask({ t: "mark", id: q.id, dest: DEST, on: false })),
-      };
-      return render();
+  async function action(d, id) {
+    const q = find(id);
+    if (!q) return;
+    try {
+      if (d.title !== undefined) {
+        const titles = isYT
+          ? q.titles
+          : [...new Set([q.facebook_title, ...q.titles].filter(Boolean))];
+        const t = titles[Number(d.title)];
+        if (isYT)
+          view = { ...view, ...(await ask({ t: "title", id, title: t })) };
+        else chosen[id] = t;
+        render();
+        if (inBox === id) await fillTitle(find(id));
+        return;
+      }
+      if (d.a === "cd") await navigator.clipboard.writeText(description(q));
+      if (d.a === "ins") await insert(q);
+      if (d.a === "pub") await published(id);
+      if (d.a === "retry") {
+        const r = await ask({ t: "retry", id });
+        if (r.error) alert(`MultiFace: ${errorText(r.error)}`);
+      }
+      if (d.a === "rm") view = { ...view, ...(await ask({ t: "remove", id })) };
+      if (d.a === "rewrite") {
+        view = { ...view, ...(await ask({ t: "rewrite", id })) };
+        if (inBox === id) {
+          await fillTitle(find(id));
+          await fillDescription(find(id));
+        }
+      }
+      render();
+    } catch (e) {
+      alert(`MultiFace: ${e.message || e}`);
     }
-    if (a === "ins") return insert(q);
   }
 
   // ------------------------------------------------------- the upload box
@@ -290,81 +336,62 @@
     return true;
   }
 
-  async function fillYouTube(q) {
-    const t = await waitFor(
-      () => document.querySelector("#title-textarea #textbox"),
-      30000,
-    );
-    if (t) {
-      await sleep(600);
-      typeInto(t, title(q).slice(0, 100));
+  const clean = (t) => t.replace(/[<>]/g, "");
+  const textOf = (el) =>
+    (el.isContentEditable ? el.textContent : el.value).trim();
+
+  // Types it, and again if the page puts its own text back: Studio names the
+  // video after the file a moment after the file arrives.
+  async function put(find, text, wait) {
+    const el = await waitFor(find, wait);
+    if (!el) return false;
+    for (let i = 0; i < 4; i++) {
+      await sleep(i ? 1200 : 700);
+      const now = find();
+      if (!now) return false;
+      if (textOf(now).replace(/\s+/g, " ") === text.trim().replace(/\s+/g, " "))
+        return true;
+      typeInto(now, text);
     }
-    const d = await waitFor(
-      () => document.querySelector("#description-textarea #textbox"),
-      5000,
-    );
-    if (d) typeInto(d, description(q).slice(0, 4900));
-    const kids = await waitFor(
-      () =>
-        document.querySelector(
-          'tp-yt-paper-radio-button[name="VIDEO_MADE_FOR_KIDS_NOT_MFK"]',
-        ),
-      5000,
-    );
-    if (kids && kids.getAttribute("aria-checked") !== "true") kids.click();
-    // Choose Public when the Visibility step comes up.
-    waitFor(
-      () => document.querySelector('tp-yt-paper-radio-button[name="PUBLIC"]'),
-      600000,
-    ).then((pub) => {
-      if (pub && pub.getAttribute("aria-checked") !== "true") pub.click();
-    });
+    return true;
   }
 
-  async function fillFacebook(q) {
-    const t = await waitFor(
-      () =>
-        document.querySelector('input[placeholder*="title" i]') ||
-        document.querySelector('textarea[placeholder*="title" i]'),
-      20000,
-    );
-    if (t) typeInto(t, title(q).slice(0, 255));
-    const d = await waitFor(
-      () =>
-        [
-          ...document.querySelectorAll(
-            '[contenteditable="true"][role="textbox"]',
-          ),
-        ].find((e) =>
-          /describe|viewers|about/i.test(
-            e.getAttribute("aria-label") ||
-              e.getAttribute("aria-placeholder") ||
-              e.textContent ||
-              "",
-          ),
-        ) || document.querySelector('textarea[placeholder*="about" i]'),
-      5000,
-    );
-    if (d) typeInto(d, description(q));
-  }
+  const FIELDS = isYT
+    ? {
+        title: () => document.querySelector("#title-textarea #textbox"),
+        description: () =>
+          document.querySelector("#description-textarea #textbox"),
+      }
+    : {
+        title: () =>
+          document.querySelector('input[placeholder*="title" i]') ||
+          document.querySelector('textarea[placeholder*="title" i]'),
+        description: () =>
+          [
+            ...document.querySelectorAll(
+              '[contenteditable="true"][role="textbox"]',
+            ),
+          ].find((e) =>
+            /describe|viewers|about/i.test(
+              e.getAttribute("aria-label") ||
+                e.getAttribute("aria-placeholder") ||
+                e.textContent ||
+                "",
+            ),
+          ) || document.querySelector('textarea[placeholder*="about" i]'),
+      };
+  const fillTitle = (q, wait = 5000) =>
+    put(FIELDS.title, clean(title(q)).slice(0, isYT ? 100 : 255), wait);
+  const fillDescription = (q, wait = 5000) =>
+    put(FIELDS.description, clean(description(q)).slice(0, 4900), wait);
 
   async function insert(q) {
     if (busy) return;
-    let input = fileInput();
-    if (!input && isYT) {
-      // Open the upload dialog, then come back to this video.
-      sessionStorage.setItem("mf_pending", q.id);
-      location.href = "https://www.youtube.com/upload";
-      return;
-    }
+    const input = await waitFor(fileInput, 1500);
     if (!input) {
-      input = await waitFor(fileInput, 8000);
-      if (!input) {
-        alert(
-          "MultiFace: the upload box was not found on this page. Open the reel composer first.",
-        );
-        return;
-      }
+      // No upload box on this page: open one for this video.
+      await ask({ t: "open-upload", dest: DEST, id: q.id });
+      return;
     }
     busy = q.id;
     render();
@@ -372,19 +399,51 @@
       const file = await loadFile(q);
       const dt = new DataTransfer();
       dt.items.add(file);
-      input.files = dt.files;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.dispatchEvent(new Event("change", { bubbles: true }));
+      const box = fileInput() || input;
+      box.files = dt.files;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+      inBox = q.id;
+      mine = null;
+      videoLink = "";
+      ask({ t: "mine-done" }).catch(() => {});
       const marked = await ask({ t: "mark", id: q.id, dest: DEST, on: true });
       view = { ...view, ...marked };
       busy = null;
       render();
-      if (isYT) await fillYouTube(q);
-      else await fillFacebook(q);
+      await fillTitle(q, 60000);
+      await fillDescription(q);
     } catch (e) {
       busy = null;
       render();
       alert(`MultiFace: ${e.message || e}`);
+    }
+  }
+
+  async function published(id) {
+    await ask({ t: "published", id, dest: DEST, url: videoLink });
+    await refresh();
+  }
+
+  // Studio shows the video's link while it uploads, and a "published" box at
+  // the end. That box makes the line in MultiFace's record.
+  function watchPublish() {
+    if (!isYT || !inBox) return;
+    const link = [
+      ...document.querySelectorAll(
+        "ytcp-uploads-dialog a[href], ytcp-video-share-dialog a[href], ytcp-video-info a[href]",
+      ),
+    ]
+      .map((a) => a.href)
+      .find((h) => /youtu\.be\/|\/shorts\/|watch\?v=/.test(h));
+    if (link) videoLink = link;
+    const end = document.querySelector(
+      "ytcp-video-share-dialog, ytcp-uploads-still-processing-dialog",
+    );
+    const q = find(inBox);
+    if (end?.offsetParent !== null && end && q && !q.published.includes(DEST)) {
+      const id = inBox;
+      published(id).catch(() => {});
     }
   }
 
@@ -393,51 +452,51 @@
     try {
       view = await ask({ t: "queue" });
       render();
+      return true;
     } catch (e) {
-      $("list").innerHTML =
-        `<div class="msg">MultiFace app is not reachable. Keep MultiFace open.<br><small>${esc(e.message || e)}</small></div>`;
-    }
-  }
-
-  async function autoInsert() {
-    // A video waiting from a click before the upload dialog opened.
-    const pending = sessionStorage.getItem("mf_pending");
-    if (pending) {
-      sessionStorage.removeItem("mf_pending");
-      const input = await waitFor(fileInput, 20000);
-      const q = view?.view.queue.find((x) => x.id === pending);
-      if (input && q) return insert(q);
-    }
-    // On a fresh upload page, the next ready video goes in by itself.
-    if (sessionStorage.getItem("mf_auto_done") === location.pathname) return;
-    const input = await waitFor(fileInput, isYT ? 15000 : 20000);
-    if (!input || !view) return;
-    const next = items().find(
-      (q) => q.stage === "ready" && q.checker_ok && !q.uploaded.includes(DEST),
-    );
-    if (next && view.view.settings.enabled) {
-      sessionStorage.setItem("mf_auto_done", location.pathname);
-      insert(next);
+      painted = "";
+      $("list").innerHTML = `<div class="msg">${esc(e.message || e)}</div>`;
+      return false;
     }
   }
 
   let shown = false;
+  let trying = false;
   async function tick() {
-    if (panelPage()) {
-      if (!shown) {
-        document.documentElement.appendChild(host);
-        shown = true;
-        applyCollapsed();
-        await refresh();
-        autoInsert();
-      } else {
-        refresh();
+    if (!panelPage()) {
+      if (shown) {
+        host.remove();
+        shown = false;
       }
-    } else if (shown) {
-      host.remove();
-      shown = false;
+      return;
+    }
+    if (!shown) {
+      document.documentElement.appendChild(host);
+      shown = true;
+      applyCollapsed();
+      ask({
+        t: "login",
+        site: isYT ? "youtube" : "facebook",
+        on: !/\/login/.test(location.pathname),
+      }).catch(() => {});
+    }
+    if (!mine && !inBox) {
+      mine = (await ask({ t: "mine" }).catch(() => ({}))).id || null;
+    }
+    await refresh();
+    watchPublish();
+    // This tab's video goes in by itself, once, as soon as it is ready.
+    const q = find(mine);
+    if (q && isReady(q) && !busy && !trying && fileInput()) {
+      trying = true;
+      await insert(q);
+      trying = false;
     }
   }
-  tick();
-  setInterval(tick, 3000);
+  (async () => {
+    for (;;) {
+      if (document.visibilityState === "visible" || mine) await tick();
+      await sleep(mine ? 1000 : 2500);
+    }
+  })();
 })();

@@ -1,56 +1,81 @@
-// MultiFace by Naimat: Repost. The office's Instagram or TikTok videos,
-// ready every day, inserted with one click inside YouTube Studio and
-// Facebook's reel composer (the panel there comes from this profile's
-// MultiFace extension). Publishing stays manual.
+// MultiFace by Naimat: Repost. Open the office's own Instagram or
+// TikTok in the profile, press a button on a video, and it waits in the
+// YouTube or Facebook upload page with
+// its title, description and hashtags. This panel shows what was sent, what
+// was published, and whether the profile is ready to work.
 
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import * as React from "react";
 import {
   LuChevronDown,
-  LuDownload,
+  LuExternalLink,
+  LuFacebook,
   LuFolderOpen,
-  LuLogIn,
+  LuInstagram,
+  LuMusic2,
   LuPlus,
-  LuRefreshCw,
-  LuRepeat,
   LuTrash2,
+  LuX,
+  LuYoutube,
 } from "react-icons/lu";
-import { SectionHeader } from "@/components/profile-info/draft-save-bar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { useVisibleInterval } from "@/hooks/use-visible-interval";
 import {
-  type AccountCheck,
+  accountAdd,
+  accountLink,
+  accountRemove,
   type GlobalView,
   globalGet,
   globalSet,
   groqAddKey,
   groqRemoveKey,
   groqTestKey,
-  PRESET_LABEL,
-  type Preset,
-  progressLabel,
-  type RepostProgress,
+  type QueueItem,
+  type RecordLine,
   type RepostSettings,
   type RepostView,
-  repostCheckAccount,
   repostError,
   repostGet,
-  repostRefresh,
+  repostRecord,
+  repostRemove,
   repostSet,
+  weekly,
 } from "@/lib/repost";
 import { showErrorToast, showSuccessToast } from "@/lib/toast-utils";
 
-const CHAINS: Record<Preset, Preset[]> = {
-  recent: ["recent", "recent_hits", "all_time"],
-  recent_hits: ["recent_hits", "recent", "all_time"],
-  all_time: ["all_time", "recent_hits", "recent"],
-  hidden_gems: ["hidden_gems", "recent_hits", "all_time"],
-};
+function Fold({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <div className="rounded-xl border bg-card text-sm">
+      <button
+        type="button"
+        aria-expanded={open}
+        className="flex w-full items-center justify-between p-3 font-medium"
+        onClick={() => setOpen(!open)}
+      >
+        {title}
+        <LuChevronDown
+          className={`size-4 transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      {open && (
+        <div className="flex flex-col gap-3 border-t p-3">{children}</div>
+      )}
+    </div>
+  );
+}
 
 function AllProfilesSettings() {
-  const [open, setOpen] = React.useState(false);
   const [g, setG] = React.useState<GlobalView | null>(null);
+  const [account, setAccount] = React.useState("");
   const [label, setLabel] = React.useState("");
   const [key, setKey] = React.useState("");
 
@@ -59,163 +84,319 @@ function AllProfilesSettings() {
   }, []);
   if (!g) return null;
 
+  const add = async () => {
+    setG(await accountAdd(account));
+    setAccount("");
+  };
+
   return (
-    <div className="rounded-lg border bg-card text-sm">
-      <button
-        type="button"
-        className="flex w-full items-center justify-between p-3 font-medium"
-        onClick={() => setOpen(!open)}
-      >
-        Settings for all profiles (videos folder, Groq keys)
-        <LuChevronDown
-          className={`size-4 transition-transform ${open ? "rotate-180" : ""}`}
-        />
-      </button>
-      {open && (
-        <div className="flex flex-col gap-2 border-t p-3">
-          <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">
-              Videos are saved in: {g.root}\MultiFace Videos
+    <>
+      <div className="flex flex-col gap-2">
+        <div className="font-medium">
+          Office accounts{" "}
+          <span className="font-normal text-muted-foreground text-xs">
+            only their videos can be sent
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {g.accounts.length === 0 && (
+            <span className="text-muted-foreground text-xs">
+              None yet. The first click on a video asks and adds it.
+            </span>
+          )}
+          {g.accounts.map((a) => (
+            <span
+              key={a}
+              className="flex items-center gap-1 rounded-full bg-primary/10 py-1 pr-1 pl-3 text-xs"
+            >
+              {accountLink(a).tiktok ? "TikTok " : "Instagram "}
+              {accountLink(a).name}
+              <button
+                type="button"
+                aria-label={`Remove @${a}`}
+                className="rounded-full p-1 hover:bg-foreground/10"
+                onClick={async () => setG(await accountRemove(a))}
+              >
+                <LuX className="size-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (account.trim()) void add();
+          }}
+        >
+          <Input
+            placeholder="Link of your office's own Instagram or TikTok account"
+            value={account}
+            onChange={(e) => setAccount(e.target.value)}
+          />
+          <Button type="submit" size="sm" disabled={!account.trim()}>
+            <LuPlus className="size-4" /> Add
+          </Button>
+        </form>
+      </div>
+      <div className="flex flex-col gap-2">
+        <div className="font-medium">
+          Groq keys{" "}
+          <span className="font-normal text-muted-foreground text-xs">
+            titles, descriptions and hashtags; without a key the caption is used
+          </span>
+        </div>
+        {g.groq_keys.map((k, i) => (
+          <div key={`${k.label}-${i}`} className="flex items-center gap-2">
+            <span className="flex-1">
+              {k.label}{" "}
+              <span className="text-muted-foreground text-xs">
+                {k.resting_until * 1000 > Date.now()
+                  ? `· limit reached, back at ${new Date(k.resting_until * 1000).toLocaleTimeString()}`
+                  : k.last_error
+                    ? `· ${k.last_error}`
+                    : "· ready"}
+              </span>
             </span>
             <Button
               size="sm"
               variant="outline"
-              onClick={async () => {
-                const picked = await openDialog({ directory: true });
-                if (typeof picked === "string")
-                  setG(await globalSet(picked, g.groq_model, g.shortcut));
-              }}
-            >
-              <LuFolderOpen className="size-4" /> Change
-            </Button>
-          </div>
-          <div className="mt-2 font-medium">
-            Groq keys{" "}
-            <span className="font-normal text-muted-foreground text-xs">
-              (optional — better titles; without a key the caption is used)
-            </span>
-          </div>
-          {g.groq_keys.map((k, i) => (
-            <div key={`${k.label}-${i}`} className="flex items-center gap-2">
-              <span className="flex-1">
-                {k.label}{" "}
-                <span className="text-muted-foreground text-xs">
-                  {k.resting_until * 1000 > Date.now()
-                    ? `· limit reached, back at ${new Date(k.resting_until * 1000).toLocaleTimeString()}`
-                    : k.last_error
-                      ? `· ${k.last_error}`
-                      : "· ready"}
-                </span>
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7"
-                onClick={async () => {
-                  try {
-                    await groqTestKey(i);
-                    showSuccessToast(`${k.label}: key works`);
-                  } catch (e) {
-                    showErrorToast(repostError(e));
-                  }
-                }}
-              >
-                Test
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7"
-                onClick={async () => setG(await groqRemoveKey(i))}
-              >
-                <LuTrash2 className="size-3" />
-              </Button>
-            </div>
-          ))}
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_2fr_auto]">
-            <Input
-              placeholder="Name (e.g. Naimat)"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-            />
-            <Input
-              type="password"
-              placeholder="gsk_… key"
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-            />
-            <Button
-              size="sm"
-              disabled={!key}
+              className="h-7"
               onClick={async () => {
                 try {
-                  setG(await groqAddKey(label, key));
-                  setLabel("");
-                  setKey("");
+                  await groqTestKey(i);
+                  showSuccessToast(`${k.label}: key works`);
                 } catch (e) {
                   showErrorToast(repostError(e));
                 }
               }}
             >
-              <LuPlus className="size-4" /> Add key
+              Test
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7"
+              onClick={async () => setG(await groqRemoveKey(i))}
+            >
+              <LuTrash2 className="size-3" />
             </Button>
           </div>
+        ))}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_2fr_auto]">
+          <Input
+            placeholder="Name (e.g. Naimat)"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+          />
+          <Input
+            type="password"
+            placeholder="gsk_… key"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+          />
+          <Button
+            size="sm"
+            disabled={!key}
+            onClick={async () => {
+              try {
+                setG(await groqAddKey(label, key));
+                setLabel("");
+                setKey("");
+              } catch (e) {
+                showErrorToast(repostError(e));
+              }
+            }}
+          >
+            <LuPlus className="size-4" /> Add key
+          </Button>
         </div>
-      )}
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">
+          Videos are saved in: {g.root}\MultiFace Videos
+        </span>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={async () => {
+            const picked = await openDialog({ directory: true });
+            if (typeof picked === "string")
+              setG(await globalSet(picked, g.groq_model));
+          }}
+        >
+          <LuFolderOpen className="size-4" /> Change
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function RecordView({ openLink }: { openLink: (url: string) => void }) {
+  const [record, setRecord] = React.useState<RecordLine[] | null>(null);
+  useVisibleInterval(() => void repostRecord().then(setRecord), 10_000);
+  if (!record) return null;
+  const week = weekly(record, 7, Date.now());
+  if (record.length === 0)
+    return (
+      <p className="text-muted-foreground text-xs">
+        Nothing published yet. Each video you publish is written here by itself.
+      </p>
+    );
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <div className="font-medium">Last 7 days</div>
+        {week.length === 0 && (
+          <span className="text-muted-foreground text-xs">Nothing.</span>
+        )}
+        {week.map((w) => (
+          <div key={w.name} className="flex justify-between gap-2 text-xs">
+            <span className="min-w-0 truncate">{w.name}</span>
+            <span className="text-muted-foreground tabular-nums">
+              {w.youtube} YouTube
+              {w.facebook ? ` · ${w.facebook} Facebook` : ""}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="flex max-h-72 flex-col gap-1.5 overflow-auto">
+        {record.slice(0, 200).map((r) => (
+          <div
+            key={`${r.item}-${r.destination}-${r.profile_id}`}
+            className="flex items-center gap-2 text-xs"
+          >
+            <span className="w-24 shrink-0 text-muted-foreground tabular-nums">
+              {new Date(r.at * 1000).toLocaleDateString(undefined, {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </span>
+            <span className="min-w-0 flex-1 truncate" title={r.title}>
+              {r.title || r.code}
+            </span>
+            <span className="shrink-0 text-muted-foreground">
+              {r.profile_name}
+            </span>
+            {r.url ? (
+              <button
+                type="button"
+                aria-label="Open the published video"
+                className="shrink-0 rounded p-1 hover:bg-foreground/10"
+                onClick={() => openLink(r.url)}
+              >
+                <LuExternalLink className="size-3" />
+              </button>
+            ) : (
+              <span className="shrink-0">
+                {r.destination === "youtube" ? "YT" : "FB"}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function ago(at: number) {
+  const m = Math.max(0, Math.round(Date.now() / 1000 - at) / 60);
+  if (m < 60) return `${Math.max(1, Math.round(m))} min ago`;
+  if (m < 48 * 60) return `${Math.round(m / 60)} h ago`;
+  return `${Math.round(m / 1440)} days ago`;
+}
+
+/** Whether each site was signed in when the profile last opened it. */
+function Health({ view }: { view: RepostView }) {
+  const sites = [
+    ["instagram", "Instagram"],
+    ["youtube", "YouTube"],
+    ...(view.settings.facebook ? [["facebook", "Facebook"]] : []),
+  ] as ["instagram" | "youtube" | "facebook", string][];
+  return (
+    <div className="flex flex-wrap gap-2 text-xs">
+      {sites.map(([id, name]) => {
+        const l = view.logins[id];
+        const tone = !l
+          ? "bg-foreground/5 text-muted-foreground"
+          : l.signed_in
+            ? "bg-success/10 text-success"
+            : "bg-destructive/10 text-destructive";
+        return (
+          <span key={id} className={`rounded-full px-2.5 py-1 ${tone}`}>
+            {!l
+              ? `${name}: not opened yet`
+              : l.signed_in
+                ? `✓ ${name} signed in · ${ago(l.at)}`
+                : `${name}: sign in again`}
+          </span>
+        );
+      })}
+      <span
+        className={`rounded-full px-2.5 py-1 ${view.has_groq_key ? "bg-success/10 text-success" : "bg-foreground/5 text-muted-foreground"}`}
+      >
+        {view.has_groq_key ? "✓ Groq ready" : "Groq: no key"}
+      </span>
     </div>
   );
 }
 
-function ProgressCard({
-  progress,
-  error,
-}: {
-  progress: RepostProgress;
-  error: string | null;
-}) {
-  const label = progressLabel(progress);
-  const active = ["checking", "reading", "preparing"].includes(progress.stage);
-  if (!label && !error) return null;
+function VideoRow({ q, onRemove }: { q: QueueItem; onRemove: () => void }) {
+  const working = ["waiting", "downloading", "cleaning"].includes(q.stage);
+  const percent =
+    q.stage === "cleaning" ? 90 : Math.round(5 + 80 * (q.progress || 0));
   return (
-    <div className="flex flex-col gap-1.5">
-      {label && (
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <span
-            className={
-              progress.stage === "ready"
-                ? "text-success"
-                : progress.stage === "open_profile"
+    <div className="flex flex-col gap-1.5 rounded-lg bg-foreground/5 px-3 py-2">
+      <div className="flex items-center gap-2 text-xs">
+        <span className="min-w-0 flex-1 truncate font-medium" title={q.title}>
+          {q.title || q.code}
+        </span>
+        <span
+          className={
+            q.published.length
+              ? "text-success"
+              : q.stage === "failed"
+                ? "text-destructive"
+                : working
                   ? "text-warning"
-                  : "text-foreground"
-            }
+                  : "text-muted-foreground"
+          }
+        >
+          {q.published.length
+            ? "✓ published"
+            : q.stage === "failed"
+              ? "failed"
+              : q.stage === "cleaning"
+                ? "cleaning"
+                : working
+                  ? `${Math.round((q.progress || 0) * 100)}%`
+                  : q.uploaded.length
+                    ? "in upload page"
+                    : "ready"}
+        </span>
+        {!working && (
+          <button
+            type="button"
+            aria-label="Remove from the list"
+            className="rounded p-1 text-muted-foreground hover:bg-foreground/10"
+            onClick={onRemove}
           >
-            {label}
-          </span>
-          {progress.stage !== "open_profile" && (
-            <span className="text-muted-foreground tabular-nums">
-              {progress.percent}%
-            </span>
-          )}
+            <LuTrash2 className="size-3" />
+          </button>
+        )}
+      </div>
+      {working && (
+        <div className="h-1.5 overflow-hidden rounded-full bg-foreground/10">
+          <div
+            className="h-full rounded-full bg-primary transition-all duration-500"
+            style={{ width: `${percent}%` }}
+          />
         </div>
       )}
-      {progress.stage !== "open_profile" &&
-        progress.stage !== "error" &&
-        label && (
-          <div className="h-1.5 overflow-hidden rounded-full bg-foreground/10">
-            <div
-              className={`h-full rounded-full transition-all duration-500 ${progress.stage === "ready" ? "bg-success" : "bg-primary"} ${active ? "animate-pulse" : ""}`}
-              style={{
-                width: `${Math.max(progress.percent, active ? 4 : 0)}%`,
-              }}
-            />
-          </div>
-        )}
-      {error && (
-        <p
-          className={`text-xs ${error.includes("WAIT_BROWSER") ? "text-muted-foreground" : "text-destructive"}`}
-        >
-          {repostError(error)}
-        </p>
+      {q.stage === "failed" && q.error && (
+        <span className="text-destructive text-xs">{repostError(q.error)}</span>
       )}
     </div>
   );
@@ -229,331 +410,134 @@ export function RepostPanel({
   openInProfile: (url: string) => Promise<void>;
 }) {
   const [view, setView] = React.useState<RepostView | null>(null);
-  const [draft, setDraft] = React.useState<RepostSettings | null>(null);
-  const [dirty, setDirty] = React.useState(false);
-  const [check, setCheck] = React.useState<AccountCheck | null>(null);
-  const [checking, setChecking] = React.useState(false);
-  const source = draft?.source ?? "instagram";
-  const username = draft?.username ?? "";
+  const [style, setStyle] = React.useState<string | null>(null);
 
-  React.useEffect(() => {
-    if (!username.trim()) {
-      setCheck(null);
-      return;
-    }
-    let live = true;
-    const t = window.setTimeout(async () => {
-      setChecking(true);
-      try {
-        const r = await repostCheckAccount(profileId, source, username);
-        if (live) setCheck(r);
-      } finally {
-        if (live) setChecking(false);
-      }
-    }, 900);
-    return () => {
-      live = false;
-      window.clearTimeout(t);
-    };
-  }, [source, username, profileId]);
+  const working = view?.queue.some((q) =>
+    ["waiting", "downloading", "cleaning"].includes(q.stage),
+  );
+  useVisibleInterval(
+    () => void repostGet(profileId).then(setView),
+    working ? 1000 : 4000,
+  );
 
-  // The open browser answers within half a minute: ask again until it has.
-  const waitingForBrowser = Boolean(check?.error?.includes("_IN_BROWSER"));
-  React.useEffect(() => {
-    if (!waitingForBrowser || !username.trim()) return;
-    const id = window.setInterval(async () => {
-      const r = await repostCheckAccount(profileId, source, username);
-      setCheck(r);
-    }, 5000);
-    return () => window.clearInterval(id);
-  }, [waitingForBrowser, source, username, profileId]);
-
-  // Found in the browser: Repost turns on by itself and starts at once.
-  const started = React.useRef("");
-  React.useEffect(() => {
-    if (!check?.found || !draft || !view) return;
-    if (started.current === check.username) return;
-    if (view.settings.enabled && view.settings.username === check.username)
-      return;
-    if (!draft.youtube && !draft.facebook) return;
-    started.current = check.username;
-    void repostSet(profileId, {
-      ...draft,
-      username: check.username,
-      enabled: true,
-    })
-      .then((v) => {
-        setView(v);
-        setDraft(v.settings);
-        setDirty(false);
-      })
-      .catch((e) => showErrorToast(repostError(e)));
-  }, [check, draft, view, profileId]);
-
-  const load = React.useCallback(async () => {
-    const v = await repostGet(profileId);
-    setView(v);
-    setDraft((d) => d ?? v.settings);
-  }, [profileId]);
-
-  React.useEffect(() => {
-    void load();
-    const id = window.setInterval(() => void load(), 2000);
-    return () => window.clearInterval(id);
-  }, [load]);
-
-  if (!view || !draft) return null;
-  const set = (patch: Partial<RepostSettings>) => {
-    setDraft({ ...draft, ...patch });
-    setDirty(true);
-  };
-  const first = draft.rule.chain[0] ?? "recent";
-  const site = draft.source === "tiktok" ? "TikTok" : "Instagram";
-  const loginUrl =
-    draft.source === "tiktok"
-      ? "https://www.tiktok.com/login"
-      : "https://www.instagram.com/accounts/login/";
-  const ready = view.queue.filter(
-    (q) => q.stage === "ready" && q.checker_ok,
-  ).length;
-
-  const save = async (next: RepostSettings) => {
+  if (!view) return null;
+  const save = async (patch: Partial<RepostSettings>) => {
     try {
-      const v = await repostSet(profileId, next);
-      setView(v);
-      setDraft(v.settings);
-      setDirty(false);
-      showSuccessToast("Saved");
+      setView(await repostSet(profileId, { ...view.settings, ...patch }));
     } catch (e) {
       showErrorToast(repostError(e));
     }
   };
+  const accounts = view.accounts.length
+    ? view.accounts.slice(0, 6).map(accountLink)
+    : [
+        {
+          key: "ig",
+          name: "Open Instagram",
+          url: "https://www.instagram.com/",
+          tiktok: false,
+        },
+        {
+          key: "tt",
+          name: "Open TikTok",
+          url: "https://www.tiktok.com/",
+          tiktok: true,
+        },
+      ];
+  const recent = [...view.queue].reverse().slice(0, 6);
 
   return (
     <div className="flex flex-col gap-3">
-      <SectionHeader icon={<LuRepeat className="size-4" />} title="Repost" />
-
-      <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-sm">
-        <div className="flex flex-col gap-1">
-          <span className="font-medium">Office Instagram / TikTok account</span>
-          <Input
-            placeholder="Paste the account link or @username"
-            value={draft.username}
-            onChange={(e) => {
-              const v = e.target.value;
-              set({
-                username: v,
-                source: /tiktok\.com/i.test(v)
-                  ? "tiktok"
-                  : /instagram\.com/i.test(v)
-                    ? "instagram"
-                    : draft.source,
-              });
-            }}
-          />
-          {draft.username.trim() && (
-            <div className="text-xs">
-              {checking ? (
-                <span className="text-muted-foreground">Checking…</span>
-              ) : check?.found ? (
-                <span className="text-success">
-                  ✓ Found {site} @{check.username}
-                  {check.full_name ? ` — ${check.full_name}` : ""}
-                  {check.posts ? ` · ${check.posts} posts` : ""}
-                  {check.is_private && !check.followed
-                    ? " · private: the testing account must follow it"
-                    : ""}
-                </span>
-              ) : check?.error ? (
-                <span
-                  className={`flex flex-wrap items-center gap-2 ${check.error.includes("_IN_BROWSER") ? "text-muted-foreground" : "text-destructive"}`}
-                >
-                  {repostError(check.error)}
-                  {check.error.includes("NOT_SIGNED_IN") && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7"
-                      onClick={() => void openInProfile(loginUrl)}
-                    >
-                      <LuLogIn className="size-3" /> Sign in to {site}
-                    </Button>
-                  )}
-                </span>
-              ) : null}
-            </div>
-          )}
+      <div className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-gradient-to-br from-primary/15 to-transparent p-4">
+        <div>
+          <div className="font-semibold">
+            Instagram or TikTok → YouTube and Facebook, one click
+          </div>
+          <p className="mt-1 text-muted-foreground text-xs">
+            Open your office's account in this profile and press{" "}
+            <b className="text-foreground">▶ YouTube</b>,{" "}
+            <b className="text-foreground">f</b> or{" "}
+            <b className="text-foreground">Both</b> on a video. It is cleaned,
+            titled and put into the upload page. You press Publish.
+          </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-4">
-          <span className="font-medium">Post to</span>
-          <div className="flex items-center gap-2">
-            <Checkbox
-              checked={draft.youtube}
-              onCheckedChange={(v) => set({ youtube: v === true })}
-            />
-            YouTube
-          </div>
-          <div className="flex items-center gap-2">
-            <Checkbox
-              checked={draft.facebook}
-              onCheckedChange={(v) => set({ facebook: v === true })}
-            />
-            Facebook
-          </div>
-          <select
-            className="h-8 rounded-md bg-foreground/5 px-2"
-            value={draft.rule.per_day}
-            onChange={(e) =>
-              set({ rule: { ...draft.rule, per_day: Number(e.target.value) } })
-            }
+        <div className="flex flex-wrap gap-2">
+          {accounts.map((a) => (
+            <Button
+              key={a.key}
+              size="sm"
+              onClick={() => void openInProfile(a.url)}
+            >
+              {a.tiktok ? (
+                <LuMusic2 className="size-4" />
+              ) : (
+                <LuInstagram className="size-4" />
+              )}
+              {a.name}
+            </Button>
+          ))}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void openInProfile("https://www.youtube.com/upload")}
           >
-            {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
-              <option key={n} value={n}>
-                {n} a day
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <details>
-          <summary className="cursor-pointer select-none text-muted-foreground text-xs">
-            Options (which videos, Shorts only, title style)
-          </summary>
-          <div className="mt-2 flex flex-col gap-2">
-            <select
-              className="h-9 rounded-md bg-foreground/5 px-2"
-              value={first}
-              onChange={(e) =>
-                set({
-                  rule: {
-                    ...draft.rule,
-                    chain: CHAINS[e.target.value as Preset],
-                  },
-                })
+            <LuYoutube className="size-4" /> YouTube upload
+          </Button>
+          {view.settings.facebook && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                void openInProfile(
+                  "https://business.facebook.com/latest/reels_composer",
+                )
               }
             >
-              {(Object.keys(PRESET_LABEL) as Preset[]).map((p) => (
-                <option key={p} value={p}>
-                  {PRESET_LABEL[p]}
-                </option>
-              ))}
-            </select>
-            <div className="flex flex-wrap gap-4">
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  checked={draft.rule.shorts_only}
-                  onCheckedChange={(v) =>
-                    set({ rule: { ...draft.rule, shorts_only: v === true } })
-                  }
-                />
-                Only Shorts (≤ 3 min)
-              </div>
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  checked={draft.rule.mix}
-                  onCheckedChange={(v) =>
-                    set({ rule: { ...draft.rule, mix: v === true } })
-                  }
-                />
-                Mix (one of each kind)
-              </div>
-            </div>
-            <Input
-              placeholder="Title style (optional), e.g. Tech tutorials, friendly"
-              value={draft.style}
-              onChange={(e) => set({ style: e.target.value })}
+              <LuFacebook className="size-4" /> Facebook upload
+            </Button>
+          )}
+        </div>
+        <Health view={view} />
+      </div>
+
+      {recent.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          {recent.map((q) => (
+            <VideoRow
+              key={q.id}
+              q={q}
+              onRemove={() => void repostRemove(profileId, q.id).then(setView)}
             />
-          </div>
-        </details>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          disabled={
-            !draft.username.trim() || (!draft.youtube && !draft.facebook)
-          }
-          onClick={() => void save({ ...draft, enabled: true })}
-        >
-          {view.settings.enabled
-            ? dirty
-              ? "Save changes"
-              : "Saved ✓"
-            : "Turn on Repost"}
-        </Button>
-        {view.settings.enabled && (
-          <Button
-            variant="outline"
-            onClick={() => void save({ ...draft, enabled: false })}
-          >
-            Turn off
-          </Button>
-        )}
-        {view.settings.enabled && (
-          <Button
-            variant="outline"
-            disabled={view.busy}
-            onClick={async () => {
-              try {
-                setView(await repostRefresh(profileId, true));
-              } catch (e) {
-                showErrorToast(repostError(e));
-              }
-            }}
-          >
-            {view.busy ? (
-              <LuRefreshCw className="size-4 animate-spin" />
-            ) : (
-              <LuDownload className="size-4" />
-            )}{" "}
-            Get today's videos now
-          </Button>
-        )}
-      </div>
-
-      {(view.settings.enabled || draft.username.trim()) && (
-        <div className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm">
-          <div className="font-medium">
-            Today: {ready} ready of {view.queue.length}
-            <span className="font-normal text-muted-foreground text-xs">
-              {" "}
-              · {view.known_posts} posts known
-            </span>
-          </div>
-          <ProgressCard progress={view.progress} error={view.last_error} />
-          <div className="mt-2 flex flex-col gap-1">
-            {view.queue.map((q) => (
-              <div key={q.id} className="flex items-center gap-2 text-xs">
-                <span className="min-w-0 flex-1 truncate">{q.title}</span>
-                <span
-                  className={
-                    q.stage === "ready" && q.checker_ok
-                      ? "text-success"
-                      : q.stage === "failed"
-                        ? "text-destructive"
-                        : "text-warning"
-                  }
-                >
-                  {q.stage === "ready" && q.checker_ok
-                    ? "ready"
-                    : q.stage === "failed"
-                      ? repostError(q.error ?? "failed")
-                      : q.stage === "downloading"
-                        ? `${Math.round(q.progress * 100)}%`
-                        : q.stage}
-                </span>
-                <span className="text-muted-foreground">
-                  {q.uploaded
-                    .map((d) => (d === "youtube" ? "YT✓" : "FB✓"))
-                    .join(" ")}
-                </span>
-              </div>
-            ))}
-          </div>
+          ))}
         </div>
       )}
 
-      <AllProfilesSettings />
+      <Fold title="Published videos and weekly report">
+        <RecordView openLink={(url) => void openInProfile(url)} />
+      </Fold>
+
+      <Fold title="Settings (office accounts, Groq keys, title style)">
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="multiface-facebook"
+            checked={view.settings.facebook}
+            onCheckedChange={(v) => void save({ facebook: v === true })}
+          />
+          <label htmlFor="multiface-facebook">
+            Show the Facebook buttons too (this profile)
+          </label>
+        </div>
+        <Input
+          placeholder="Title style of this channel, e.g. Scholarships for students, friendly"
+          value={style ?? view.settings.style}
+          onChange={(e) => setStyle(e.target.value)}
+          onBlur={() => {
+            if (style !== null && style !== view.settings.style)
+              void save({ style });
+          }}
+        />
+        <AllProfilesSettings />
+      </Fold>
     </div>
   );
 }

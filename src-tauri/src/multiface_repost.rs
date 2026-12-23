@@ -1,28 +1,26 @@
-//! MultiFace Repost: the day's videos from the office's Instagram or TikTok
-//! account, cleaned of every trace of where they came from, ready to drag
-//! into YouTube Studio or Facebook's reel composer.
+//! MultiFace Repost: one click on a video of the office's own Instagram or
+//! TikTok account sends it to YouTube, Facebook or both.
 //!
-//! Fetching uses the profile's own signed-in session (its cookies, through
-//! its proxy), reading only the public posts of the account named in the
-//! profile's settings. Uploading stays manual: this module only prepares
-//! files and remembers what went where.
+//! The person opens the office's profile on the site and clicks the
+//! button on a video. The profile's MultiFace extension hands over that one
+//! video; this module cleans every trace of where it came from, writes the
+//! title and description with Groq, and keeps the record of what went where.
+//! It never lists or reads an account by itself, and publishing stays with
+//! the person.
 
-use crate::profile::{BrowserProfile, ProfileManager};
-use crate::proxy_manager::{ProxyManager, PROXY_MANAGER};
-use multiface_core::repost::{self, Destination, Item, Rule, Source};
+use multiface_core::repost::{self, Destination, Source};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
 const MAGIC: &[u8; 6] = b"MFGRQ1";
-const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
-/// Pages read on the first full crawl of an account, and on a daily refresh.
-const FULL_PAGES: usize = 12;
-const DAILY_PAGES: usize = 2;
+/// Videos kept in a profile's list, and lines kept in the record.
+const QUEUE_MAX: usize = 60;
+const RECORD_MAX: usize = 5000;
 
 fn err(code: &str) -> String {
   serde_json::json!({ "code": code }).to_string()
@@ -35,21 +33,12 @@ fn now() -> u64 {
     .unwrap_or(0)
 }
 
-fn today() -> String {
-  chrono::Local::now().format("%Y-%m-%d").to_string()
-}
-
 // ------------------------------------------------------------------ store
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RepostSettings {
-  pub enabled: bool,
-  pub source: Source,
-  pub username: String,
-  pub youtube: bool,
   pub facebook: bool,
-  pub rule: Rule,
   /// One line about the channel, for Groq ("Tech tutorials, friendly").
   pub style: String,
   /// Empty = the caption's own language.
@@ -59,28 +48,10 @@ pub struct RepostSettings {
 impl Default for RepostSettings {
   fn default() -> Self {
     RepostSettings {
-      enabled: false,
-      source: Source::Instagram,
-      username: String::new(),
-      youtube: true,
-      facebook: false,
-      rule: Rule::default(),
+      facebook: true,
       style: String::new(),
       language: String::new(),
     }
-  }
-}
-
-impl RepostSettings {
-  fn destinations(&self) -> Vec<Destination> {
-    let mut d = Vec::new();
-    if self.youtube {
-      d.push(Destination::Youtube);
-    }
-    if self.facebook {
-      d.push(Destination::Facebook);
-    }
-    d
   }
 }
 
@@ -96,11 +67,13 @@ pub struct GroqKey {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Global {
-  /// Root folder for videos; `<root>\MultiFace Videos\<source>_<user>`.
+  /// Root folder for videos; `<root>\MultiFace Videos\<site>_<user>`.
   pub root: String,
   pub groq_keys: Vec<GroqKey>,
   pub groq_model: String,
-  pub shortcut: String,
+  /// The office's own accounts, confirmed by the person. Only their videos
+  /// can be sent.
+  pub accounts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -115,16 +88,19 @@ pub enum Stage {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct QueueItem {
   pub id: String,
+  pub source: Source,
+  /// The code in the video's link (`/reel/<code>/`, `/video/<code>`).
+  pub code: String,
+  /// The office account it came from.
+  pub user: String,
   pub caption: String,
-  pub thumb: String,
+  #[serde(skip_serializing)]
   pub video_url: String,
-  pub views: u64,
-  pub likes: u64,
-  pub posted_at: u64,
   pub duration_s: f64,
-  pub picked_day: String,
+  pub picked_at: u64,
   pub stage: Stage,
   pub progress: f32,
   pub error: Option<String>,
@@ -134,47 +110,47 @@ pub struct QueueItem {
   pub youtube_description: String,
   pub facebook_title: String,
   pub facebook_description: String,
-  pub hashtags: Vec<String>,
+  /// Whether Groq wrote the text (else it is the cleaned caption).
+  pub ai_text: bool,
+  /// Put into an upload page.
   pub uploaded: Vec<Destination>,
+  /// Published, as seen on the site or confirmed by the person.
+  pub published: Vec<Destination>,
   pub checker_ok: bool,
-  /// The app could not download it: the profile's browser does.
-  #[serde(default)]
-  pub browser_download: bool,
-  /// Local copy of the preview picture, used as the drag image.
-  #[serde(default)]
+  /// Local copy of the preview picture.
   pub thumb_file: Option<String>,
+}
+
+/// One published video.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(default)]
+pub struct RecordLine {
+  pub item: String,
+  pub code: String,
+  pub user: String,
+  pub title: String,
+  pub destination: String,
+  pub profile_id: String,
+  pub profile_name: String,
+  /// The published video's link, when the site showed it.
+  pub url: String,
+  /// Unix seconds.
+  pub at: u64,
+}
+
+/// Whether a site was signed in when the profile last opened it.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Login {
+  pub signed_in: bool,
+  pub at: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct ProfileState {
-  /// The account the browser should look up for the "Found" line.
-  pub check_user: String,
-  /// What the browser found for it.
-  pub account: Option<AccountCheck>,
-  /// Everything seen on the account, by id.
-  pub items: BTreeMap<String, Item>,
-  pub video_urls: HashMap<String, String>,
-  pub thumbs: HashMap<String, String>,
-  pub crawled_full: bool,
-  pub last_fetch: u64,
-  pub last_pick_day: String,
   pub queue: Vec<QueueItem>,
-  /// Ids that went to every destination; never picked again.
-  pub done: HashSet<String>,
-  /// The app could not read the account itself: the profile's MultiFace
-  /// extension does it from the open browser (same sign-in, same address).
-  #[serde(default)]
-  pub want_browser_fetch: bool,
-  /// When the browser last started reading the account.
-  #[serde(default)]
-  pub last_browser_try: u64,
-  /// When the browser last took the account check.
-  #[serde(default)]
-  pub last_check_try: u64,
-  /// Why the last fetch or preparation failed, shown to the person.
-  #[serde(default)]
-  pub last_error: Option<String>,
+  pub logins: BTreeMap<String, Login>,
   /// Shared with this profile's MultiFace extension, so it reaches only its
   /// own videos on the local server.
   pub token: String,
@@ -186,6 +162,7 @@ struct Db {
   global: Global,
   profiles: HashMap<String, RepostSettings>,
   state: HashMap<String, ProfileState>,
+  record: Vec<RecordLine>,
 }
 
 static DB: Mutex<Option<Db>> = Mutex::new(None);
@@ -215,138 +192,6 @@ pub fn profile_for_token(token: &str) -> Option<String> {
       .find(|(_, s)| s.token == token)
       .map(|(id, _)| id.clone())
   })
-}
-
-static BUSY: Mutex<Option<HashSet<String>>> = Mutex::new(None);
-
-/// What the profile's browser is doing now, as it reports it (not saved).
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct BrowserProgress {
-  /// "checking", "reading" or "downloading".
-  stage: String,
-  done: u64,
-  total: u64,
-  /// Posts found so far while reading.
-  posts: u64,
-  /// The video being downloaded.
-  item: String,
-  #[serde(skip)]
-  at: u64,
-}
-
-struct Live {
-  progress: HashMap<String, BrowserProgress>,
-  /// When each profile's browser last asked for work.
-  seen: HashMap<String, u64>,
-}
-
-static LIVE: Mutex<Option<Live>> = Mutex::new(None);
-
-fn live<T>(f: impl FnOnce(&mut Live) -> T) -> T {
-  let mut g = LIVE.lock().unwrap_or_else(|p| p.into_inner());
-  f(g.get_or_insert_with(|| Live {
-    progress: HashMap::new(),
-    seen: HashMap::new(),
-  }))
-}
-
-/// The browser asked for work: it is open.
-pub fn browser_seen(profile_id: &str) {
-  live(|l| l.seen.insert(profile_id.to_string(), now()));
-}
-
-/// A step the browser reports. A download's bytes move its queue item.
-pub fn browser_progress(profile_id: &str, mut p: BrowserProgress) {
-  p.at = now();
-  if p.stage == "downloading" && !p.item.is_empty() && p.total > 0 {
-    let frac = (p.done as f64 / p.total as f64).clamp(0.0, 1.0) as f32;
-    update_item(profile_id, &p.item, |x| {
-      x.stage = Stage::Downloading;
-      x.progress = frac;
-    });
-  }
-  live(|l| l.progress.insert(profile_id.to_string(), p));
-}
-
-fn clear_browser_progress(profile_id: &str) {
-  live(|l| l.progress.remove(profile_id));
-}
-
-/// One line and one bar for the screens: what is happening and how far.
-#[derive(Debug, Clone, Serialize, Default)]
-pub struct ProgressView {
-  /// idle, open_profile, checking, reading, preparing, ready, error
-  stage: String,
-  done: u64,
-  total: u64,
-  posts: u64,
-  percent: u8,
-  browser_open: bool,
-}
-
-fn progress_view(profile_id: &str, st: &ProfileState, enabled: bool) -> ProgressView {
-  let (bp, seen) = live(|l| {
-    (
-      l.progress.get(profile_id).cloned(),
-      l.seen.get(profile_id).copied().unwrap_or(0),
-    )
-  });
-  let browser_open = now().saturating_sub(seen) < 45;
-  let mut v = ProgressView {
-    browser_open,
-    ..Default::default()
-  };
-  let fresh = bp
-    .as_ref()
-    .filter(|p| now().saturating_sub(p.at) < 90 && p.stage != "downloading");
-  if let Some(p) = fresh {
-    v.stage = p.stage.clone();
-    v.done = p.done;
-    v.total = p.total;
-    v.posts = p.posts;
-    v.percent = match p.stage.as_str() {
-      "checking" => 5,
-      _ => (10 + 30 * p.done.min(p.total) / p.total.max(1)) as u8,
-    };
-    return v;
-  }
-  let active: Vec<&QueueItem> = st
-    .queue
-    .iter()
-    .filter(|q| q.stage != Stage::Failed)
-    .collect();
-  let ready = active.iter().filter(|q| q.stage == Stage::Ready).count() as u64;
-  let total = active.len() as u64;
-  if total > 0 && ready < total {
-    let partial: f32 = active
-      .iter()
-      .filter(|q| q.stage == Stage::Downloading)
-      .map(|q| q.progress)
-      .sum();
-    v.stage = "preparing".into();
-    v.done = ready;
-    v.total = total;
-    v.percent = (40.0 + 60.0 * (ready as f32 + partial * 0.8) / total as f32).min(99.0) as u8;
-  } else if total > 0 {
-    v.stage = "ready".into();
-    v.done = ready;
-    v.total = total;
-    v.percent = 100;
-  } else if st.last_error.is_some() && !st.want_browser_fetch {
-    v.stage = "error".into();
-  } else if (enabled && st.want_browser_fetch) || !st.check_user.is_empty() {
-    v.stage = if browser_open {
-      "checking"
-    } else {
-      "open_profile"
-    }
-    .into();
-    v.percent = if browser_open { 3 } else { 0 };
-  } else {
-    v.stage = "idle".into();
-  }
-  v
 }
 
 fn db_path() -> PathBuf {
@@ -401,28 +246,17 @@ fn update_item(profile_id: &str, item_id: &str, f: impl FnOnce(&mut QueueItem)) 
 
 // --------------------------------------------------------------- commands
 
-impl RepostView {
-  #[cfg_attr(not(windows), allow(dead_code))]
-  pub fn enabled(&self) -> bool {
-    self.settings.enabled
-  }
-}
-
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct RepostView {
   settings: RepostSettings,
   pub queue: Vec<QueueItem>,
-  folder: String,
-  known_posts: usize,
-  last_fetch: u64,
-  busy: bool,
-  last_error: Option<String>,
-  progress: ProgressView,
-  account: Option<AccountCheck>,
+  accounts: Vec<String>,
+  logins: BTreeMap<String, Login>,
+  has_groq_key: bool,
 }
 
 /// Where videos go when no folder was chosen: the user's Videos folder.
-pub fn default_root() -> String {
+fn default_root() -> String {
   dirs::video_dir()
     .or_else(dirs::home_dir)
     .map(|p| p.to_string_lossy().into_owned())
@@ -430,102 +264,40 @@ pub fn default_root() -> String {
 }
 
 fn root_of(global: &Global) -> String {
-  if global.root.trim().is_empty() {
+  let chosen = global.root.trim();
+  // A folder restored from another PC may not exist on this one.
+  if chosen.is_empty() || !Path::new(chosen).is_dir() {
     default_root()
   } else {
-    global.root.trim().to_string()
+    chosen.to_string()
   }
 }
 
-fn folder_for(global: &Global, s: &RepostSettings) -> Option<PathBuf> {
-  let root = root_of(global);
-  if root.is_empty() || s.username.trim().is_empty() {
-    return None;
-  }
-  Some(
-    PathBuf::from(root)
-      .join("MultiFace Videos")
-      .join(repost::folder_name(s.source, &s.username)),
-  )
-}
-
-fn is_busy(profile_id: &str) -> bool {
-  BUSY
-    .lock()
-    .ok()
-    .and_then(|b| b.as_ref().map(|s| s.contains(profile_id)))
-    .unwrap_or(false)
+fn folder_for(global: &Global, source: Source, user: &str) -> PathBuf {
+  PathBuf::from(root_of(global))
+    .join("MultiFace Videos")
+    .join(repost::folder_name(source, user))
 }
 
 #[tauri::command]
 pub fn multiface_repost_get(profile_id: String) -> RepostView {
   read_db(|db| {
-    let settings = db.profiles.get(&profile_id).cloned().unwrap_or_default();
     let st = db.state.get(&profile_id).cloned().unwrap_or_default();
-    let progress = progress_view(&profile_id, &st, settings.enabled);
     RepostView {
-      folder: folder_for(&db.global, &settings)
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default(),
-      settings,
+      settings: db.profiles.get(&profile_id).cloned().unwrap_or_default(),
       queue: st.queue,
-      known_posts: st.items.len(),
-      last_fetch: st.last_fetch,
-      busy: is_busy(&profile_id),
-      last_error: st.last_error.clone(),
-      progress,
-      account: st.account.clone(),
+      accounts: db.global.accounts.clone(),
+      logins: st.logins,
+      has_groq_key: !db.global.groq_keys.is_empty(),
     }
   })
 }
 
 #[tauri::command]
-pub fn multiface_repost_set(profile_id: String, mut settings: RepostSettings) -> RepostView {
-  // People paste the profile link; keep just the username.
-  settings.username = repost::normalize_username(&settings.username);
+pub fn multiface_repost_set(profile_id: String, settings: RepostSettings) -> RepostView {
   with_db(|db| {
-    let changed_account = db
-      .profiles
-      .get(&profile_id)
-      .map(|old| old.username != settings.username || old.source != settings.source)
-      .unwrap_or(false);
-    if changed_account {
-      // A new account starts from nothing; the old one's history is not its.
-      // Keep the extension's token: the running browser still uses it.
-      let (token, account) = db
-        .state
-        .get(&profile_id)
-        .map(|s| (s.token.clone(), s.account.clone()))
-        .unwrap_or_default();
-      db.state.insert(
-        profile_id.clone(),
-        ProfileState {
-          token,
-          account: account.filter(|a| a.username == settings.username),
-          want_browser_fetch: true,
-          ..Default::default()
-        },
-      );
-    }
-    db.profiles.insert(profile_id.clone(), settings.clone());
+    db.profiles.insert(profile_id.clone(), settings);
   });
-  if settings.enabled {
-    let mut links: Vec<(&str, &str)> = Vec::new();
-    if settings.youtube {
-      links.push(("YouTube upload", "https://www.youtube.com/upload"));
-    }
-    if settings.facebook {
-      links.push((
-        "Facebook reel",
-        "https://business.facebook.com/latest/reels_composer",
-      ));
-    }
-    let folder = read_db(|db| folder_for(&db.global, &settings));
-    if let Some(f) = &folder {
-      let _ = std::fs::create_dir_all(f);
-    }
-    crate::multiface::ensure_start_links(&profile_id, &links, folder.as_deref());
-  }
   multiface_repost_get(profile_id)
 }
 
@@ -534,8 +306,7 @@ pub struct GlobalView {
   root: String,
   groq_keys: Vec<GroqKey>,
   groq_model: String,
-  shortcut: String,
-  ffmpeg_installed: bool,
+  accounts: Vec<String>,
 }
 
 #[tauri::command]
@@ -544,23 +315,43 @@ pub fn multiface_repost_global_get() -> GlobalView {
     root: root_of(&db.global),
     groq_keys: db.global.groq_keys.clone(),
     groq_model: db.global.groq_model.clone(),
-    shortcut: db.global.shortcut.clone(),
-    ffmpeg_installed: ffmpeg_path("ffmpeg").exists(),
+    accounts: db.global.accounts.clone(),
   })
 }
 
 #[tauri::command]
-pub fn multiface_repost_global_set(
-  root: String,
-  groq_model: String,
-  shortcut: String,
-) -> GlobalView {
+pub fn multiface_repost_global_set(root: String, groq_model: String) -> GlobalView {
   with_db(|db| {
     db.global.root = root.trim().to_string();
     db.global.groq_model = groq_model.trim().to_string();
-    db.global.shortcut = shortcut.trim().to_string();
   });
   multiface_repost_global_get()
+}
+
+/// Adds an account the person confirmed to be their office's own.
+#[tauri::command]
+pub fn multiface_repost_account_add(username: String) -> GlobalView {
+  let user = repost::account_from_text(&username);
+  if !user.is_empty() {
+    with_db(|db| {
+      if !db.global.accounts.contains(&user) {
+        db.global.accounts.push(user);
+      }
+    });
+  }
+  multiface_repost_global_get()
+}
+
+#[tauri::command]
+pub fn multiface_repost_account_remove(username: String) -> GlobalView {
+  with_db(|db| db.global.accounts.retain(|a| *a != username));
+  multiface_repost_global_get()
+}
+
+/// Everything published, newest first.
+#[tauri::command]
+pub fn multiface_repost_record() -> Vec<RecordLine> {
+  read_db(|db| db.record.iter().rev().cloned().collect())
 }
 
 fn keys_path() -> PathBuf {
@@ -632,40 +423,116 @@ pub async fn multiface_groq_test_key(index: usize) -> Result<Vec<String>, String
   groq_models(&key).await
 }
 
-#[tauri::command]
-pub fn multiface_repost_mark(
-  profile_id: String,
-  item_id: String,
-  destination: Destination,
-  uploaded: bool,
-) -> RepostView {
-  with_db(|db| {
-    let enabled = db
-      .profiles
-      .get(&profile_id)
-      .map(|s| s.destinations())
-      .unwrap_or_default();
-    if let Some(st) = db.state.get_mut(&profile_id) {
-      if let Some(q) = st.queue.iter_mut().find(|q| q.id == item_id) {
-        q.uploaded.retain(|d| *d != destination);
-        if uploaded {
-          q.uploaded.push(destination);
-        }
-        let up: HashSet<Destination> = q.uploaded.iter().copied().collect();
-        if repost::remaining(&enabled, &up).is_empty() {
-          st.done.insert(item_id.clone());
-        } else {
-          st.done.remove(&item_id);
-        }
-      }
+/// A video was put into an upload page (or taken back).
+pub fn mark(profile_id: &str, item_id: &str, destination: Destination, on: bool) -> RepostView {
+  update_item(profile_id, item_id, |q| {
+    q.uploaded.retain(|d| *d != destination);
+    if on {
+      q.uploaded.push(destination);
     }
   });
+  multiface_repost_get(profile_id.to_string())
+}
+
+fn destination_name(d: Destination) -> &'static str {
+  match d {
+    Destination::Youtube => "youtube",
+    Destination::Facebook => "facebook",
+  }
+}
+
+/// The site showed the video as published, or the person said so: one line
+/// in the record.
+pub fn published(profile_id: &str, item_id: &str, destination: Destination, url: &str) {
+  let profile_name = crate::profile::ProfileManager::instance()
+    .find_profile(profile_id)
+    .map(|p| p.name)
+    .unwrap_or_default();
+  with_db(|db| {
+    let Some(q) = db
+      .state
+      .get_mut(profile_id)
+      .and_then(|s| s.queue.iter_mut().find(|q| q.id == item_id))
+    else {
+      return;
+    };
+    if !q.uploaded.contains(&destination) {
+      q.uploaded.push(destination);
+    }
+    if !q.published.contains(&destination) {
+      q.published.push(destination);
+    }
+    let line = RecordLine {
+      item: q.id.clone(),
+      code: q.code.clone(),
+      user: q.user.clone(),
+      title: q.title.clone(),
+      destination: destination_name(destination).to_string(),
+      profile_id: profile_id.to_string(),
+      profile_name,
+      url: url.to_string(),
+      at: now(),
+    };
+    record_line(&mut db.record, line);
+  });
+}
+
+/// The same video on the same site from the same profile is one line; a
+/// link that arrives later completes it.
+fn record_line(record: &mut Vec<RecordLine>, line: RecordLine) {
+  if let Some(old) = record.iter_mut().find(|r| {
+    r.item == line.item && r.destination == line.destination && r.profile_id == line.profile_id
+  }) {
+    if old.url.is_empty() {
+      old.url = line.url;
+    }
+    return;
+  }
+  record.push(line);
+  if record.len() > RECORD_MAX {
+    let extra = record.len() - RECORD_MAX;
+    record.drain(..extra);
+  }
+}
+
+/// Takes a video off the list and deletes its file.
+#[tauri::command]
+pub fn multiface_repost_remove(profile_id: String, item_id: String) -> RepostView {
+  let gone = with_db(|db| {
+    let st = db.state.get_mut(&profile_id)?;
+    let i = st.queue.iter().position(|q| q.id == item_id)?;
+    Some(st.queue.remove(i))
+  });
+  if let Some(q) = gone {
+    for f in [q.file, q.thumb_file].into_iter().flatten() {
+      let _ = std::fs::remove_file(f);
+    }
+  }
   multiface_repost_get(profile_id)
+}
+
+/// The extension saw a site open: signed in or not.
+pub fn login_seen(profile_id: &str, site: &str, signed_in: bool) {
+  if !["instagram", "tiktok", "youtube", "facebook"].contains(&site) {
+    return;
+  }
+  with_db(|db| {
+    db.state
+      .entry(profile_id.to_string())
+      .or_default()
+      .logins
+      .insert(
+        site.to_string(),
+        Login {
+          signed_in,
+          at: now(),
+        },
+      );
+  });
 }
 
 /// Picks a title from the three Groq options: it becomes the file name, which
 /// YouTube uses as the title.
-#[tauri::command]
 pub fn multiface_repost_choose_title(
   profile_id: String,
   item_id: String,
@@ -696,558 +563,387 @@ pub fn multiface_repost_choose_title(
   Ok(multiface_repost_get(profile_id))
 }
 
-/// Fetch, pick and prepare now (the app also does this when the profile
-/// launches).
-#[tauri::command]
-pub async fn multiface_repost_refresh(
-  profile_id: String,
-  force_fetch: bool,
-) -> Result<RepostView, String> {
-  run_day(&profile_id, force_fetch).await?;
-  Ok(multiface_repost_get(profile_id))
-}
+// ------------------------------------------------------- the clicked video
 
-/// Prepares every Repost profile in the background: when the app starts and
-/// again whenever a new day begins, so the videos are ready before a profile
-/// is even opened.
-pub fn start_daily() {
-  tauri::async_runtime::spawn(async move {
-    tokio::time::sleep(Duration::from_secs(20)).await;
-    let mut last_day = String::new();
-    loop {
-      if today() != last_day {
-        last_day = today();
-        let ids: Vec<String> = read_db(|db| {
-          db.profiles
-            .iter()
-            .filter(|(_, s)| s.enabled && !s.username.trim().is_empty())
-            .map(|(id, _)| id.clone())
-            .collect()
-        });
-        for id in ids {
-          if crate::profile::ProfileManager::instance()
-            .find_profile(&id)
-            .is_err()
-          {
-            continue;
-          }
-          if let Err(e) = run_day(&id, false).await {
-            log::warn!("Repost daily prep failed profile={id} err=\"{e}\"");
-          }
-          // Spread accounts out a little.
-          tokio::time::sleep(Duration::from_secs(8)).await;
-        }
-      }
-      tokio::time::sleep(Duration::from_secs(600)).await;
-    }
-  });
-}
-
-/// Called when a profile launches: prepares the day's videos in the
-/// background.
-pub fn on_launch(profile: &BrowserProfile) {
-  let id = profile.id.to_string();
-  let enabled = read_db(|db| db.profiles.get(&id).map(|s| s.enabled).unwrap_or(false));
-  if !enabled {
-    return;
-  }
-  tauri::async_runtime::spawn(async move {
-    // Usually already done by the daily preparation; this catches the rest.
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    if let Err(e) = run_day(&id, false).await {
-      log::warn!("Repost day failed profile={id} err=\"{e}\"");
-    }
-  });
-}
-
-// --------------------------------------------------------------- the day
-
-pub(crate) async fn run_day(profile_id: &str, force_fetch: bool) -> Result<(), String> {
-  {
-    let mut b = BUSY.lock().unwrap_or_else(|p| p.into_inner());
-    let set = b.get_or_insert_with(HashSet::new);
-    if !set.insert(profile_id.to_string()) {
-      return Ok(());
-    }
-  }
-  let r = run_day_inner(profile_id, force_fetch).await;
-  with_db(|db| {
-    let st = db.state.entry(profile_id.to_string()).or_default();
-    st.last_error = r.as_ref().err().cloned();
-  });
-  if let Ok(mut b) = BUSY.lock() {
-    if let Some(s) = b.as_mut() {
-      s.remove(profile_id);
-    }
-  }
-  r
-}
-
-async fn run_day_inner(profile_id: &str, force_fetch: bool) -> Result<(), String> {
-  let (mut settings, global, st) = read_db(|db| {
-    (
-      db.profiles.get(profile_id).cloned().unwrap_or_default(),
-      db.global.clone(),
-      db.state.get(profile_id).cloned().unwrap_or_default(),
-    )
-  });
-  settings.username = repost::normalize_username(&settings.username);
-  if settings.username.is_empty() {
-    return Err(err("MULTIFACE_REPOST_NO_USERNAME"));
-  }
-  let folder = folder_for(&global, &settings).ok_or_else(|| err("MULTIFACE_REPOST_NO_FOLDER"))?;
-  let profile = ProfileManager::instance()
-    .find_profile(profile_id)
-    .map_err(|e| e.to_string())?;
-  let http = client_for(&profile)?;
-
-  // 1. Fetch: a full crawl once, then the newest pages every few hours.
-  let new_day = st.last_pick_day != today();
-  let stale = now().saturating_sub(st.last_fetch) > 6 * 3600;
-  if force_fetch || stale || st.items.is_empty() {
-    let pages = if st.crawled_full {
-      DAILY_PAGES
-    } else {
-      FULL_PAGES
-    };
-    let _ = pages;
-    // The app's own requests are refused; the browser reads the account.
-    with_db(|db| {
-      db.state
-        .entry(profile_id.to_string())
-        .or_default()
-        .want_browser_fetch = true
-    });
-    if force_fetch {
-      with_db(|db| {
-        db.state
-          .entry(profile_id.to_string())
-          .or_default()
-          .last_browser_try = 0
-      });
-    }
-    if st.items.is_empty() {
-      return Err(err("MULTIFACE_REPOST_WAIT_BROWSER"));
-    }
-  }
-
-  // 2. Pick the day's videos once a day.
-  if new_day {
-    with_db(|db| {
-      let s = db.state.entry(profile_id.to_string()).or_default();
-      let items: Vec<Item> = s.items.values().cloned().collect();
-      let pending: HashSet<String> = s
-        .queue
-        .iter()
-        .filter(|q| !s.done.contains(&q.id))
-        .map(|q| q.id.clone())
-        .collect();
-      let picks = repost::pick(&items, &settings.rule, &s.done, &pending, now());
-      // Finished items leave the queue; unfinished ones stay as pending.
-      s.queue.retain(|q| !s.done.contains(&q.id));
-      for id in picks {
-        let Some(it) = s.items.get(&id).cloned() else {
-          continue;
-        };
-        let title = repost::title_from_caption(&it.caption, 100);
-        s.queue.push(QueueItem {
-          id: id.clone(),
-          caption: it.caption.clone(),
-          thumb: s.thumbs.get(&id).cloned().unwrap_or_default(),
-          video_url: s.video_urls.get(&id).cloned().unwrap_or_default(),
-          views: it.views,
-          likes: it.likes,
-          posted_at: it.posted_at,
-          duration_s: it.duration_s,
-          picked_day: today(),
-          stage: Stage::Waiting,
-          progress: 0.0,
-          error: None,
-          file: None,
-          titles: vec![title.clone()],
-          title: title.clone(),
-          youtube_description: repost::clean_caption(&it.caption),
-          facebook_title: title,
-          facebook_description: repost::clean_caption(&it.caption),
-          hashtags: repost::hashtags(&it.caption),
-          uploaded: Vec::new(),
-          checker_ok: false,
-          thumb_file: None,
-          browser_download: false,
-        });
-      }
-      s.last_pick_day = today();
-    });
-  }
-
-  // 3. Prepare every item not ready yet.
-  let todo: Vec<QueueItem> = read_db(|db| {
-    db.state
-      .get(profile_id)
-      .map(|s| {
-        s.queue
-          .iter()
-          .filter(|q| q.stage != Stage::Ready && !(q.browser_download && q.stage != Stage::Failed))
-          .cloned()
-          .collect()
-      })
-      .unwrap_or_default()
-  });
-  std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-  for q in todo {
-    if let Err(e) = prepare(profile_id, &settings, &http, &folder, q.clone()).await {
-      log::warn!("Repost item failed profile={profile_id} err=\"{e}\"");
-      update_item(profile_id, &q.id, |x| {
-        x.stage = Stage::Failed;
-        x.error = Some(e.clone());
-      });
-    }
-  }
-  Ok(())
-}
-
-fn client_for(profile: &BrowserProfile) -> Result<reqwest::Client, String> {
-  let mut b = reqwest::Client::builder()
-    .user_agent(UA)
-    .timeout(Duration::from_secs(120))
-    .connect_timeout(Duration::from_secs(20));
-  if let Some(px) = profile
-    .proxy_id
-    .as_deref()
-    .and_then(|id| PROXY_MANAGER.get_proxy_settings_by_id(id))
-  {
-    if crate::xray::is_xray_proxy_type(&px.proxy_type) {
-      return Err(err("MULTIFACE_REPOST_PROXY_UNSUPPORTED"));
-    }
-    let url = ProxyManager::build_proxy_url(&px);
-    b = b.proxy(reqwest::Proxy::all(url).map_err(|e| e.to_string())?);
-  }
-  b.build().map_err(|e| e.to_string())
-}
-
-fn cookie_cache_path(profile_id: &str, domain: &str) -> PathBuf {
-  crate::app_dirs::data_dir()
-    .join("multiface-drive")
-    .join("cookies")
-    .join(format!("{}-{}.dat", profile_id, domain.replace('.', "_")))
-}
-
-const COOKIE_MAGIC: &[u8; 6] = b"MFCKE1";
-
-/// Keeps the newest sign-in cookies of a site for a profile (sealed on this
-/// PC), so fetching works while the browser has its cookie file locked.
-pub fn remember_cookies(profile_id: &str, domain: &str, header: &str) {
-  if header.trim().is_empty() {
-    return;
-  }
-  let path = cookie_cache_path(profile_id, domain);
-  if let Some(dir) = path.parent() {
-    let _ = std::fs::create_dir_all(dir);
-  }
-  let _ = crate::vault::seal(&path, COOKIE_MAGIC, header);
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(default)]
-pub struct AccountCheck {
-  found: bool,
-  username: String,
-  full_name: String,
-  posts: u64,
-  is_private: bool,
-  followed: bool,
-  error: Option<String>,
-  /// What Instagram/TikTok answered, for the log only.
-  #[serde(skip_serializing)]
-  detail: String,
-}
-
-/// Looks the source account up right away, so the person sees it was found.
-#[tauri::command]
-pub async fn multiface_repost_check_account(
-  profile_id: String,
-  source: Source,
-  username: String,
-) -> AccountCheck {
-  // Instagram and TikTok answer the app's own requests with "not found" or
-  // nothing, so the profile's browser looks the account up (see `job`).
-  let _ = source;
-  let user = repost::normalize_username(&username);
-  if user.is_empty() {
-    return AccountCheck {
-      error: Some(err("MULTIFACE_REPOST_NO_USERNAME")),
-      ..Default::default()
-    };
-  }
-  with_db(|db| {
-    let st = db.state.entry(profile_id.clone()).or_default();
-    if let Some(a) = st.account.as_ref().filter(|a| a.username == user) {
-      return a.clone();
-    }
-    if st.check_user != user {
-      st.check_user = user.clone();
-      st.last_check_try = 0;
-    }
-    AccountCheck {
-      username: user,
-      error: Some(err("MULTIFACE_REPOST_CHECK_IN_BROWSER")),
-      ..Default::default()
-    }
-  })
-}
-
-/// The browser's answer for the "Found" line.
-pub fn browser_account(profile_id: &str, mut a: AccountCheck) {
-  a.username = repost::normalize_username(&a.username);
-  if a.found {
-    log::info!(
-      "Repost account found profile={profile_id} posts={}",
-      a.posts
-    );
-  } else {
-    log::warn!(
-      "Repost account not found profile={profile_id} err={} detail=\"{}\"",
-      a.error.as_deref().unwrap_or(""),
-      a.detail.chars().take(200).collect::<String>()
-    );
-  }
-  a.detail.clear();
-  if live(|l| {
-    l.progress
-      .get(profile_id)
-      .is_some_and(|p| p.stage == "checking")
-  }) {
-    clear_browser_progress(profile_id);
-  }
-  with_db(|db| {
-    let st = db.state.entry(profile_id.to_string()).or_default();
-    if st.check_user == a.username {
-      st.check_user.clear();
-    }
-    st.account = Some(a);
-  });
-}
-
-fn store_fetched(profile_id: &str, fetched: Vec<Fetched>) {
-  with_db(|db| {
-    let s = db.state.entry(profile_id.to_string()).or_default();
-    for f in fetched {
-      s.video_urls.insert(f.item.id.clone(), f.video_url);
-      s.thumbs.insert(f.item.id.clone(), f.thumb);
-      s.items.insert(f.item.id.clone(), f.item);
-    }
-    s.crawled_full = true;
-    s.last_fetch = now();
-    s.want_browser_fetch = false;
-  });
-}
-
-/// One post as the profile's extension read it in the browser.
-#[derive(Deserialize)]
-pub struct BrowserItem {
+/// The video the person clicked, as the page gave it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Picked {
   id: String,
   #[serde(default)]
-  posted_at: u64,
-  #[serde(default)]
-  views: u64,
-  #[serde(default)]
-  likes: u64,
-  #[serde(default)]
-  comments: u64,
-  #[serde(default)]
-  shares: u64,
-  #[serde(default)]
-  duration_s: f64,
+  source: Source,
+  code: String,
+  user: String,
   #[serde(default)]
   caption: String,
-  video_url: String,
   #[serde(default)]
-  thumb: String,
+  duration_s: f64,
+  video_url: String,
 }
 
-/// Only when asked (a new account, a new day, the button), and never twice
-/// within a minute: reading the account over and over gets it rate-limited.
-fn wants_browser_read(st: &ProfileState, now: u64) -> bool {
-  st.want_browser_fetch && now.saturating_sub(st.last_browser_try) >= 60
+fn plain_id(id: &str) -> bool {
+  !id.is_empty()
+    && id.len() <= 64
+    && id
+      .chars()
+      .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-/// The browser took a job that reads the account: note when.
-pub fn job_taken(profile_id: &str, job: &Value) {
-  if !job["check"].is_null() {
-    with_db(|db| {
-      db.state
-        .entry(profile_id.to_string())
-        .or_default()
-        .last_check_try = now()
-    });
-  }
-  if !job["fetch"].is_null() {
-    with_db(|db| {
-      db.state
-        .entry(profile_id.to_string())
-        .or_default()
-        .last_browser_try = now()
-    });
-    log::info!("Repost browser read started profile={profile_id}");
-  }
-}
-
-/// Whether a job asks the browser for anything.
-pub fn job_has_work(job: &Value) -> bool {
-  !job["check"].is_null()
-    || !job["fetch"].is_null()
-    || job["downloads"].as_array().is_some_and(|d| !d.is_empty())
-}
-
-/// What the profile's extension should do now in the open browser.
-pub fn browser_job(profile_id: &str) -> Value {
-  read_db(|db| {
-    let st = db.state.get(profile_id);
-    let saved = db.profiles.get(profile_id);
-    let source = saved.map(|s| s.source).unwrap_or_default();
-    let check = st
-      .filter(|x| now().saturating_sub(x.last_check_try) >= 20)
-      .map(|x| x.check_user.clone())
-      .filter(|u| !u.is_empty())
-      .map(|u| serde_json::json!({ "source": source, "username": u }));
-    let Some(s) = saved.filter(|s| s.enabled) else {
-      return serde_json::json!({ "check": check });
-    };
-    let fetch = st.is_some_and(|x| wants_browser_read(x, now()));
-    let downloads: Vec<Value> = st
-      .map(|x| {
-        x.queue
-          .iter()
-          .filter(|q| q.browser_download && q.stage != Stage::Ready && !q.video_url.is_empty())
-          .map(|q| serde_json::json!({ "id": q.id, "url": q.video_url, "thumb": q.thumb }))
-          .collect()
-      })
-      .unwrap_or_default();
-    let pages = if st.map(|x| x.crawled_full).unwrap_or(false) {
-      DAILY_PAGES
-    } else {
-      FULL_PAGES
-    };
-    serde_json::json!({
-      "check": check,
-      "fetch": if fetch && !s.username.trim().is_empty() {
-        serde_json::json!({ "source": s.source, "username": repost::normalize_username(&s.username), "pages": pages })
-      } else { Value::Null },
-      "downloads": downloads,
-    })
+fn is_video_address(source: Source, url: &str) -> bool {
+  url::Url::parse(url).is_ok_and(|u| {
+    u.scheme() == "https"
+      && u
+        .host_str()
+        .is_some_and(|h| repost::is_source_file(source, h))
   })
 }
 
-/// Posts read by the extension; then the day's videos are picked and
-/// prepared.
-pub fn browser_items(profile_id: &str, items: Vec<BrowserItem>) {
-  let fetched: Vec<Fetched> = items
-    .into_iter()
-    .filter(|i| !i.id.is_empty() && !i.video_url.is_empty())
-    .map(|i| Fetched {
-      item: Item {
-        id: i.id,
-        posted_at: i.posted_at,
-        views: i.views,
-        likes: i.likes,
-        comments: i.comments,
-        shares: i.shares,
-        duration_s: i.duration_s,
-        caption: i.caption,
-      },
-      video_url: i.video_url,
-      thumb: i.thumb,
-    })
-    .collect();
-  if fetched.is_empty() {
-    with_db(|db| {
-      db.state
-        .entry(profile_id.to_string())
-        .or_default()
-        .last_error = Some(err("MULTIFACE_REPOST_NOTHING_FOUND"))
-    });
-    return;
+/// Puts the clicked video on the profile's list. `Ok(true)`: the browser
+/// should download it now; `Ok(false)`: it is here already.
+pub fn pick(profile_id: &str, p: Picked) -> Result<bool, String> {
+  let user = repost::normalize_username(&p.user);
+  if !plain_id(&p.id) || !plain_id(&p.code) || user.is_empty() {
+    return Err(err("MULTIFACE_REPOST_NO_VIDEO"));
   }
-  store_fetched(profile_id, fetched);
-  clear_browser_progress(profile_id);
-  let id = profile_id.to_string();
-  tauri::async_runtime::spawn(async move {
-    // Wait for a run already going for this profile, then pick and prepare.
-    for _ in 0..120 {
-      let busy = BUSY
-        .lock()
-        .map(|b| b.as_ref().is_some_and(|s| s.contains(&id)))
-        .unwrap_or(false);
-      if !busy {
-        break;
+  let account = repost::account_key(p.source, &user);
+  if !read_db(|db| db.global.accounts.contains(&account)) {
+    return Err(err("MULTIFACE_REPOST_ACCOUNT_NEW"));
+  }
+  if !is_video_address(p.source, &p.video_url) {
+    return Err(err("MULTIFACE_REPOST_NO_VIDEO"));
+  }
+  let (download, write_text) = with_db(|db| {
+    let st = db.state.entry(profile_id.to_string()).or_default();
+    if let Some(q) = st.queue.iter_mut().find(|q| q.id == p.id) {
+      let here = q.stage == Stage::Ready
+        && q.checker_ok
+        && q.file.as_deref().is_some_and(|f| Path::new(f).is_file());
+      let working = q.stage == Stage::Cleaning;
+      q.video_url = p.video_url.clone();
+      if !here && !working {
+        q.stage = Stage::Waiting;
+        q.progress = 0.0;
+        q.error = None;
+        q.file = None;
       }
-      tokio::time::sleep(Duration::from_secs(2)).await;
+      return (!here && !working, !q.ai_text);
     }
-    if let Err(e) = run_day(&id, false).await {
-      log::warn!("Repost day failed profile={id} err=\"{e}\"");
+    let title = repost::title_from_caption(&p.caption, 100);
+    let text = repost::clean_caption(&p.caption);
+    st.queue.push(QueueItem {
+      id: p.id.clone(),
+      source: p.source,
+      code: p.code.clone(),
+      user: user.clone(),
+      caption: p.caption.clone(),
+      video_url: p.video_url.clone(),
+      duration_s: p.duration_s,
+      picked_at: now(),
+      titles: vec![title.clone()]
+        .into_iter()
+        .filter(|t| !t.is_empty())
+        .collect(),
+      title: title.clone(),
+      youtube_description: text.clone(),
+      facebook_title: title,
+      facebook_description: text,
+      ..Default::default()
+    });
+    // The oldest videos that already went out leave the list first.
+    while st.queue.len() > QUEUE_MAX {
+      let i = st
+        .queue
+        .iter()
+        .position(|q| !q.uploaded.is_empty())
+        .unwrap_or(0);
+      st.queue.remove(i);
+    }
+    (true, true)
+  });
+  log::info!(
+    "Repost picked profile={profile_id} item={} download={download}",
+    p.id
+  );
+  if write_text {
+    let (pid, iid, caption) = (profile_id.to_string(), p.id.clone(), p.caption.clone());
+    tauri::async_runtime::spawn(async move {
+      write_captions(&pid, &iid, &caption).await;
+    });
+  }
+  Ok(download)
+}
+
+/// Titles, description and hashtags from Groq, while the video downloads.
+async fn write_captions(profile_id: &str, item_id: &str, caption: &str) {
+  let settings = read_db(|db| db.profiles.get(profile_id).cloned().unwrap_or_default());
+  let Some(c) = groq_captions(caption, &settings).await else {
+    return;
+  };
+  update_item(profile_id, item_id, |x| {
+    // A title the person already chose stays.
+    if x.title.is_empty() || x.titles.first() == Some(&x.title) {
+      x.title = c.titles.first().cloned().unwrap_or_else(|| x.title.clone());
+    }
+    x.titles = c.titles.clone();
+    x.youtube_description = c.youtube_description.clone();
+    x.facebook_title = c.facebook_title.clone();
+    x.facebook_description = c.facebook_description.clone();
+    x.ai_text = true;
+  });
+}
+
+/// New titles and description for a video, on request.
+pub async fn rewrite(profile_id: &str, item_id: &str) {
+  let caption = read_db(|db| {
+    db.state
+      .get(profile_id)
+      .and_then(|s| s.queue.iter().find(|q| q.id == item_id))
+      .map(|q| q.caption.clone())
+  });
+  if let Some(caption) = caption {
+    write_captions(profile_id, item_id, &caption).await;
+  }
+}
+
+/// How far the browser's download got.
+pub fn download_progress(profile_id: &str, item_id: &str, fraction: f32) {
+  update_item(profile_id, item_id, |x| {
+    if matches!(x.stage, Stage::Waiting | Stage::Downloading) {
+      x.stage = Stage::Downloading;
+      x.progress = fraction.clamp(0.0, 1.0);
     }
   });
 }
 
-/// The extension could not read the account either.
-pub fn browser_fetch_failed(profile_id: &str, reason: &str) {
-  clear_browser_progress(profile_id);
-  log::warn!("Repost browser read failed profile={profile_id} reason={reason}");
-  let code = match reason {
-    "not_signed_in" => "MULTIFACE_REPOST_NOT_SIGNED_IN",
-    "not_found" => "MULTIFACE_REPOST_ACCOUNT_NOT_FOUND",
-    "private" => "MULTIFACE_REPOST_PRIVATE",
-    "empty" => "MULTIFACE_REPOST_NOTHING_FOUND",
-    _ => "MULTIFACE_REPOST_FETCH_BLOCKED",
-  };
-  with_db(|db| {
-    let st = db.state.entry(profile_id.to_string()).or_default();
-    st.last_error = Some(err(code));
-    st.want_browser_fetch = false;
+/// The browser could not download it.
+pub fn download_failed(profile_id: &str, item_id: &str, reason: &str) {
+  log::warn!(
+    "Repost download failed profile={profile_id} item={item_id} reason=\"{}\"",
+    reason.chars().take(120).collect::<String>()
+  );
+  update_item(profile_id, item_id, |x| {
+    x.stage = Stage::Failed;
+    x.error = Some(err("MULTIFACE_REPOST_DOWNLOAD_FAILED"));
   });
+}
+
+fn tmp_dir() -> PathBuf {
+  crate::app_dirs::cache_dir().join("multiface-repost")
+}
+
+/// Whether the profile is waiting for this item's file.
+pub fn expects(profile_id: &str, item_id: &str) -> bool {
+  read_db(|db| {
+    db.state.get(profile_id).is_some_and(|s| {
+      s.queue
+        .iter()
+        .any(|q| q.id == item_id && matches!(q.stage, Stage::Waiting | Stage::Downloading))
+    })
+  })
 }
 
 /// Where a browser-downloaded video is written before cleaning.
-pub fn raw_path(item_id: &str) -> PathBuf {
-  crate::app_dirs::cache_dir()
-    .join("multiface-repost")
-    .join(format!("{}.download", sha_hex(item_id)))
+pub fn raw_path(profile_id: &str, item_id: &str) -> PathBuf {
+  tmp_dir().join(format!(
+    "{}.download",
+    sha_hex(&format!("{profile_id}/{item_id}"))
+  ))
+}
+
+/// Where a preview picture is kept.
+pub fn save_thumb(profile_id: &str, item_id: &str, jpeg: &[u8]) {
+  // JPEG or WebP, as the sites send them.
+  if !(jpeg.starts_with(&[0xff, 0xd8]) || jpeg.starts_with(b"RIFF")) {
+    return;
+  }
+  let _ = std::fs::create_dir_all(tmp_dir());
+  let t = tmp_dir().join(format!("{}.jpg", sha_hex(item_id)));
+  if std::fs::write(&t, jpeg).is_ok() {
+    update_item(profile_id, item_id, |x| {
+      x.thumb_file = Some(t.to_string_lossy().into_owned())
+    });
+  }
 }
 
 /// A video the browser downloaded: clean, check, and make it ready.
-pub fn browser_video_done(profile_id: &str, item_id: &str) {
+pub fn video_received(profile_id: &str, item_id: &str) {
   let pid = profile_id.to_string();
   let iid = item_id.to_string();
+  update_item(&pid, &iid, |x| {
+    x.stage = Stage::Cleaning;
+    x.progress = 1.0;
+  });
   tauri::async_runtime::spawn(async move {
-    let (settings, global, q) = read_db(|db| {
-      (
-        db.profiles.get(&pid).cloned().unwrap_or_default(),
-        db.global.clone(),
-        db.state
-          .get(&pid)
-          .and_then(|s| s.queue.iter().find(|q| q.id == iid).cloned()),
-      )
-    });
-    let (Some(folder), Some(q)) = (folder_for(&global, &settings), q) else {
-      return;
+    let raw = raw_path(&pid, &iid);
+    let r = match read_db(|db| {
+      db.state
+        .get(&pid)
+        .and_then(|s| s.queue.iter().find(|q| q.id == iid).cloned())
+        .map(|q| (folder_for(&db.global, q.source, &q.user), q))
+    }) {
+      Some((folder, q)) => {
+        // Give Groq a moment, so the file is named after the good title.
+        if !q.ai_text && read_db(|db| !db.global.groq_keys.is_empty()) {
+          for _ in 0..40 {
+            let done = read_db(|db| {
+              db.state
+                .get(&pid)
+                .and_then(|s| s.queue.iter().find(|q| q.id == iid))
+                .is_none_or(|q| q.ai_text)
+            });
+            if done {
+              break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+          }
+        }
+        match std::fs::create_dir_all(&folder) {
+          Ok(()) => finish(&pid, &folder, &q, &raw).await,
+          Err(e) => Err(e.to_string()),
+        }
+      }
+      None => Ok(()),
     };
-    let _ = std::fs::create_dir_all(&folder);
-    if let Err(e) = finish(&pid, &folder, &q, &raw_path(&iid)).await {
+    if let Err(e) = r {
+      log::warn!("Repost cleaning failed profile={pid} item={iid} err=\"{e}\"");
       update_item(&pid, &iid, |x| {
         x.stage = Stage::Failed;
         x.error = Some(e.clone());
       });
     }
+    let _ = std::fs::remove_file(&raw);
   });
 }
 
-struct Fetched {
-  item: Item,
-  video_url: String,
-  thumb: String,
+/// Once at app start: a download or cleaning cut off by a restart shows as
+/// failed (one click tries again), and what older versions kept is removed.
+pub fn start() {
+  with_db(|db| {
+    for st in db.state.values_mut() {
+      for q in &mut st.queue {
+        if !matches!(q.stage, Stage::Ready | Stage::Failed) {
+          q.stage = Stage::Failed;
+          q.error = Some(err("MULTIFACE_REPOST_INTERRUPTED"));
+        }
+      }
+    }
+  });
+  // Sign-in cookies the old auto-fetch kept.
+  let _ = std::fs::remove_dir_all(
+    crate::app_dirs::data_dir()
+      .join("multiface-drive")
+      .join("cookies"),
+  );
 }
 
-// ---------------------------------------------------------- prepare a file
+// ---------------------------------------------------------- backup
+
+/// What of Repost travels in the Google backup: settings, the office
+/// accounts, Groq keys and the record. Videos and tokens never do.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Portable {
+  global: Global,
+  profiles: BTreeMap<String, RepostSettings>,
+  groq_keys: Vec<String>,
+  record: Vec<RecordLine>,
+}
+
+/// Always in the same order for the same contents, so two PCs with the same
+/// settings agree that nothing changed.
+pub fn export() -> Portable {
+  let keys = load_keys();
+  read_db(|db| {
+    let mut pairs: Vec<(String, String)> = keys
+      .into_iter()
+      .enumerate()
+      .map(|(i, k)| {
+        let label = db
+          .global
+          .groq_keys
+          .get(i)
+          .map(|g| g.label.clone())
+          .unwrap_or_default();
+        (k, label)
+      })
+      .collect();
+    pairs.sort();
+    let mut accounts = db.global.accounts.clone();
+    accounts.sort();
+    let mut record = db.record.clone();
+    record.sort_by(|a, b| (a.at, &a.item, &a.destination).cmp(&(b.at, &b.item, &b.destination)));
+    Portable {
+      global: Global {
+        root: db.global.root.clone(),
+        groq_model: db.global.groq_model.clone(),
+        groq_keys: pairs
+          .iter()
+          .map(|(_, label)| GroqKey {
+            label: label.clone(),
+            ..Default::default()
+          })
+          .collect(),
+        accounts,
+      },
+      profiles: db
+        .profiles
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect(),
+      groq_keys: pairs.into_iter().map(|(k, _)| k).collect(),
+      record,
+    }
+  })
+}
+
+/// Takes in a backup: as it is when nothing changed here since the last one,
+/// else merged (`merge`), so nothing on this PC is lost.
+pub fn import(p: Portable, merge: bool) {
+  let mut keys = p.groq_keys.clone();
+  let mut labels = p.global.groq_keys.clone();
+  labels.resize(keys.len(), GroqKey::default());
+  if merge {
+    let mine = read_db(|db| db.global.groq_keys.clone());
+    for (i, k) in load_keys().into_iter().enumerate() {
+      if !keys.contains(&k) {
+        keys.push(k);
+        labels.push(mine.get(i).cloned().unwrap_or_default());
+      }
+    }
+  }
+  if let Err(e) = store_keys(&keys) {
+    log::warn!("Backup: Groq keys not stored err=\"{e}\"");
+    return;
+  }
+  with_db(|db| {
+    let mut accounts = p.global.accounts.clone();
+    let mut record = p.record.clone();
+    let mut profiles: HashMap<String, RepostSettings> = p.profiles.into_iter().collect();
+    if merge {
+      for a in std::mem::take(&mut db.global.accounts) {
+        if !accounts.contains(&a) {
+          accounts.push(a);
+        }
+      }
+      for r in std::mem::take(&mut db.record) {
+        record_line(&mut record, r);
+      }
+      record.sort_by_key(|r| r.at);
+      for (id, s) in std::mem::take(&mut db.profiles) {
+        profiles.entry(id).or_insert(s);
+      }
+    }
+    db.global = Global {
+      root: p.global.root,
+      groq_model: p.global.groq_model,
+      groq_keys: labels,
+      accounts,
+    };
+    db.profiles = profiles;
+    db.record = record;
+  });
+}
+
+// ---------------------------------------------------------- clean the file
 
 fn unique_stem(dir: &Path, stem: &str, keep: &Path) -> String {
   let mut s = stem.to_string();
@@ -1262,98 +958,9 @@ fn unique_stem(dir: &Path, stem: &str, keep: &Path) -> String {
   }
 }
 
-async fn prepare(
-  profile_id: &str,
-  settings: &RepostSettings,
-  http: &reqwest::Client,
-  folder: &Path,
-  q: QueueItem,
-) -> Result<(), String> {
-  if q.video_url.is_empty() {
-    return Err(err("MULTIFACE_REPOST_NO_VIDEO"));
-  }
-  // Captions first (quick, and the file is named after the title).
-  if q.titles.len() < 2 {
-    if let Some(c) = groq_captions(&q.caption, settings).await {
-      update_item(profile_id, &q.id, |x| {
-        x.titles = c.titles.clone();
-        x.title = c.titles.first().cloned().unwrap_or_else(|| x.title.clone());
-        x.youtube_description = c.youtube_description.clone();
-        x.facebook_title = c.facebook_title.clone();
-        x.facebook_description = c.facebook_description.clone();
-      });
-    }
-  }
-  // Download to a temporary name outside the folder people look at.
-  update_item(profile_id, &q.id, |x| {
-    x.stage = Stage::Downloading;
-    x.progress = 0.0;
-    x.error = None;
-  });
-  let tmp_dir = crate::app_dirs::cache_dir().join("multiface-repost");
-  std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
-  let raw = tmp_dir.join(format!("{}.download", sha_hex(&q.id)));
-  let referer = if q.id.starts_with("tt_") {
-    "https://www.tiktok.com/"
-  } else {
-    "https://www.instagram.com/"
-  };
-  let resp = http
-    .get(&q.video_url)
-    .header("referer", referer)
-    .send()
-    .await;
-  let mut resp = match resp {
-    Ok(r) if r.status().is_success() => r,
-    _ => {
-      // The open browser downloads it instead.
-      let _ = std::fs::remove_file(&raw);
-      update_item(profile_id, &q.id, |x| {
-        x.browser_download = true;
-        x.stage = Stage::Waiting;
-        x.error = None;
-      });
-      return Ok(());
-    }
-  };
-  let total = resp.content_length().unwrap_or(0);
-  let mut got: u64 = 0;
-  {
-    use std::io::Write;
-    let mut f = std::fs::File::create(&raw).map_err(|e| e.to_string())?;
-    let mut last = 0.0f32;
-    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
-      f.write_all(&chunk).map_err(|e| e.to_string())?;
-      got += chunk.len() as u64;
-      if total > 0 {
-        let p = got as f32 / total as f32;
-        if p - last > 0.02 {
-          last = p;
-          update_item(profile_id, &q.id, |x| x.progress = p);
-        }
-      }
-    }
-  }
-
-  if !q.thumb.is_empty() {
-    if let Ok(r) = http.get(&q.thumb).header("referer", referer).send().await {
-      if let Ok(b) = r.bytes().await {
-        let t = tmp_dir.join(format!("{}.jpg", sha_hex(&q.id)));
-        if std::fs::write(&t, &b).is_ok() {
-          update_item(profile_id, &q.id, |x| {
-            x.thumb_file = Some(t.to_string_lossy().into_owned())
-          });
-        }
-      }
-    }
-  }
-
-  finish(profile_id, folder, &q, &raw).await
-}
-
 /// Cleans a downloaded video, checks it, and puts it in the folder as ready.
 async fn finish(profile_id: &str, folder: &Path, q: &QueueItem, raw: &Path) -> Result<(), String> {
-  let tmp_dir = crate::app_dirs::cache_dir().join("multiface-repost");
+  let tmp_dir = tmp_dir();
   let title = read_db(|db| {
     db.state
       .get(profile_id)
@@ -1362,16 +969,13 @@ async fn finish(profile_id: &str, folder: &Path, q: &QueueItem, raw: &Path) -> R
       .unwrap_or_default()
   });
   // Clean, then check: a file the checker fails never reaches the folder.
-  update_item(profile_id, &q.id, |x| {
-    x.stage = Stage::Cleaning;
-    x.progress = 1.0;
-  });
   let ffmpeg = ensure_ffmpeg().await?;
   let ffprobe = ffmpeg_path("ffprobe");
   let stem = unique_stem(folder, &repost::file_stem(&title, &q.id), Path::new(""));
   let out = folder.join(format!("{stem}.mp4"));
+  // MP4 keeps whole seconds; anything finer would never match in the check.
   let creation = chrono::Utc::now()
-    .format("%Y-%m-%dT%H:%M:%S%.6fZ")
+    .format("%Y-%m-%dT%H:%M:%S.000000Z")
     .to_string();
   let codec = probe_codec(&ffprobe, raw);
   let staged = tmp_dir.join(format!("{}.mp4", sha_hex(&q.id)));
@@ -1537,26 +1141,38 @@ fn probe_codec(ffprobe: &Path, file: &Path) -> Option<String> {
 
 // ----------------------------------------------------------------- ffmpeg
 
-fn ffmpeg_path(name: &str) -> PathBuf {
-  let exe = if cfg!(windows) {
+fn exe_name(name: &str) -> String {
+  if cfg!(windows) {
     format!("{name}.exe")
   } else {
     name.to_string()
-  };
-  crate::app_dirs::data_dir()
-    .join("multiface-tools")
-    .join(exe)
+  }
 }
 
-/// ffmpeg from gyan.dev (the build ffmpeg.org links for Windows), checked
-/// against its published SHA-256. Other systems use the one on PATH.
-async fn ensure_ffmpeg() -> Result<PathBuf, String> {
-  let ffmpeg = ffmpeg_path("ffmpeg");
-  if ffmpeg.exists() && ffmpeg_path("ffprobe").exists() {
-    return Ok(ffmpeg);
+/// The copy the installer brings, next to the app; else one downloaded
+/// earlier (or about to be).
+fn ffmpeg_path(name: &str) -> PathBuf {
+  let bundled = std::env::current_exe()
+    .ok()
+    .and_then(|e| e.parent().map(|d| d.join("ffmpeg").join(exe_name(name))));
+  if let Some(b) = bundled.filter(|b| b.is_file()) {
+    return b;
   }
   if !cfg!(windows) {
-    return Ok(PathBuf::from("ffmpeg"));
+    // Other systems use the one on PATH.
+    return PathBuf::from(name);
+  }
+  crate::app_dirs::data_dir()
+    .join("multiface-tools")
+    .join(exe_name(name))
+}
+
+/// Normally the installer's copy. Without it: ffmpeg from gyan.dev (the build
+/// ffmpeg.org links for Windows), checked against its published SHA-256. Other systems use the one on PATH.
+async fn ensure_ffmpeg() -> Result<PathBuf, String> {
+  let ffmpeg = ffmpeg_path("ffmpeg");
+  if !cfg!(windows) || (ffmpeg.exists() && ffmpeg_path("ffprobe").exists()) {
+    return Ok(ffmpeg);
   }
   let base = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
   let http = reqwest::Client::new();
@@ -1668,8 +1284,8 @@ async fn groq_captions(caption: &str, s: &RepostSettings) -> Option<Captions> {
   let prompt = format!(
     "You write titles and descriptions for re-posting a short video from the channel owner's own Instagram/TikTok to their YouTube and Facebook.\n\
      Channel style: {style}. Write in {lang}.\n\
-     Rules: no Instagram/TikTok wording (no 'link in bio', no @mentions, no #fyp). Titles under 90 characters, clear, searchable, no clickbait lies, no emojis spam (max 1). Keep useful hashtags only at the end of descriptions (max 5).\n\
-     Answer only JSON: {{\"titles\":[3 different YouTube titles],\"youtube_description\":\"...\",\"facebook_title\":\"...\",\"facebook_description\":\"...\"}}\n\n\
+     Rules: no Instagram/TikTok wording (no 'link in bio', no @mentions, no #fyp). Titles under 90 characters, clear, searchable, no clickbait lies, no emojis spam (max 1). No hashtags inside titles or descriptions; put 5 to 8 relevant, searchable ones in \"hashtags\". Never invent facts, names, dates or links that are not in the caption.\n\
+     Answer only JSON: {{\"titles\":[3 different YouTube titles],\"youtube_description\":\"...\",\"facebook_title\":\"...\",\"facebook_description\":\"...\",\"hashtags\":[\"#...\"]}}\n\n\
      Caption:\n{clean}"
   );
   for (i, key) in keys.iter().enumerate() {
@@ -1769,15 +1385,28 @@ async fn groq_captions(caption: &str, s: &RepostSettings) -> Option<Captions> {
         .trim()
         .to_string()
     };
+    let mut tags: Vec<String> = j
+      .get("hashtags")
+      .and_then(|t| t.as_array())
+      .into_iter()
+      .flatten()
+      .filter_map(|t| t.as_str())
+      .map(str::to_string)
+      .collect();
+    if tags.is_empty() {
+      tags = repost::hashtags(caption);
+    }
     return Some(Captions {
       facebook_title: Some(s("facebook_title"))
         .filter(|x| !x.is_empty())
         .unwrap_or_else(|| titles[0].clone()),
       youtube_description: Some(s("youtube_description"))
         .filter(|x| !x.is_empty())
+        .map(|d| repost::with_hashtags(&d, &tags, 8))
         .unwrap_or_else(|| clean.clone()),
       facebook_description: Some(s("facebook_description"))
         .filter(|x| !x.is_empty())
+        .map(|d| repost::with_hashtags(&d, &tags, 8))
         .unwrap_or_else(|| clean.clone()),
       titles,
     });
@@ -1785,102 +1414,61 @@ async fn groq_captions(caption: &str, s: &RepostSettings) -> Option<Captions> {
   None
 }
 
-/// A preview picture as a data URL; only files in MultiFace's own cache.
-#[tauri::command]
-pub fn multiface_repost_thumb(path: String) -> Option<String> {
-  use base64::Engine as _;
-  let p = PathBuf::from(&path);
-  let cache = crate::app_dirs::cache_dir().join("multiface-repost");
-  if !p.starts_with(&cache) || p.extension().and_then(|e| e.to_str()) != Some("jpg") {
-    return None;
-  }
-  let bytes = std::fs::read(p).ok()?;
-  Some(format!(
-    "data:image/jpeg;base64,{}",
-    base64::engine::general_purpose::STANDARD.encode(bytes)
-  ))
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
 
-  // The exact shapes the extension sends (from a run in Chrome).
+  // The exact shape the extension sends (from a run in Chrome).
   #[test]
-  fn browser_messages_parse() {
-    let a: AccountCheck = serde_json::from_str(
-      r#"{"username":"naimat_majeed","followed":false,"found":true,"full_name":"Naimat","id":"17841400000000001","is_private":false,"posts":0,"detail":"users/web_profile_info/=404 search/topsearch/=200","error":null}"#,
+  fn picked_parses_and_checks_its_address() {
+    let p: Picked = serde_json::from_str(
+      r##"{"id":"ig_300000000000000001","code":"DAbc_1-x","user":"scholarshippost","caption":"New #ai","duration_s":12.5,"video_url":"https://scontent.cdninstagram.com/v/x.mp4","thumb":""}"##,
     )
     .unwrap();
-    assert!(a.found && a.error.is_none());
-    let bad: AccountCheck = serde_json::from_str(
-      r#"{"username":"x","error":"{\"code\":\"MULTIFACE_REPOST_ACCOUNT_NOT_FOUND\"}"}"#,
-    )
-    .unwrap();
-    assert!(!bad.found);
-    let items: Vec<BrowserItem> = serde_json::from_str(
-      r#"[{"caption":"post 0 #fun","comments":1,"duration_s":12.5,"id":"ig_300000000000000001","likes":5,"posted_at":1797000000,"thumb":"https://x/t.jpg","video_url":"https://x/v.mp4","views":0}]"#,
-    )
-    .unwrap();
-    assert_eq!(items[0].id, "ig_300000000000000001");
-    let p: BrowserProgress =
-      serde_json::from_str(r#"{"stage":"reading","done":1,"total":2,"posts":3}"#).unwrap();
-    assert_eq!((p.done, p.total, p.posts), (1, 2, 3));
-    let d: BrowserProgress =
-      serde_json::from_str(r#"{"stage":"downloading","item":"ig_1","done":266091,"total":300000}"#)
-        .unwrap();
-    assert_eq!(d.item, "ig_1");
+    assert!(plain_id(&p.id) && plain_id(&p.code));
+    assert!(is_video_address(Source::Instagram, &p.video_url));
+    assert!(is_video_address(
+      Source::Instagram,
+      "https://instagram.fkhi1-1.fna.fbcdn.net/v/a.mp4"
+    ));
+    assert!(!is_video_address(
+      Source::Instagram,
+      "https://evil.com/cdninstagram.com/v.mp4"
+    ));
+    assert!(!is_video_address(
+      Source::Instagram,
+      "http://scontent.cdninstagram.com/v.mp4"
+    ));
+    assert!(!plain_id("../x"));
   }
 
   #[test]
-  fn reads_only_when_asked_and_not_in_a_loop() {
-    let mut st = ProfileState::default();
-    assert!(
-      !wants_browser_read(&st, 1000),
-      "no items alone is no reason"
-    );
-    st.want_browser_fetch = true;
-    assert!(wants_browser_read(&st, 1000));
-    st.last_browser_try = 990;
-    assert!(!wants_browser_read(&st, 1000), "not again within a minute");
-    assert!(wants_browser_read(&st, 1050));
-  }
-
-  #[test]
-  fn job_work_detection() {
-    assert!(!job_has_work(&serde_json::json!({ "check": null })));
-    assert!(!job_has_work(
-      &serde_json::json!({ "check": null, "fetch": null, "downloads": [] })
-    ));
-    assert!(job_has_work(
-      &serde_json::json!({ "check": { "username": "a" } })
-    ));
-    assert!(job_has_work(
-      &serde_json::json!({ "downloads": [{ "id": "x" }] })
-    ));
-  }
-
-  #[test]
-  fn progress_reads_the_queue() {
-    let mut st = ProfileState::default();
-    let pv = progress_view("p-none", &st, true);
-    assert_eq!(pv.stage, "idle");
-    st.want_browser_fetch = true;
-    assert_eq!(progress_view("p-none", &st, true).stage, "open_profile");
-    let item = |stage: Stage, progress: f32| QueueItem {
-      stage,
-      progress,
+  fn record_keeps_one_line_and_takes_a_late_link() {
+    let line = |url: &str| RecordLine {
+      item: "ig_1".into(),
+      destination: "youtube".into(),
+      profile_id: "p".into(),
+      url: url.into(),
       ..Default::default()
     };
-    st.queue = vec![
-      item(Stage::Ready, 1.0),
-      item(Stage::Downloading, 0.5),
-      item(Stage::Waiting, 0.0),
-    ];
-    let pv = progress_view("p-none", &st, true);
-    assert_eq!((pv.stage.as_str(), pv.done, pv.total), ("preparing", 1, 3));
-    assert!(pv.percent > 40 && pv.percent < 100);
-    st.queue = vec![item(Stage::Ready, 1.0)];
-    assert_eq!(progress_view("p-none", &st, true).percent, 100);
+    let mut r = Vec::new();
+    record_line(&mut r, line(""));
+    record_line(&mut r, line("https://youtu.be/abc"));
+    record_line(&mut r, line("https://youtu.be/other"));
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].url, "https://youtu.be/abc");
+  }
+
+  // A file written by 2.0.8 still opens: the token must survive.
+  #[test]
+  fn old_database_still_opens() {
+    let old = r#"{"global":{"root":"","groq_keys":[{"label":"Key 1","resting_until":0,"last_error":null}],"groq_model":"","shortcut":""},
+      "profiles":{"p":{"enabled":true,"source":"instagram","username":"recode_mind_","youtube":true,"facebook":true,"rule":{"per_day":3},"style":"x","language":""}},
+      "state":{"p":{"check_user":"","account":null,"items":{},"queue":[{"id":"ig_1","caption":"c","thumb":"","video_url":"u","views":1,"likes":1,"posted_at":1,"duration_s":1.0,"picked_day":"d","stage":"ready","progress":1.0,"error":null,"file":null,"titles":[],"title":"t","youtube_description":"","facebook_title":"","facebook_description":"","hashtags":[],"uploaded":["youtube"],"checker_ok":true}],"done":[],"token":"0123456789012345678901234567890123456789"}}}"#;
+    let db: Db = serde_json::from_str(old).unwrap();
+    assert_eq!(db.state["p"].token.len(), 40);
+    assert_eq!(db.state["p"].queue[0].uploaded, vec![Destination::Youtube]);
+    assert_eq!(db.profiles["p"].style, "x");
+    assert_eq!(db.global.groq_keys.len(), 1);
   }
 }

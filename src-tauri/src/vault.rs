@@ -145,6 +145,20 @@ pub fn seal(file: &Path, magic: &[u8; 6], secret: &str) -> Result<(), String> {
   seal_with(file, magic, secret, &key)
 }
 
+/// Seal `secret` under a key other PCs of the same person also have (the
+/// Google backup's), instead of this installation's.
+pub fn seal_shared(file: &Path, magic: &[u8; 6], secret: &str, key: &str) -> Result<(), String> {
+  seal_with(file, magic, secret, key.as_bytes())
+}
+
+/// Read back a secret written by `seal_shared`. Missing, damaged or sealed
+/// under another key: `None`.
+pub fn open_shared(file: &Path, magic: &[u8; 6], key: &str) -> Option<String> {
+  let data = std::fs::read(file).ok()?;
+  let sealed = parse(&data, magic).ok()??;
+  unseal(&sealed, key.as_bytes()).ok()?
+}
+
 fn seal_with(file: &Path, magic: &[u8; 6], secret: &str, material: &[u8]) -> Result<(), String> {
   if let Some(parent) = file.parent() {
     std::fs::create_dir_all(parent).map_err(|e| format!("Failed to create directory: {e}"))?;
