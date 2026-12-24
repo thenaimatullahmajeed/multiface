@@ -406,7 +406,7 @@ final class Engine {
             String audio = m.getString("audio");
             if (!audio.isEmpty()) fetch(j, audio, sound, part.length());
             j.state = "cleaning";
-            Gallery.join(part, audio.isEmpty() ? null : sound, whole);
+            Joiner.join(part, audio.isEmpty() ? null : sound, whole);
             ready = whole;
           } catch (Exception e) {
             // The two parts would not go together: Instagram's ready-made file.

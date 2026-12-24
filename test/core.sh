@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 W=$(mktemp -d)
 P=src/com/naimat/multiface/save
-javac -d "$W/c" $P/Links.java $P/Captions.java $P/Mp4Cleaner.java $P/ImageCleaner.java test/CoreTest.java
+javac -d "$W/c" $P/Links.java $P/Captions.java $P/Mp4Cleaner.java $P/ImageCleaner.java $P/Joiner.java test/CoreTest.java
 run() { java -cp "$W/c" CoreTest "$@"; }
 run text
 
@@ -31,6 +31,31 @@ for f in end.mp4 start.mp4 fragment.mp4 phone.mov; do
   if grep -qa Secret "$W/$f"; then echo "FAIL $f still tells its source"; exit 1; fi
   ffprobe -v error -show_format -show_streams "$W/$f" | grep "TAG:" | sort -u
   if ffprobe -v error -show_format -show_streams "$W/$f" | grep -qE "TAG:(location|title|comment|make|model)|2020-01"; then exit 1; fi
+done
+
+# Picture and sound kept apart, as the sharpest copies are: every frame, every
+# piece of sound and their timing must be the same after joining.
+frames() { ffmpeg -v error -i "$1" -map "0:$2" -c copy -f framemd5 - | grep -v '^#' | awk -F, '{print $6}'; }
+drawn() { ffmpeg -v error -i "$1" -map 0:v -fps_mode passthrough -f framemd5 - | grep -v '^#' | awk -F, '{print $NF}'; }
+for how in "libx264 +frag_keyframe+empty_moov+default_base_moof" "libx265 +dash+frag_keyframe" "libx264 +dash+frag_keyframe+negative_cts_offsets"; do
+  set -- $how
+  ffmpeg -v error -y -f lavfi -i testsrc2=s=360x640:d=7:r=30 -f lavfi -i "sine=d=7:b=2" -c:v "$1" -g 48 -pix_fmt yuv420p -c:a aac "$W/both.mp4" 2>/dev/null
+  ffmpeg -v error -y -i "$W/both.mp4" -an -c copy -movflags "$2" "$W/v.mp4"
+  ffmpeg -v error -y -i "$W/both.mp4" -vn -c copy -movflags "$2" "$W/s.mp4"
+  rm -f "$W/j.mp4"; run join "$W/v.mp4" "$W/s.mp4" "$W/j.mp4"
+  cmp <(frames "$W/both.mp4" v) <(frames "$W/j.mp4" v); cmp <(frames "$W/both.mp4" a) <(frames "$W/j.mp4" a)
+  cmp <(drawn "$W/both.mp4") <(drawn "$W/j.mp4")
+  python3 - "$W/v.mp4" "$W/s.mp4" "$W/j.mp4" <<'EOF'
+import json, subprocess, sys
+def at(f, k):
+    o = subprocess.run(["ffprobe", "-v", "error", "-select_streams", k, "-show_entries", "packet=pts_time", "-of", "json", f], capture_output=True, text=True).stdout
+    return sorted(float(p["pts_time"]) for p in json.loads(o)["packets"])
+for k, part in ("v", sys.argv[1]), ("a", sys.argv[2]):
+    a, b = at(part, k), at(sys.argv[3], k)
+    assert len(a) == len(b) and max(abs(x - y) for x, y in zip(a, b)) < 0.002, (k, a[:3], b[:3], a[-1], b[-1])
+EOF
+  run mp4 "$W/j.mp4" "$NOW"
+  echo "ok   joined $how: every frame, sound and timing the same"
 done
 
 python3 - "$W" <<'EOF'

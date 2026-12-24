@@ -1,5 +1,6 @@
 import com.naimat.multiface.save.Captions;
 import com.naimat.multiface.save.ImageCleaner;
+import com.naimat.multiface.save.Joiner;
 import com.naimat.multiface.save.Links;
 import com.naimat.multiface.save.Mp4Cleaner;
 import java.io.File;
@@ -21,6 +22,10 @@ public class CoreTest {
       if (Mp4Cleaner.check(f, now).isEmpty()) throw new AssertionError("nothing to clean in " + f);
       Mp4Cleaner.clean(f, now);
       is("nothing left in " + f.getName(), Mp4Cleaner.check(f, now), List.of());
+      return;
+    }
+    if (a[0].equals("join")) {
+      Joiner.join(new File(a[1]), a[2].isEmpty() ? null : new File(a[2]), new File(a[3]));
       return;
     }
     if (a[0].equals("image")) {

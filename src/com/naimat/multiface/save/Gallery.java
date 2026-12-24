@@ -5,11 +5,9 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
-import android.media.MediaMuxer;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -21,10 +19,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -132,52 +128,6 @@ final class Gallery {
   private static void copy(InputStream in, OutputStream out) throws IOException {
     byte[] b = new byte[64 * 1024];
     for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
-  }
-
-  /** Puts picture and sound in one file as they are, nothing is squeezed again. */
-  static void join(File video, File audio, File to) throws IOException {
-    MediaMuxer out = new MediaMuxer(to.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-    List<MediaExtractor> in = new ArrayList<>();
-    try {
-      List<Integer> track = new ArrayList<>();
-      for (File f : audio == null ? List.of(video) : List.of(video, audio)) {
-        MediaExtractor x = new MediaExtractor();
-        in.add(x);
-        x.setDataSource(f.getPath());
-        String kind = f == video ? "video/" : "audio/";
-        int n = 0;
-        while (n < x.getTrackCount()
-            && !String.valueOf(x.getTrackFormat(n).getString(MediaFormat.KEY_MIME)).startsWith(kind)) n++;
-        if (n == x.getTrackCount()) throw new IOException("No " + kind + " in the file");
-        x.selectTrack(n);
-        track.add(out.addTrack(x.getTrackFormat(n)));
-      }
-      out.start();
-      ByteBuffer b = ByteBuffer.allocateDirect(8 * 1024 * 1024);
-      MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-      while (true) {
-        // The earliest piece next, so picture and sound lie side by side.
-        int next = -1;
-        for (int i = 0; i < in.size(); i++) {
-          long t = in.get(i).getSampleTime();
-          if (t >= 0 && (next < 0 || t < in.get(next).getSampleTime())) next = i;
-        }
-        if (next < 0) break;
-        MediaExtractor x = in.get(next);
-        int size = x.readSampleData(b, 0);
-        if (size < 0) break;
-        boolean key = (x.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0;
-        info.set(0, size, x.getSampleTime(), key ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
-        out.writeSampleData(track.get(next), b, info);
-        x.advance();
-      }
-      out.stop();
-    } catch (IllegalStateException | IllegalArgumentException e) {
-      throw new IOException("Could not join picture and sound", e);
-    } finally {
-      for (MediaExtractor x : in) x.release();
-      out.release();
-    }
   }
 
   private static int[] size(File f, boolean video) {
