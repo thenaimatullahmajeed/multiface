@@ -5,20 +5,38 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.OpenableColumns;
+import android.util.Log;
 import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.mozilla.geckoview.AllowOrDeny;
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoRuntime;
@@ -26,6 +44,7 @@ import org.mozilla.geckoview.GeckoSession;
 import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
 import org.mozilla.geckoview.StorageController;
+import org.mozilla.geckoview.WebExtension;
 import org.mozilla.geckoview.WebRequestError;
 
 /**
@@ -36,6 +55,7 @@ public final class MainActivity extends Activity {
   private static final String HOME = "https://studio.youtube.com/";
   private static final Pattern CHANNEL =
       Pattern.compile("^https://studio\\.youtube\\.com/channel/(UC[\\w-]{22})");
+  private static final String UPLOAD = "/videos/upload?d=ud";
   private static final int PICK = 7;
 
   private static GeckoRuntime runtime;
@@ -47,8 +67,18 @@ public final class MainActivity extends Activity {
   private final TextView[] tabs = new TextView[4];
   private boolean canGoBack;
   private String url = "";
-  /** The video another app sent, until Studio asks for a file. */
-  private Uri video;
+  private GeckoView page;
+  private String home = HOME;
+  /** Counts the shared videos; a newer one takes the place of an older one. */
+  private int turn;
+  /** A shared video is on its way to Studio. */
+  private boolean waiting;
+  /** That video, copied to where the page may read it; null until then. */
+  private File video;
+  private WebExtension.Port port;
+  private long pressed;
+  private final Handler main = new Handler(Looper.getMainLooper());
+  private final ExecutorService work = Executors.newSingleThreadExecutor();
   private GeckoSession.PromptDelegate.FilePrompt asked;
   private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> answer;
 
@@ -70,7 +100,7 @@ public final class MainActivity extends Activity {
     note.setTextColor(Color.parseColor("#14162A"));
     note.setVisibility(View.GONE);
     root.addView(note);
-    GeckoView page = new GeckoView(this);
+    page = new GeckoView(this);
     page.coverUntilFirstPaint(getColor(R.color.ground));
     root.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
     root.addView(bar(), new LinearLayout.LayoutParams(-1, dp(60)));
@@ -89,13 +119,37 @@ public final class MainActivity extends Activity {
     session.setPromptDelegate(new Prompts());
     session.open(runtime);
     page.setSession(session);
-    if (!take(getIntent())) session.loadUri(HOME);
+    if (BuildConfig.DEBUG && getIntent().hasExtra("check")) home = getIntent().getStringExtra("check");
+    work.execute(() -> empty(new File(getCacheDir(), "video")));
+    boolean shared = state == null && take(getIntent());
+    runtime
+        .getWebExtensionController()
+        .ensureBuiltIn("resource://android/assets/studio/", "studio@naimat")
+        .accept(
+            x -> {
+              session.getWebExtensionController().setMessageDelegate(x, new Helper(), "studio");
+              start(shared);
+            },
+            e -> start(shared));
+  }
+
+  private void start(boolean shared) {
+    if (shared) go(UPLOAD);
+    else session.loadUri(home);
+  }
+
+  @Override
+  protected void onDestroy() {
+    main.removeCallbacksAndMessages(null);
+    work.shutdown();
+    session.close();
+    super.onDestroy();
   }
 
   @Override
   protected void onNewIntent(Intent i) {
     super.onNewIntent(i);
-    take(i);
+    if (take(i)) go(UPLOAD);
   }
 
   /** A video shared from MultiFace Save or the Gallery. */
@@ -103,10 +157,131 @@ public final class MainActivity extends Activity {
     if (!Intent.ACTION_SEND.equals(i.getAction())) return false;
     Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
     if (u == null) return false;
-    video = u;
-    say("Video for Office " + BuildConfig.OFFICE + " is here. Press Select files, it goes in by itself.");
-    go("/videos/upload?d=ud");
+    int mine = ++turn;
+    waiting = true;
+    video = null;
+    say("Getting the video ready for Office " + BuildConfig.OFFICE + "...");
+    copy(
+        u,
+        f -> {
+          if (mine != turn) return;
+          if (f == null) {
+            waiting = false;
+            say("This video could not be read. Share it again.");
+            return;
+          }
+          video = f;
+          say("Putting the video into Studio...");
+          if (answer != null) give();
+          else look(true);
+        });
     return true;
+  }
+
+  // -------------------------------------------------------------- the video
+
+  /** The page can only read a plain file, so the video is copied first. */
+  private void copy(Uri from, Consumer<File> done) {
+    work.execute(
+        () -> {
+          File to = null;
+          try {
+            File dir = new File(getCacheDir(), "video/" + System.nanoTime());
+            if (!dir.mkdirs()) throw new IOException("No room");
+            File f = new File(dir, name(from));
+            try (InputStream in = getContentResolver().openInputStream(from);
+                OutputStream out = new FileOutputStream(f)) {
+              if (in == null) throw new IOException("Not there");
+              byte[] b = new byte[256 * 1024];
+              for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+            }
+            if (f.length() > 0) to = f;
+          } catch (IOException | RuntimeException e) {
+            Log.w("Studio", "copy", e);
+          }
+          File got = to;
+          main.post(() -> done.accept(got));
+        });
+  }
+
+  private String name(Uri u) {
+    String name = null;
+    try (Cursor c = getContentResolver().query(u, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+      if (c != null && c.moveToFirst()) name = c.getString(0);
+    } catch (RuntimeException e) {
+      Log.w("Studio", "name", e);
+    }
+    name = name == null ? "" : name.replaceAll("[/\\\\:*?\"<>|\\x00-\\x1f]", " ").trim();
+    return name.isEmpty() || name.startsWith(".") ? "video.mp4" : name;
+  }
+
+  private static void empty(File dir) {
+    File[] all = dir.listFiles();
+    if (all == null) return;
+    for (File f : all) {
+      if (f.isDirectory()) empty(f);
+      f.delete();
+    }
+  }
+
+  /** Studio has asked for a file and the shared video is there. */
+  private void give() {
+    GeckoResult<GeckoSession.PromptDelegate.PromptResponse> a = answer;
+    GeckoSession.PromptDelegate.FilePrompt p = asked;
+    File f = video;
+    answer = null;
+    asked = null;
+    video = null;
+    waiting = false;
+    look(false);
+    say("The video is in. Keep this app open until the upload is finished.");
+    a.complete(p.confirm(this, Uri.fromFile(f)));
+  }
+
+  /** Asks the page where its "Select files" button is, or to stop looking. */
+  private void look(boolean on) {
+    if (port == null) return;
+    try {
+      port.postMessage(new JSONObject().put("look", on));
+    } catch (JSONException e) {
+      Log.w("Studio", "look", e);
+    }
+  }
+
+  /** Presses the button in the page, like a finger. */
+  private void press(float x, float y) {
+    long now = SystemClock.uptimeMillis();
+    if (!waiting || video == null || answer != null || now - pressed < 4000) return;
+    if (x < 0 || y < 0 || x > page.getWidth() || y > page.getHeight()) return;
+    pressed = now;
+    touch(now, MotionEvent.ACTION_DOWN, x, y);
+    main.postDelayed(() -> touch(now, MotionEvent.ACTION_UP, x, y), 70);
+  }
+
+  private void touch(long from, int what, float x, float y) {
+    MotionEvent e = MotionEvent.obtain(from, SystemClock.uptimeMillis(), what, x, y, 0);
+    e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+    page.dispatchTouchEvent(e);
+    e.recycle();
+  }
+
+  private final class Helper implements WebExtension.MessageDelegate, WebExtension.PortDelegate {
+    @Override
+    public void onConnect(WebExtension.Port p) {
+      port = p;
+      p.setDelegate(this);
+      if (waiting && video != null) look(true);
+    }
+
+    @Override
+    public void onPortMessage(Object m, WebExtension.Port p) {
+      if (p == port && m instanceof JSONObject o) press((float) o.optDouble("x", -1), (float) o.optDouble("y", -1));
+    }
+
+    @Override
+    public void onDisconnect(WebExtension.Port p) {
+      if (p == port) port = null;
+    }
   }
 
   // ------------------------------------------------------------- the screen
@@ -167,7 +342,7 @@ public final class MainActivity extends Activity {
     m.setOnMenuItemClickListener(
         i -> {
           switch (i.getItemId()) {
-            case 1 -> session.loadUri(HOME);
+            case 1 -> session.loadUri(home);
             case 2 -> session.reload();
             case 3 -> {
               saved.edit().putBoolean("phone", !saved.getBoolean("phone", false)).apply();
@@ -194,7 +369,7 @@ public final class MainActivity extends Activity {
                     .accept(
                         x -> {
                           saved.edit().remove("channel").apply();
-                          session.loadUri(HOME);
+                          session.loadUri(home);
                         }))
         .show();
   }
@@ -202,12 +377,13 @@ public final class MainActivity extends Activity {
   /** A part of Studio, once the channel is known; before that the sign-in. */
   private void go(String path) {
     String channel = saved.getString("channel", "");
-    session.loadUri(channel.isEmpty() ? HOME : HOME + "channel/" + channel + path);
+    if (!home.equals(HOME)) session.loadUri(home + path);
+    else session.loadUri(channel.isEmpty() ? HOME : HOME + "channel/" + channel + path);
   }
 
   /** Google's sign-in reads best in phone size; Studio needs its full page. */
   private void size(String to) {
-    boolean studio = to.startsWith(HOME) && !saved.getBoolean("phone", false);
+    boolean studio = to.startsWith(home) && !saved.getBoolean("phone", false);
     GeckoSessionSettings s = session.getSettings();
     s.setViewportMode(
         studio ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
@@ -216,7 +392,12 @@ public final class MainActivity extends Activity {
   private void at(String u) {
     url = u;
     Matcher m = CHANNEL.matcher(u);
-    if (m.find()) saved.edit().putString("channel", m.group(1)).apply();
+    if (m.find()) {
+      boolean first = saved.getString("channel", "").isEmpty();
+      saved.edit().putString("channel", m.group(1)).apply();
+      // Signed in just now, with a video that was shared before.
+      if (first && waiting) go(UPLOAD);
+    }
     int on = u.contains("/analytics") ? 0 : u.contains("d=ud") ? 2 : u.contains("/videos") ? 1 : u.contains("/monetization") ? 3 : -1;
     for (int i = 0; i < tabs.length; i++) {
       tabs[i].setTextColor(i == on ? Color.WHITE : Color.parseColor("#B3BDC6"));
@@ -264,7 +445,7 @@ public final class MainActivity extends Activity {
     @Override
     public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, LoadRequest r) {
       // "Open in the app" links would leave this office's sign-in.
-      if (!r.uri.startsWith("https://") && !r.uri.startsWith("about:")) return GeckoResult.deny();
+      if (!r.uri.startsWith("https://") && !(BuildConfig.DEBUG && r.uri.startsWith("http://")) && !r.uri.startsWith("about:")) return GeckoResult.deny();
       size(r.uri);
       return GeckoResult.allow();
     }
@@ -285,7 +466,7 @@ public final class MainActivity extends Activity {
   private final class Progress implements GeckoSession.ProgressDelegate {
     @Override
     public void onPageStart(GeckoSession s, String u) {
-      if (video == null) say("");
+      if (!waiting) say("");
       line.setVisibility(View.VISIBLE);
     }
 
@@ -303,22 +484,23 @@ public final class MainActivity extends Activity {
   private final class Prompts implements GeckoSession.PromptDelegate {
     @Override
     public GeckoResult<PromptResponse> onFilePrompt(GeckoSession s, FilePrompt p) {
-      if (video != null) {
-        Uri u = video;
-        video = null;
-        say("");
-        return GeckoResult.fromValue(p.confirm(MainActivity.this, u));
-      }
       asked = p;
       answer = new GeckoResult<>();
+      GeckoResult<PromptResponse> later = answer;
+      if (waiting) {
+        if (video != null) give();
+        return later;
+      }
       Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
       if (p.mimeTypes != null && p.mimeTypes.length > 0) i.putExtra(Intent.EXTRA_MIME_TYPES, p.mimeTypes);
       try {
         startActivityForResult(i, PICK);
       } catch (ActivityNotFoundException e) {
+        answer = null;
+        asked = null;
         return GeckoResult.fromValue(p.dismiss());
       }
-      return answer;
+      return later;
     }
 
     @Override
@@ -382,9 +564,20 @@ public final class MainActivity extends Activity {
   protected void onActivityResult(int code, int result, Intent data) {
     super.onActivityResult(code, result, data);
     if (code != PICK || answer == null) return;
-    boolean got = result == RESULT_OK && data != null && data.getData() != null;
-    answer.complete(got ? asked.confirm(this, data.getData()) : asked.dismiss());
+    GeckoResult<GeckoSession.PromptDelegate.PromptResponse> a = answer;
+    GeckoSession.PromptDelegate.FilePrompt p = asked;
     answer = null;
     asked = null;
+    if (result != RESULT_OK || data == null || data.getData() == null) {
+      a.complete(p.dismiss());
+      return;
+    }
+    say("Getting the file ready...");
+    copy(
+        data.getData(),
+        f -> {
+          say(f == null ? "This file could not be read. Choose it again." : "The file is in. Keep this app open until the upload is finished.");
+          a.complete(f == null ? p.dismiss() : p.confirm(this, Uri.fromFile(f)));
+        });
   }
 }

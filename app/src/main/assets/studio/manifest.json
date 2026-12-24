@@ -1,0 +1,26 @@
+{
+  "manifest_version": 2,
+  "name": "Studio",
+  "version": "1.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "studio@naimat"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "geckoViewAddons"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://studio.youtube.com/*"
+      ],
+      "js": [
+        "pick.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
