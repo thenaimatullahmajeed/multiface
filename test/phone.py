@@ -150,6 +150,16 @@ class Page:
         raise SystemExit(f"FAIL no page {part}")
 
     def js(self, code):
+        try:
+            return self.ask(code)
+        except (websocket.WebSocketException, OSError) as e:
+            # The app is gone: the phone's log says who ended it.
+            time.sleep(2)
+            log = adb("logcat", "-d", "-b", "main,system,crash", "-t", "4000").splitlines()
+            print("\n".join(x for x in log if APP in x or any(w in x for w in ("FATAL", "AndroidRuntime", "Process ", "Killing", "DEBUG  ", "lowmemory", "providers.media")))[-9000:])
+            raise SystemExit(f"FAIL the app went away at {code}: {e}")
+
+    def ask(self, code):
         self.ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": code, "returnByValue": True, "userGesture": True}}))
         while True:
             m = json.loads(self.ws.recv())
@@ -302,6 +312,7 @@ ui.js("app.drop(S.jobs[0].no)")
 adb("shell", "am", "force-stop", APP)
 start()
 ui = Page("app.multiface.local")
+until("the app opens again", "typeof S!=='undefined'&&!!S.entries")
 until("after a restart everything is still there", "S.entries.length===3&&S.keys.length===1&&S.accounts.length===2&&S.signed.instagram")
 time.sleep(1.5)
 shot("7-list")
