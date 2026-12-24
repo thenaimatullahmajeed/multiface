@@ -37,7 +37,7 @@ done
 # piece of sound and their timing must be the same after joining, from 0 on.
 frames() { ffmpeg -v error -i "$1" -map "0:$2" -c copy -f framemd5 - | grep -v '^#' | awk -F, '{print $6}'; }
 drawn() { ffmpeg -v error -i "$1" -map 0:v -fps_mode passthrough -f framemd5 - | grep -v '^#' | awk -F, '{print $NF}'; }
-for how in "libx264 +frag_keyframe+empty_moov+default_base_moof" "libx265 +dash+frag_keyframe" "libx264 +dash+frag_keyframe+negative_cts_offsets"; do
+for how in "libx264 +frag_keyframe+empty_moov+default_base_moof" "libx265 +dash+frag_keyframe" "libx264 +dash+frag_keyframe+negative_cts_offsets" "libvpx-vp9 +dash+frag_keyframe" "libsvtav1 +dash+frag_keyframe"; do
   set -- $how
   ffmpeg -v error -y -f lavfi -i testsrc2=s=360x640:d=7:r=30 -f lavfi -i "sine=d=7:b=2" -c:v "$1" -g 48 -pix_fmt yuv420p -c:a aac "$W/both.mp4" 2>/dev/null
   ffmpeg -v error -y -i "$W/both.mp4" -an -c copy -movflags "$2" "$W/v.mp4"

@@ -280,6 +280,9 @@ function copyIt(b) {
   }, 1400);
 }
 
+// The site kept a smaller copy than the one that was posted.
+const less = (m) => m.posted && m.width * m.height < m.posted[0] * m.posted[1] * 0.95;
+
 function sheet() {
   const e = S.entries.find((x) => x.id === post);
   if (!e) return back();
@@ -297,7 +300,7 @@ function sheet() {
     <button class="icon" aria-label="Share" onclick="app.share('${e.id}','','')">${icon("share")}</button>
     <button class="icon" aria-label="Delete" onclick="del()">${icon("bin")}</button></div>
     <div class="shots">${shots}</div>
-    <div class="facts">${m.width ? `${m.width} × ${m.height}, ` : ""}${size(e.bytes)}. <u>Metadata removed, original quality.</u></div>
+    <div class="facts">${m.width ? `${m.width} × ${m.height}, ` : ""}${size(e.bytes)}. <u>Metadata removed, nothing compressed.</u>${less(m) ? `<br>Posted in ${m.posted[0]} × ${m.posted[1]}. This is the largest copy the site gives now.` : ""}</div>
     <div class="row"><button class="btn main" onclick="send('com.google.android.youtube')">Upload to YouTube</button>
     <button class="btn" onclick="send('com.facebook.katana')">Facebook</button></div>
     <h2>Title<button onclick="app.write('${e.id}')" ${e.writing ? "disabled" : ""}>${e.writing ? "Writing…" : "New titles"}</button></h2>

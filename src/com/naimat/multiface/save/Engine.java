@@ -425,7 +425,8 @@ final class Engine {
                 .put("uri", s.uri())
                 .put("mime", s.mime())
                 .put("width", s.width())
-                .put("height", s.height()));
+                .put("height", s.height())
+                .put("posted", m.optJSONArray("posted")));
       }
     } finally {
       part.delete();

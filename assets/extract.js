@@ -51,8 +51,11 @@
 
   const area = (v) => (v.width || 0) * (v.height || 0);
   const largest = (list) => [...(list || [])].sort((a, b) => area(b) - area(a))[0];
-  // Instagram may keep a sharper copy than its ready-made file, with picture
-  // and sound apart; the app puts the two together without changing either.
+  // Instagram keeps its sharpest copies with picture and sound apart, mostly in
+  // the newer formats (VP9, AV1), and its ready-made file is often only 720p.
+  // The app puts picture and sound together without changing either.
+  // The newer formats show the same detail with fewer bits.
+  const worth = (r) => r.rate * (/av01/i.test(r.kind) ? 1.8 : /avc/i.test(r.kind) ? 1 : 1.5);
   function sharper(c, ready) {
     try {
       const doc = new DOMParser().parseFromString(c.video_dash_manifest, "text/xml");
@@ -69,11 +72,15 @@
       const best = (kind, size) =>
         all
           .filter((r) => r.url && kind.test(r.kind))
-          .sort((a, b) => size(b) - size(a) || b.rate - a.rate)[0];
-      const video = best(/^video.*(avc1|avc3|hvc1|hev1)/i, area);
+          .sort((a, b) => size(b) - size(a) || worth(b) - worth(a))[0];
+      const video = best(/^video\/mp4.*(avc1|avc3|hvc1|hev1|vp09|vp9|av01)/i, area);
       const audio = best(/^audio.*mp4a/i, () => 0);
-      if (video && area(video) > area(ready) && (audio || c.has_audio === false))
-        return { url: video.url, audio: audio?.url || "", ready: ready.url, video: true };
+      const better =
+        video &&
+        (area(video) > area(ready) ||
+          (area(video) === area(ready) && ready.bandwidth && worth(video) > ready.bandwidth));
+      if (better && (audio || c.has_audio === false))
+        return { url: video.url, audio: audio?.url || "", ready: ready.url, video: true, area: area(video) };
     } catch (_) {}
     return null;
   }
@@ -83,7 +90,11 @@
       const video = largest(c.video_versions);
       const photo = largest(c.image_versions2?.candidates);
       if (video?.url)
-        media.push(sharper(c, video) || { url: video.url, video: true });
+        media.push({
+          ...(sharper(c, video) || { url: video.url, video: true, area: area(video) }),
+          // The size it was posted in, to say plainly when Instagram kept less.
+          posted: [c.original_width || 0, c.original_height || 0],
+        });
       else if (photo?.url) media.push({ url: photo.url, video: false });
     }
     return {
@@ -122,12 +133,23 @@
   };
 
   const here = inPage(document);
-  if (here) return found(here);
+  // The page may leave the sharpest copies out; the site's own request has them.
+  const whole = (m) =>
+    TT || (m.carousel_media?.length ? m.carousel_media : [m]).every((c) => !c.video_versions || c.video_dash_manifest);
+  if (here && (whole(here) || !$SIGNED || (W.asked && Date.now() - W.asked > 8000))) return found(here);
+  if (here && !W.asked) {
+    W.asked = Date.now();
+    const sum = (m) => instagram(m).media.reduce((n, x) => n + (x.area || 0), 0);
+    info()
+      .then(({ x }) => found(x && sum(x) > sum(here) ? x : here))
+      .catch(() => found(here));
+  }
+  if (here) return say({ s: "wait" });
   if (!$READY || Date.now() - W.at < 2500 || W.asked) return say({ s: "wait" });
   if (!TT && !$SIGNED) return say({ s: "login" });
 
   // Not in the page: the one request the site itself makes for a post.
-  W.asked = true;
+  W.asked = Date.now();
   const refused = (status) => {
     W.answer = $SIGNED ? { s: "refused", status } : { s: "login" };
   };
@@ -140,25 +162,31 @@
       })
       .catch(() => refused(0));
   } else {
+    info()
+      .then(({ r, x }) => {
+        if (/\/accounts\/login/.test(r.url)) return (W.answer = { s: "login" });
+        if (r.status === 404) return (W.answer = { s: "gone" });
+        r.ok && x ? found(x) : refused(r.status);
+      })
+      .catch(() => refused(0));
+  }
+  return say({ s: "wait" });
+
+  // The one request the site itself makes for a post.
+  async function info() {
     const letters =
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let id = 0n;
     for (const c of code.slice(0, 11)) id = id * 64n + BigInt(letters.indexOf(c));
-    fetch(`/api/v1/media/${id}/info/`, {
+    const r = await fetch(`/api/v1/media/${id}/info/`, {
       headers: {
         "x-ig-app-id": "936619743392459",
         "x-csrftoken": (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || "",
         "x-requested-with": "XMLHttpRequest",
       },
       credentials: "include",
-    })
-      .then(async (r) => {
-        if (/\/accounts\/login/.test(r.url)) return (W.answer = { s: "login" });
-        if (r.status === 404) return (W.answer = { s: "gone" });
-        const x = (await r.json().catch(() => null))?.items?.[0];
-        r.ok && x ? found(x) : refused(r.status);
-      })
-      .catch(() => refused(0));
+    });
+    const x = r.ok ? (await r.json().catch(() => null))?.items?.[0] : null;
+    return { r, x };
   }
-  return say({ s: "wait" });
 })();
