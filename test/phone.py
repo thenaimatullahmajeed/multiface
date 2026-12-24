@@ -208,7 +208,15 @@ def gallery_file(path, size=None):
 
 
 def frames(f):
-    return run("ffmpeg", "-v", "error", "-i", str(f), "-map", "0:v", "-f", "md5", "-")
+    out = run("ffmpeg", "-v", "error", "-i", str(f), "-map", "0:v", "-fps_mode", "passthrough", "-f", "framemd5", "-")
+    return [x.split(",")[-1].strip() for x in out.splitlines() if x[0] != "#"]
+
+
+def same_picture(what, f, source):
+    a, b = frames(f), frames(source)
+    if a != b:
+        print(len(a), len(b), [i for i, x in enumerate(b) if x not in a][:9], run("ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "packet=pts_time,dts_time,flags", "-of", "csv=p=0", str(f))[:300])
+    check(what, a == b)
 
 
 make()
@@ -252,7 +260,7 @@ until("Groq's three titles are there", "S.entries[0].ai==='ok'&&S.entries[0].tit
 files = saved()
 check("one file in the Gallery", len(files) == 1 and files[0].endswith(".mp4"))
 f = gallery_file(files[0], (1080, 1920))
-check("the 1080p picture is untouched", frames(f) == frames(W / "full.mp4"))
+same_picture("the 1080p picture is untouched", f, W / "full.mp4")
 ui.js("document.querySelector('.tile').click()")
 time.sleep(1.5)
 shot("5-post")
@@ -280,7 +288,7 @@ ui.js("app.confirm(S.jobs[0].no,true)")
 until("TikTok is saved although the internet dropped once", "S.entries.length===3", 90)
 check("it went on where it stopped", any(p == "/f/full.mp4" and r for _, p, r in seen))
 f = gallery_file([x for x in saved() if x not in files][0], (1080, 1920))
-check("the TikTok picture is untouched", frames(f) == frames(W / "full.mp4"))
+same_picture("the TikTok picture is untouched", f, W / "full.mp4")
 check("the largest copies were taken", not any("small" in p for _, p, _ in seen))
 
 ui.js(f"app.add('https://www.instagram.com/p/{LOCKED}/')")
