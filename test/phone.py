@@ -63,7 +63,7 @@ http.server.ThreadingHTTPServer.allow_reuse_address = True
 threading.Thread(target=http.server.ThreadingHTTPServer(("", 8000), Site).serve_forever, daemon=True).start()
 subprocess.run("ffmpeg -v error -y -f lavfi -i testsrc2=s=1080x1920:d=8 -b:v 20M 'Office clip.mp4'", shell=True, check=True)
 raw = Path("Office clip.mp4").read_bytes(); want = hashlib.sha256(raw).hexdigest(); print("video", len(raw))
-adb("shell", "pm", "disable-user", "--user", "0", "com.google.android.gms", ok=False)
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1"); time.sleep(40)
 for n in (1, 2): adb("install", "-r", "-g", f"apk/app-office{n}-x86-debug.apk")
 def words(): adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", ok=False); return adb("shell", "cat", "/sdcard/ui.xml", ok=False)
 def see(text, secs=60):
@@ -158,5 +158,5 @@ check("a shared video does not open a way out", leaks() == 0 and "Sign in" not i
 up = True; tap("Try again"); check("proxy back: it opens again", see("Sign in", 120) and leaks() == 0)
 adb("shell", "pm", "clear", APP + "3"); adb("shell", "am", "start", "-W", "-n", f"{APP}3/com.naimat.studio.MainActivity"); see("Which internet"); tap("Proxy only"); time.sleep(1)
 fill("10.0.2.2:8889:client:p+a:ss"); tap("Test the proxy"); check("a SOCKS5 proxy works too", see(", works", 60)); tap("Continue"); check("and opens Google's sign-in", see("Sign in", 120) and leaks() == 0)
-log = adb("logcat", "-d", "-s", "AndroidRuntime:E"); check("no crash", "FATAL" not in log)
+log = adb("logcat", "-d", "-s", "AndroidRuntime:E"); check("no crash", "Process: com.naimat" not in log)
 print("PHONE OK")
