@@ -53,6 +53,7 @@ public final class MainActivity extends Activity implements SharedPreferences.On
   private TextView title;
   private TextView more;
   private TextView go;
+  private TextView pause;
   private EditText page;
   private EditText caption;
   private EditText minutes;
@@ -79,7 +80,9 @@ public final class MainActivity extends Activity implements SharedPreferences.On
 
   /** Only a test build can be started from a computer. */
   private void check(Intent i) {
-    if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0 || !i.hasExtra("page")) return;
+    if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0 || Poster.me == null) return;
+    if (i.hasExtra("pause")) Poster.me.pause(i.getBooleanExtra("pause", false));
+    if (!i.hasExtra("page")) return;
     Job j = new Job(i.getStringExtra("app"), i.getStringExtra("page"), i.getStringExtra("caption"), Uri.parse(i.getStringExtra("video")));
     root.postDelayed(() -> Poster.me.begin(j, i.getIntExtra("minutes", 0)), 800);
   }
@@ -207,6 +210,12 @@ public final class MainActivity extends Activity implements SharedPreferences.On
     go.setPadding(0, dp(17), 0, dp(17));
     go.setOnClickListener(v -> post());
     add(go, 20);
+    pause = text("", 16, INK, true);
+    pause.setGravity(Gravity.CENTER);
+    pause.setPadding(0, dp(15), 0, dp(15));
+    pause.setBackground(round(Color.parseColor("#E4E6EE"), 18));
+    pause.setOnClickListener(v -> { if (Poster.me != null) Poster.me.pause(!Poster.me.paused()); draw(); });
+    add(pause, 10);
     TextView send = text("Send the report", 16, VIOLET, true);
     send.setGravity(Gravity.CENTER);
     send.setPadding(0, dp(16), 0, dp(10));
@@ -226,6 +235,7 @@ public final class MainActivity extends Activity implements SharedPreferences.On
     boolean busy = on && Poster.me.busy();
     go.setText(busy ? "Working" : tell.isChecked() ? "Tell the team, then post" : "Post now");
     go.setBackground(round(busy ? GREY : VIOLET, 18));
+    pause.setText(on && Poster.me.paused() ? "Resume" : "Pause");
     minutes.setEnabled(tell.isChecked());
     minutes.setTextColor(tell.isChecked() ? INK : Color.parseColor("#A9ADBC"));
   }

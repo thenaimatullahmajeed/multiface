@@ -9,6 +9,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
@@ -17,6 +18,10 @@ import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -48,6 +53,10 @@ public final class Poster extends AccessibilityService {
   private Job job;
   private Steps steps;
   private boolean running;
+  private boolean paused;
+  private boolean held;
+  private boolean online = true;
+  private Button stripPause;
   private int tries;
   private long moved;
   private long pressed;
@@ -63,12 +72,86 @@ public final class Poster extends AccessibilityService {
     me = this;
     NotificationManager m = getSystemService(NotificationManager.class);
     m.createNotificationChannel(new NotificationChannel(CHANNEL, "Posts", NotificationManager.IMPORTANCE_HIGH));
+    getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(net, main);
+    carryOn();
+  }
+
+  /** After the phone or the app started again: goes on with the post that was open. */
+  private void carryOn() {
+    SharedPreferences p = getSharedPreferences("auto", 0);
+    paused = p.getBoolean("paused", false);
+    String stage = p.getString("stage", "");
+    if (stage.isEmpty()) return;
+    job = new Job(p.getString("jApp", ""), p.getString("jPage", ""), p.getString("jCaption", ""), Uri.parse(p.getString("jVideo", "")));
+    Report.start(this, job);
+    Report.line("Started again, it was at: " + stage);
+    if (stage.equals("shared")) {
+      end("Look at the Page", "The phone started again right after Share now. It is not posted a second time by itself.");
+      return;
+    }
+    long left = p.getLong("jAt", 0) - System.currentTimeMillis();
+    if (stage.equals("told") && left > 0) tell((int) Math.max(1, Math.round(left / 60_000.0)), left);
+    else {
+      Report.state(this, "Working", "Carrying on after the restart");
+      main.postDelayed(this::go, 5000);
+    }
+  }
+
+  private void stage(String now) {
+    getSharedPreferences("auto", 0).edit().putString("stage", now).commit();
+  }
+
+  private final ConnectivityManager.NetworkCallback net =
+      new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onCapabilitiesChanged(Network n, NetworkCapabilities c) {
+          online = c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        }
+
+        @Override
+        public void onLost(Network n) {
+          online = false;
+        }
+      };
+
+  /** Pause keeps everything where it is; the same button goes on from there. */
+  void pause(boolean on) {
+    paused = on;
+    getSharedPreferences("auto", 0).edit().putBoolean("paused", on).commit();
+    Report.line(on ? "Paused" : "Resumed");
+    if (stripPause != null) stripPause.setText(on ? "Resume" : "Pause");
+    if (job == null || !running) return;
+    if (on) say("Paused");
+  }
+
+  boolean paused() {
+    return paused;
+  }
+
+  /** True while nothing may be touched: paused, or without internet. */
+  private boolean holding() {
+    if (steps != null && steps.shared) return false;
+    boolean now = paused || !online;
+    if (now) {
+      say(paused ? "Paused" : "No internet, waiting for it");
+      moved = SystemClock.uptimeMillis();
+    }
+    if (now != held) {
+      held = now;
+      getSoftKeyboardController().setShowMode(now ? SHOW_MODE_AUTO : SHOW_MODE_HIDDEN);
+      if (!now) {
+        Report.line("Going on");
+        lastMove = "";
+        moved = SystemClock.uptimeMillis();
+      }
+    }
+    return now;
   }
 
   @Override
   public void onDestroy() {
-    if (running) end("Stopped", "The helper was turned off");
     me = null;
+    getSystemService(ConnectivityManager.class).unregisterNetworkCallback(net);
     super.onDestroy();
   }
 
@@ -89,19 +172,23 @@ public final class Poster extends AccessibilityService {
     if (job != null) return;
     job = j;
     Report.start(this, j);
-    if (minutes <= 0) {
-      go();
-      return;
-    }
+    getSharedPreferences("auto", 0).edit().putString("jApp", j.app()).putString("jPage", j.page()).putString("jCaption", j.caption())
+        .putString("jVideo", j.video().toString()).putLong("jAt", System.currentTimeMillis() + minutes * 60_000L)
+        .putString("stage", minutes > 0 ? "told" : "running").commit();
+    if (minutes <= 0) go();
+    else tell(minutes, minutes * 60_000L);
+  }
+
+  private void tell(int minutes, long left) {
     Notification.Builder n =
-        note("Posts by itself in " + minutes + (minutes == 1 ? " minute" : " minutes"), "Facebook, " + j.page())
+        note("Posts by itself in " + minutes + (minutes == 1 ? " minute" : " minutes"), "Facebook, " + job.page())
             .setOngoing(true)
             .addAction(new Notification.Action.Builder(null, "Post now", answer(POST)).build())
             .addAction(new Notification.Action.Builder(null, "Stop", answer(STOP)).build());
     show(n);
     Report.line("Team was told, " + minutes + " min");
     Report.state(this, "Waiting for the team", "Posts by itself in " + minutes + " min");
-    main.postDelayed(this::go, minutes * 60_000L);
+    main.postDelayed(this::go, left);
   }
 
   void answer_(String what) {
@@ -135,6 +222,8 @@ public final class Poster extends AccessibilityService {
   private void go() {
     main.removeCallbacksAndMessages(null);
     running = true;
+    held = false;
+    stage("running");
     tries = 0;
     sharedAt = 0;
     getSystemService(NotificationManager.class).cancel(1);
@@ -145,6 +234,11 @@ public final class Poster extends AccessibilityService {
 
   /** Opens "Feed" of the chosen app, the only way that shows the Page name. */
   private void open() {
+    if (!running) return;
+    if (holding()) {
+      main.postDelayed(this::open, 1000);
+      return;
+    }
     tries++;
     steps = new Steps(job.page(), job.caption());
     screen = "";
@@ -183,6 +277,10 @@ public final class Poster extends AccessibilityService {
 
   private void look() {
     if (!running) return;
+    if (holding()) {
+      main.postDelayed(this::look, 1000);
+      return;
+    }
     long now = SystemClock.uptimeMillis();
     List<Steps.Item> all = read();
     String seen = names(all);
@@ -251,6 +349,7 @@ public final class Poster extends AccessibilityService {
     if (m.what() == Steps.Do.SHARE) {
       // From here on it counts as posted, whatever happens.
       steps.shared = true;
+      stage("shared");
       sharedAt = SystemClock.uptimeMillis();
       getSharedPreferences("auto", 0).edit().putString("sent", job.video().toString()).commit();
       picture("before-share");
@@ -307,10 +406,12 @@ public final class Poster extends AccessibilityService {
     running = false;
     job = null;
     steps = null;
+    stage("");
     nodes.clear();
     if (strip != null) {
       getSystemService(WindowManager.class).removeView(strip);
       strip = null;
+      stripPause = null;
     }
     getSoftKeyboardController().setShowMode(SHOW_MODE_AUTO);
     Report.state(this, title, text);
@@ -390,6 +491,12 @@ public final class Poster extends AccessibilityService {
     stripText.setTextColor(Color.WHITE);
     stripText.setTextSize(14);
     strip.addView(stripText, new LinearLayout.LayoutParams(0, -2, 1));
+    stripPause = new Button(this, null, android.R.attr.borderlessButtonStyle);
+    stripPause.setText(paused ? "Resume" : "Pause");
+    stripPause.setAllCaps(false);
+    stripPause.setTextColor(Color.WHITE);
+    stripPause.setOnClickListener(v -> pause(!paused));
+    strip.addView(stripPause);
     Button stop = new Button(this, null, android.R.attr.borderlessButtonStyle);
     stop.setText("Stop");
     stop.setAllCaps(false);
