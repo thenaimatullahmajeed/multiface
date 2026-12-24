@@ -57,7 +57,10 @@ go("strange_once"); upto("Opening Facebook"); time.sleep(3); adb("shell", "am", 
 check("paused: nothing moves", upto("Paused") and result(40) == "nothing" and shared() == 0)
 adb("shell", "am", "start", "-n", f"{ME}/.MainActivity", "--ez", "pause", "false")
 r = result(100); check(f"resumed: {r}", r.startswith("Shared") and shared() == 1)
-def kill(): adb("shell", f"run-as {ME} kill -9 $(pidof {ME})", ok=False)
+adb("root", ok=False); time.sleep(4); adb("wait-for-device")
+def kill():
+    old = adb("shell", "pidof", ME, ok=False).strip(); adb("shell", "kill", "-9", old); time.sleep(0.5)
+    assert adb("shell", "pidof", ME, ok=False).strip() != old, "it was not ended"
 go("ok"); upto("Caption written"); kill()
 r = result(90); check(f"ended in the middle, started by itself: {r}", "Started again" in log("MultiFaceAuto") and r.startswith("Shared") and shared() == 1)
 go("hang"); upto("Pressed: Share now"); time.sleep(1); kill()
