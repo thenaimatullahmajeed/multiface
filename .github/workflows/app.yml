@@ -17,8 +17,11 @@ jobs:
       - run: |
           G=$(curl -sf https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview-arm64-v8a/maven-metadata.xml | grep -oP '<release>\K[^<]+')
           echo "GeckoView $G"
-          gradle -q assembleOffice1ArmRelease assembleOffice2ArmRelease assembleOffice3ArmRelease assembleOffice1X86Debug assembleOffice2X86Debug -Pgecko=$G
+          gradle -q $(for n in $(seq 10); do echo assembleOffice${n}ArmRelease; done) assembleOffice1X86Debug assembleOffice2X86Debug assembleOffice3X86Release -Pgecko=$G
           mkdir apk && cp $(find app/build/outputs/apk -name '*.apk') apk/ && ls -la apk
+          keytool -genkeypair -keystore k.p12 -storetype PKCS12 -storepass android -alias a -keyalg RSA -keysize 2048 -validity 999 -dname CN=debug
+          T=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $T/apksigner sign --ks k.p12 --ks-pass pass:android --out apk/app-office3-x86-signed.apk apk/app-office3-x86-release-unsigned.apk && rm -f apk/*x86-release-unsigned* apk/*.idsig
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: apk }
   phone:
@@ -34,7 +37,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 31
           arch: x86_64
           target: google_apis
           profile: pixel_5

@@ -22,5 +22,11 @@
         <data android:mimeType="video/*" />
       </intent-filter>
     </activity>
+    <activity
+        android:name=".SetupActivity"
+        android:exported="false"
+        android:launchMode="singleTask"
+        android:process=":setup"
+        android:windowSoftInputMode="adjustResize" />
   </application>
 </manifest>

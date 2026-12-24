@@ -20,6 +20,7 @@ import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
@@ -40,6 +41,7 @@ import org.json.JSONObject;
 import org.mozilla.geckoview.AllowOrDeny;
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoRuntime;
+import org.mozilla.geckoview.GeckoRuntimeSettings;
 import org.mozilla.geckoview.GeckoSession;
 import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
@@ -58,7 +60,16 @@ public final class MainActivity extends Activity {
   private static final String UPLOAD = "/videos/upload?d=ud";
   private static final int PICK = 7;
 
+  private static final String GUARD = "https://www.cloudflare.com/cdn-cgi/trace";
+
   private static GeckoRuntime runtime;
+  /** The only way out of an account with a proxy; null with the phone's internet. */
+  private static Bridge bridge;
+  private boolean guarded;
+  private boolean guarding;
+  private int before;
+  private FrameLayout middle;
+  private LinearLayout cover;
 
   private SharedPreferences saved;
   private GeckoSession session;
@@ -86,7 +97,17 @@ public final class MainActivity extends Activity {
   protected void onCreate(Bundle state) {
     super.onCreate(state);
     saved = getSharedPreferences("studio", MODE_PRIVATE);
-    if (runtime == null) runtime = GeckoRuntime.create(getApplicationContext());
+    String net = Proxy.choice(this);
+    if (net.isEmpty()) {
+      setup();
+      finish();
+      return;
+    }
+    if (runtime == null && !engine(net.equals("proxy"))) {
+      setup();
+      finish();
+      return;
+    }
 
     LinearLayout root = new LinearLayout(this);
     root.setOrientation(LinearLayout.VERTICAL);
@@ -102,7 +123,17 @@ public final class MainActivity extends Activity {
     root.addView(note);
     page = new GeckoView(this);
     page.coverUntilFirstPaint(getColor(R.color.ground));
-    root.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
+    // After the keyboard closes the page is told its size once more, or its lower half stays empty.
+    page.addOnLayoutChangeListener(
+        (v, l, t, right, b, ol, ot, or, ob) -> {
+          if (ob > ot && b - t > ob - ot + dp(120)) {
+            main.postDelayed(() -> edge(1), 150);
+            main.postDelayed(() -> edge(0), 350);
+          }
+        });
+    middle = new FrameLayout(this);
+    middle.addView(page, new FrameLayout.LayoutParams(-1, -1));
+    root.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
     root.addView(bar(), new LinearLayout.LayoutParams(-1, dp(60)));
     setContentView(root);
 
@@ -133,7 +164,15 @@ public final class MainActivity extends Activity {
             e -> start(shared));
   }
 
+  private boolean ready() {
+    return bridge == null || guarded;
+  }
+
   private void start(boolean shared) {
+    if (!ready()) {
+      ask();
+      return;
+    }
     if (shared) go(UPLOAD);
     else session.loadUri(home);
   }
@@ -142,14 +181,128 @@ public final class MainActivity extends Activity {
   protected void onDestroy() {
     main.removeCallbacksAndMessages(null);
     work.shutdown();
-    session.close();
+    if (session != null) session.close();
     super.onDestroy();
+  }
+
+  private void setup() {
+    startActivity(new Intent(this, SetupActivity.class).putExtra("pid", android.os.Process.myPid()));
+  }
+
+  /** The page's engine. With a proxy it is told of one door only, and never to look for another. */
+  private boolean engine(boolean proxy) {
+    GeckoRuntimeSettings.Builder s = new GeckoRuntimeSettings.Builder();
+    if (proxy) {
+      Proxy p = Proxy.load(this);
+      if (p == null) return false;
+      File f = new File(getFilesDir(), "engine.yaml");
+      try (FileOutputStream o = new FileOutputStream(f)) {
+        bridge = new Bridge(p);
+        o.write(
+            ("prefs:\n"
+                    + "  network.proxy.type: 1\n"
+                    + "  network.proxy.http: 127.0.0.1\n"
+                    + "  network.proxy.http_port: " + bridge.port() + "\n"
+                    + "  network.proxy.ssl: 127.0.0.1\n"
+                    + "  network.proxy.ssl_port: " + bridge.port() + "\n"
+                    + "  network.proxy.no_proxies_on: ''\n"
+                    + "  network.proxy.failover_direct: false\n"
+                    + "  network.proxy.allow_bypass: false\n"
+                    + "  network.http.http3.enable: false\n"
+                    + "  network.dns.disablePrefetch: true\n"
+                    + "  network.dns.disablePrefetchFromHTTPS: true\n"
+                    + "  network.prefetch-next: false\n"
+                    + "  media.peerconnection.enabled: false\n")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      } catch (IOException e) {
+        return false;
+      }
+      s.configFilePath(f.getPath());
+    }
+    runtime = GeckoRuntime.create(getApplicationContext(), s.build());
+    return true;
+  }
+
+  // -------------------------------------------------------------- the proxy
+
+  /** Nothing opens before the proxy has answered from the same country as before. */
+  private void ask() {
+    guarded = false;
+    block("Checking the proxy", "", false);
+    String was = saved.getString("country", "");
+    work.execute(
+        () -> {
+          String c;
+          try {
+            c = Proxy.country(bridge.port());
+          } catch (IOException e) {
+            c = "";
+          }
+          String got = c;
+          main.post(
+              () -> {
+                if (isDestroyed()) return;
+                if (got.isEmpty()) offline();
+                else if (!got.equals(was)) {
+                  block("The proxy moved to " + Proxy.name(got), "This account was used from " + Proxy.name(was) + ". It stays closed until you choose.", true);
+                } else {
+                  before = bridge.through.get();
+                  // One harmless page first, to see that the engine uses the door.
+                  session.loadUri(GUARD);
+                }
+              });
+        });
+  }
+
+  private void offline() {
+    block("Proxy is down, this account is offline", "It does not go over to the phone's internet. Everything waits until the proxy is back.", true);
+  }
+
+  private void block(String head, String more, boolean buttons) {
+    if (cover == null) {
+      cover = new LinearLayout(this);
+      cover.setOrientation(LinearLayout.VERTICAL);
+      cover.setGravity(Gravity.CENTER);
+      cover.setPadding(dp(28), 0, dp(28), 0);
+      cover.setBackgroundColor(getColor(R.color.ground));
+      cover.setClickable(true);
+    }
+    cover.removeAllViews();
+    TextView h = text(head, 22);
+    h.setTextColor(Color.WHITE);
+    h.setTypeface(Typeface.DEFAULT_BOLD);
+    h.setGravity(Gravity.CENTER);
+    cover.addView(h);
+    TextView m = text(more, 15);
+    m.setGravity(Gravity.CENTER);
+    m.setPadding(0, dp(10), 0, dp(18));
+    cover.addView(m);
+    if (buttons) {
+      TextView a = text("Try again", 16);
+      a.setTextColor(BuildConfig.COLOR);
+      a.setTypeface(Typeface.DEFAULT_BOLD);
+      a.setPadding(dp(20), dp(14), dp(20), dp(14));
+      a.setOnClickListener(v -> ask());
+      cover.addView(a);
+      TextView b = text("Change the internet", 16);
+      b.setTypeface(Typeface.DEFAULT_BOLD);
+      b.setPadding(dp(20), dp(14), dp(20), dp(14));
+      b.setOnClickListener(v -> setup());
+      cover.addView(b);
+    }
+    if (cover.getParent() == null) middle.addView(cover, new FrameLayout.LayoutParams(-1, -1));
+  }
+
+  private void open() {
+    if (cover != null && cover.getParent() != null) middle.removeView(cover);
+    guarded = true;
+    start(waiting);
   }
 
   @Override
   protected void onNewIntent(Intent i) {
     super.onNewIntent(i);
-    if (take(i)) go(UPLOAD);
+    if (session != null && take(i) && ready()) go(UPLOAD);
   }
 
   /** A video shared from MultiFace Save or the Gallery. */
@@ -160,7 +313,7 @@ public final class MainActivity extends Activity {
     int mine = ++turn;
     waiting = true;
     video = null;
-    say("Getting the video ready for Office " + BuildConfig.OFFICE + "...");
+    say("Getting the video ready for " + office() + "...");
     copy(
         u,
         f -> {
@@ -286,6 +439,17 @@ public final class MainActivity extends Activity {
 
   // ------------------------------------------------------------- the screen
 
+  private void edge(int px) {
+    FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) page.getLayoutParams();
+    p.bottomMargin = px;
+    page.setLayoutParams(p);
+  }
+
+  private String office() {
+    String n = saved.getString("name", "");
+    return n.isEmpty() ? "Office " + BuildConfig.OFFICE : n;
+  }
+
   private int dp(int n) {
     return Math.round(n * getResources().getDisplayMetrics().density);
   }
@@ -338,12 +502,14 @@ public final class MainActivity extends Activity {
     m.getMenu().add(0, 1, 0, "Home");
     m.getMenu().add(0, 2, 0, "Reload");
     m.getMenu().add(0, 3, 0, saved.getBoolean("phone", false) ? "Full Studio page" : "Phone size page");
-    m.getMenu().add(0, 4, 0, "Sign out of Office " + BuildConfig.OFFICE);
+    m.getMenu().add(0, 5, 0, bridge == null ? "Phone internet, change" : "Proxy, " + Proxy.name(saved.getString("country", "")) + ", change");
+    m.getMenu().add(0, 4, 0, "Sign out of " + office());
     m.setOnMenuItemClickListener(
         i -> {
           switch (i.getItemId()) {
-            case 1 -> session.loadUri(home);
-            case 2 -> session.reload();
+            case 1 -> { if (ready()) session.loadUri(home); }
+            case 2 -> { if (ready()) session.reload(); else ask(); }
+            case 5 -> setup();
             case 3 -> {
               saved.edit().putBoolean("phone", !saved.getBoolean("phone", false)).apply();
               size(url);
@@ -358,7 +524,7 @@ public final class MainActivity extends Activity {
 
   private void signOut() {
     new AlertDialog.Builder(this)
-        .setMessage("Sign out of Office " + BuildConfig.OFFICE + "? The other offices stay signed in.")
+        .setMessage("Sign out of " + office() + "? The other offices stay signed in.")
         .setNegativeButton("Cancel", null)
         .setPositiveButton(
             "Sign out",
@@ -376,6 +542,7 @@ public final class MainActivity extends Activity {
 
   /** A part of Studio, once the channel is known; before that the sign-in. */
   private void go(String path) {
+    if (!ready()) return;
     String channel = saved.getString("channel", "");
     if (!home.equals(HOME)) session.loadUri(home + path);
     else session.loadUri(channel.isEmpty() ? HOME : HOME + "channel/" + channel + path);
@@ -390,6 +557,8 @@ public final class MainActivity extends Activity {
   }
 
   private void at(String u) {
+    if (!ready()) return;
+    if (url.contains("d=ud") && !u.contains("d=ud") && !waiting) say("");
     url = u;
     Matcher m = CHANNEL.matcher(u);
     if (m.find()) {
@@ -445,6 +614,7 @@ public final class MainActivity extends Activity {
     @Override
     public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, LoadRequest r) {
       // "Open in the app" links would leave this office's sign-in.
+      if (!ready() && !r.uri.equals(GUARD) && !r.uri.startsWith("about:")) return GeckoResult.deny();
       if (!r.uri.startsWith("https://") && !(BuildConfig.DEBUG && r.uri.startsWith("http://")) && !r.uri.startsWith("about:")) return GeckoResult.deny();
       size(r.uri);
       return GeckoResult.allow();
@@ -458,6 +628,11 @@ public final class MainActivity extends Activity {
 
     @Override
     public GeckoResult<String> onLoadError(GeckoSession s, String u, WebRequestError e) {
+      if (bridge != null) {
+        offline();
+        guarded = false;
+        return null;
+      }
       say(e.category == WebRequestError.ERROR_CATEGORY_NETWORK ? "No internet. Press the number, then Reload." : "The page did not open. Press the number, then Reload.");
       return null;
     }
@@ -466,6 +641,7 @@ public final class MainActivity extends Activity {
   private final class Progress implements GeckoSession.ProgressDelegate {
     @Override
     public void onPageStart(GeckoSession s, String u) {
+      guarding = u.equals(GUARD);
       if (!waiting) say("");
       line.setVisibility(View.VISIBLE);
     }
@@ -477,6 +653,15 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onPageStop(GeckoSession s, boolean ok) {
+      if (guarding && !ready()) {
+        guarding = false;
+        if (!ok) {
+          offline();
+          return;
+        }
+        if (bridge.through.get() > before) main.post(MainActivity.this::open);
+        else block("Closed for safety", "The page did not go through the proxy, so nothing was opened.", true);
+      }
       line.setVisibility(View.INVISIBLE);
     }
   }

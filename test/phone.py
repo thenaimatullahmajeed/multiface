@@ -1,7 +1,7 @@
 """The app on a real Android: Google's sign-in opens, a shared video goes into
 the page without a touch, and so does one chosen by hand. The page here is a
 small copy of Studio's upload window that sends back the file it was given."""
-import hashlib, http.server, re, subprocess, threading, time
+import base64, hashlib, http.server, re, socket, subprocess, threading, time
 from pathlib import Path
 
 SHOTS = Path("shots"); SHOTS.mkdir(exist_ok=True)
@@ -54,7 +54,7 @@ def tap(text, secs=25):
         adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", ok=False)
         m = re.search(r'text="[^"]*%s[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(text), adb("shell", "cat", "/sdcard/ui.xml", ok=False))
         if m:
-            x1, y1, x2, y2 = map(int, m.groups()); adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); return True
+            x1, y1, x2, y2 = map(int, m.groups()); adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(1); return True
         time.sleep(1)
     return False
 
@@ -65,8 +65,18 @@ subprocess.run("ffmpeg -v error -y -f lavfi -i testsrc2=s=1080x1920:d=8 -b:v 20M
 raw = Path("Office clip.mp4").read_bytes(); want = hashlib.sha256(raw).hexdigest(); print("video", len(raw))
 adb("shell", "pm", "disable-user", "--user", "0", "com.google.android.gms", ok=False)
 for n in (1, 2): adb("install", "-r", "-g", f"apk/app-office{n}-x86-debug.apk")
+def words(): adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", ok=False); return adb("shell", "cat", "/sdcard/ui.xml", ok=False)
+def see(text, secs=60):
+    end = time.time() + secs
+    while time.time() < end:
+        if text in words(): return True
+        time.sleep(1)
+    return False
 for n in (1, 2):
-    adb("shell", "am", "start", "-W", "-n", f"{APP}{n}/com.naimat.studio.MainActivity"); time.sleep(30); shot(f"office{n}")
+    adb("shell", "am", "start", "-W", "-n", f"{APP}{n}/com.naimat.studio.MainActivity")
+    check(f"Studio {n} asks for the internet first", see("Which internet"))
+    if n == 1: shot("setup")
+    tap("Phone internet"); tap("Continue"); check(f"Studio {n}: Google's sign-in with the phone's internet", see("Sign in", 90)); shot(f"office{n}")
 adb("push", "Office clip.mp4", "/sdcard/Movies/Office clip.mp4")
 adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary", ok=False); time.sleep(4)
 row = adb("shell", "content", "query", "--uri", "content://media/external/video/media", "--projection", "_id:_display_name"); print(row)
@@ -87,5 +97,66 @@ check("no video shared: nothing is pressed", len(got) == 2); shot("byhand")
 check("the page's own button is there", tap("Select files"))
 check("the phone's file list opens", tap("Office clip"))
 check("a video chosen by hand goes in", wait(3) and got[2][2] == want); shot("chosen")
+
+# ---- the proxy, on the build that the office gets
+wanted, seen, up = "Basic " + base64.b64encode(b"client:p+a:ss").decode(), [], True
+def pipe(a, b):
+    try:
+        while d := a.recv(65536): b.sendall(d)
+    except OSError: pass
+    for x in (a, b):
+        try: x.close()
+        except OSError: pass
+def serve(c, socks):
+    try:
+        if not up: return c.close()
+        if socks:
+            c.recv(2 + 1); c.sendall(b"\5\2"); d = c.recv(200)
+            if d != b"\1\6client\6p+a:ss": seen.append("bad password"); return c.close()
+            c.sendall(b"\1\0"); d = c.recv(400); host = d[5:5 + d[4]].decode(); port = int.from_bytes(d[5 + d[4]:7 + d[4]], "big"); yes = b"\5\0\0\1" + bytes(6)
+        else:
+            h = b""
+            while b"\r\n\r\n" not in h:
+                d = c.recv(4096)
+                if not d: return c.close()
+                h += d
+            if not h.startswith(b"CONNECT ") or wanted.encode() not in h:
+                seen.append("bad password"); c.sendall(b"HTTP/1.1 407 No\r\n\r\n"); return c.close()
+            host, port = h.split()[1].decode().rsplit(":", 1); yes = b"HTTP/1.1 200 OK\r\n\r\n"
+        o = socket.create_connection((host, int(port)), 15); seen.append(host); c.sendall(yes)
+        threading.Thread(target=pipe, args=(c, o), daemon=True).start(); pipe(o, c)
+    except OSError: c.close()
+def listen(port, socks):
+    s = socket.create_server(("", port))
+    while True: c, _ = s.accept(); threading.Thread(target=serve, args=(c, socks), daemon=True).start()
+for port, kind in (8888, False), (8889, True): threading.Thread(target=listen, args=(port, kind), daemon=True).start()
+adb("root", ok=False); time.sleep(4); adb("wait-for-device")
+adb("install", "-r", "apk/app-office3-x86-signed.apk")
+uid = re.search(r"userId=(\d+)", adb("shell", "dumpsys", "package", APP + "3"))[1]
+for t, own in ("iptables", ["!", "-d", "10.0.2.2/32"]), ("ip6tables", []):
+    adb("shell", t, "-I", "OUTPUT", "-m", "owner", "--uid-owner", uid, *own, "!", "-o", "lo", "-m", "comment", "--comment", "leak")
+def leaks():
+    out = "".join(adb("shell", t, "-nvxL", "OUTPUT") for t in ("iptables", "ip6tables"))
+    rows = [l.split() for l in out.splitlines() if "leak" in l]; assert len(rows) == 2, out
+    return sum(int(r[0]) for r in rows)
+def fill(line):
+    m = re.search(r'text="host:port:user:password"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', words()) or re.search(r'text="[^"]*10.0.2.2[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', words())
+    a, b, c, d = map(int, m.groups()); adb("shell", "input", "tap", str((a + c) // 2), str((b + d) // 2)); time.sleep(1)
+    adb("shell", "input keyevent KEYCODE_MOVE_END; input keyevent " + " ".join(["67"] * 60)); adb("shell", "input", "text", line); time.sleep(1); adb("shell", "input", "keyevent", "111"); time.sleep(1)
+adb("shell", "am", "start", "-W", "-n", f"{APP}3/com.naimat.studio.MainActivity"); see("Which internet"); tap("Proxy only")
+check("no sign-in before a test", see("Test the proxy first"))
+fill("10.0.2.2:8888:client:wrong"); tap("Test the proxy"); check("a wrong password is told", see("does not work", 60))
+fill("10.0.2.2:8888:client:p+a:ss"); tap("Test the proxy"); check("the right one works and names its country", see(", works", 60)); print("     ", re.findall(r'text="([^"]*, works)"', words()))
+seen.clear(); tap("Continue"); check("Google's sign-in opens", see("Sign in", 120))
+time.sleep(8); print("     ", sorted(set(seen)))
+check("it came through the proxy", any("google" in h or "youtube" in h for h in seen)); check(f"nothing went around the proxy: {leaks()} packets", leaks() == 0)
+up = False
+adb("shell", "am", "force-stop", APP + "3"); adb("shell", "am", "start", "-W", "-n", f"{APP}3/com.naimat.studio.MainActivity")
+check("proxy down: the account is offline", see("this account is offline", 90)); check(f"still nothing around it: {leaks()} packets", leaks() == 0)
+adb("shell", "am", "start", "-W", "-n", f"{APP}3/com.naimat.studio.MainActivity", "-a", "android.intent.action.SEND", "-t", "video/mp4", "--eu", "android.intent.extra.STREAM", uri); time.sleep(15)
+check("a shared video does not open a way out", leaks() == 0 and "Sign in" not in words())
+up = True; tap("Try again"); check("proxy back: it opens again", see("Sign in", 120) and leaks() == 0)
+adb("shell", "pm", "clear", APP + "3"); adb("shell", "am", "start", "-W", "-n", f"{APP}3/com.naimat.studio.MainActivity"); see("Which internet"); tap("Proxy only"); time.sleep(1)
+fill("10.0.2.2:8889:client:p+a:ss"); tap("Test the proxy"); check("a SOCKS5 proxy works too", see(", works", 60)); tap("Continue"); check("and opens Google's sign-in", see("Sign in", 120) and leaks() == 0)
 log = adb("logcat", "-d", "-s", "AndroidRuntime:E"); check("no crash", "FATAL" not in log)
 print("PHONE OK")
