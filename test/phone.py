@@ -27,7 +27,7 @@ vid = re.search(r"_id=(\d+), _display_name=v.mp4", adb("shell", "content", "quer
 CAP = "Warm step lights and a glowing entrance.\n\n#lighting #homedesign"
 def run(mode, page="Viral V Video", minutes=0, wait=70):
     adb("shell", "am", "force-stop", FB); adb("shell", "am", "start", "-W", "-n", f"{FB}/.Post", "--es", "mode", mode); time.sleep(1); adb("logcat", "-c")
-    adb("shell", f"am start -W -n {ME}/.MainActivity --es app {FB} --es page '{page}' --es caption '{CAP}' --es video content://media/external/video/media/{vid} --ei minutes {minutes}")
+    adb("shell", f"am start -W -n {ME}/.MainActivity --es app {FB} --es page '{page}' --es caption '{CAP}' --es video content://media/external/video/media/{vid} -d content://media/external/video/media/{vid} --grant-read-uri-permission --ei minutes {minutes}")
     return result(wait)
 adb("shell", "am", "start", "-W", "-n", f"{ME}/.MainActivity"); time.sleep(3); shot("1-start")
 r = run("ok"); f = log("FaceCopy")
