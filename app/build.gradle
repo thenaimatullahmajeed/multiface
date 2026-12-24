@@ -1,0 +1,25 @@
+plugins { id "com.android.application" version "8.9.1" }
+
+android {
+  namespace "com.naimat.studio"
+  compileSdk 36
+  defaultConfig { minSdk 26; targetSdk 34; versionCode 1; versionName "0.1" }
+  flavorDimensions = ["office", "phone"]
+  // One app, installed once for every office: its own icon, its own sign-in.
+  productFlavors {
+    office1 { dimension "office"; applicationId "com.naimat.studio.office1"; resValue "string", "app", "Studio 1"; buildConfigField "int", "OFFICE", "1"; buildConfigField "int", "COLOR", "0xFFF7BD55" }
+    office2 { dimension "office"; applicationId "com.naimat.studio.office2"; resValue "string", "app", "Studio 2"; buildConfigField "int", "OFFICE", "2"; buildConfigField "int", "COLOR", "0xFF4FD0BD" }
+    office3 { dimension "office"; applicationId "com.naimat.studio.office3"; resValue "string", "app", "Studio 3"; buildConfigField "int", "OFFICE", "3"; buildConfigField "int", "COLOR", "0xFF7FB2FF" }
+    arm { dimension "phone" }
+    x86 { dimension "phone" }
+  }
+  buildFeatures { buildConfig true; resValues true }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+  packagingOptions { jniLibs { useLegacyPackaging true } }
+  lint { checkReleaseBuilds false; abortOnError false }
+}
+
+dependencies {
+  armImplementation "org.mozilla.geckoview:geckoview-arm64-v8a:${gecko}"
+  x86Implementation "org.mozilla.geckoview:geckoview-x86_64:${gecko}"
+}
