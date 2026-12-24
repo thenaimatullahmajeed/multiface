@@ -1,0 +1,424 @@
+package com.naimat.multiface.auto;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.app.ActivityManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Does in the Facebook app what a member does with a finger, for one job at a time. */
+public final class Poster extends AccessibilityService {
+  static final String POST = "post";
+  static final String STOP = "stop";
+  private static final String CHANNEL = "team";
+  private static final long STUCK = 30_000;
+  private static final long SHARE_WAIT = 150_000;
+
+  static Poster me;
+
+  private final Handler main = new Handler(Looper.getMainLooper());
+  private Job job;
+  private Steps steps;
+  private boolean running;
+  private int tries;
+  private long moved;
+  private long pressed;
+  private String screen = "";
+  private String said = "";
+  private long sharedAt;
+  private LinearLayout strip;
+  private TextView stripText;
+  private final List<AccessibilityNodeInfo> nodes = new ArrayList<>();
+
+  @Override
+  protected void onServiceConnected() {
+    me = this;
+    NotificationManager m = getSystemService(NotificationManager.class);
+    m.createNotificationChannel(new NotificationChannel(CHANNEL, "Posts", NotificationManager.IMPORTANCE_HIGH));
+  }
+
+  @Override
+  public void onDestroy() {
+    if (running) end("Stopped", "The helper was turned off");
+    me = null;
+    super.onDestroy();
+  }
+
+  @Override
+  public void onAccessibilityEvent(AccessibilityEvent e) {}
+
+  @Override
+  public void onInterrupt() {}
+
+  boolean busy() {
+    return job != null;
+  }
+
+  // ------------------------------------------------------ before the posting
+
+  /** With minutes the team is told first; without, the video goes straight away. */
+  void begin(Job j, int minutes) {
+    if (job != null) return;
+    job = j;
+    Report.start(this, j);
+    if (minutes <= 0) {
+      go();
+      return;
+    }
+    Notification.Builder n =
+        note("Posts by itself in " + minutes + (minutes == 1 ? " minute" : " minutes"), "Facebook, " + j.page())
+            .setOngoing(true)
+            .addAction(new Notification.Action.Builder(null, "Post now", answer(POST)).build())
+            .addAction(new Notification.Action.Builder(null, "Stop", answer(STOP)).build());
+    show(n);
+    Report.line("Team was told, " + minutes + " min");
+    Report.state(this, "Waiting for the team", "Posts by itself in " + minutes + " min");
+    main.postDelayed(this::go, minutes * 60_000L);
+  }
+
+  void answer_(String what) {
+    if (job == null) return;
+    Report.line("Team pressed " + what);
+    if (what.equals(STOP)) end("Stopped", "The team stopped it. Nothing was posted.");
+    else if (!running) go();
+  }
+
+  private PendingIntent answer(String what) {
+    Intent i = new Intent(this, Answer.class).setAction(what);
+    return PendingIntent.getBroadcast(this, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+  }
+
+  private Notification.Builder note(String title, String text) {
+    PendingIntent open =
+        PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+    return new Notification.Builder(this, CHANNEL)
+        .setSmallIcon(android.R.drawable.stat_sys_upload)
+        .setContentTitle(title)
+        .setContentText(text)
+        .setContentIntent(open);
+  }
+
+  private void show(Notification.Builder n) {
+    getSystemService(NotificationManager.class).notify(1, n.build());
+  }
+
+  // ------------------------------------------------------------- the posting
+
+  private void go() {
+    main.removeCallbacksAndMessages(null);
+    running = true;
+    tries = 0;
+    sharedAt = 0;
+    getSystemService(NotificationManager.class).cancel(1);
+    getSoftKeyboardController().setShowMode(SHOW_MODE_HIDDEN);
+    strip();
+    open();
+  }
+
+  /** Opens "Feed" of the chosen app, the only way that shows the Page name. */
+  private void open() {
+    tries++;
+    steps = new Steps(job.page(), job.caption());
+    screen = "";
+    pressed = 0;
+    moved = SystemClock.uptimeMillis();
+    Intent i = new Intent(Intent.ACTION_SEND).setType("video/mp4").setPackage(job.app());
+    ComponentName feed = null;
+    List<String> all = new ArrayList<>();
+    PackageManager pm = getPackageManager();
+    for (ResolveInfo r : pm.queryIntentActivities(i, 0)) {
+      String name = String.valueOf(r.loadLabel(pm));
+      all.add(name);
+      boolean exact = Steps.same(name, "Feed");
+      if (exact || feed == null && Steps.low(name).contains("feed")) {
+        feed = new ComponentName(r.activityInfo.packageName, r.activityInfo.name);
+      }
+    }
+    Report.line("Opening " + job.app() + ", takes videos as " + all);
+    if (feed == null) {
+      end("Did not work", "This app has no Feed to share to");
+      return;
+    }
+    i.setComponent(feed)
+        .putExtra(Intent.EXTRA_STREAM, job.video())
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    i.setClipData(android.content.ClipData.newRawUri("", job.video()));
+    say("Opening Facebook");
+    try {
+      startActivity(i);
+    } catch (RuntimeException e) {
+      end("Did not work", "The app did not open: " + e.getMessage());
+      return;
+    }
+    main.postDelayed(this::look, 1500);
+  }
+
+  private void look() {
+    if (!running) return;
+    long now = SystemClock.uptimeMillis();
+    List<Steps.Item> all = read();
+    String seen = names(all);
+    if (!seen.equals(screen)) {
+      screen = seen;
+      Report.screen(all);
+    }
+    if (steps.shared && all.isEmpty()) {
+      // Facebook closed itself after taking the video.
+      done();
+      return;
+    }
+    Steps.Move m = steps.next(all);
+    if (!m.say().isEmpty()) say(m.say());
+    switch (m.what()) {
+      case WRONG_PAGE, BOOST_ON -> {
+        picture(m.what().name());
+        end("Not posted", m.say());
+        return;
+      }
+      case DONE -> {
+        done();
+        return;
+      }
+      case WAIT -> {
+        if (steps.shared && now - sharedAt > SHARE_WAIT) {
+          picture("after-share");
+          end("Look at the Page", "Share now was pressed, but Facebook did not go on. It is not pressed again, so nothing is posted twice.");
+          return;
+        }
+        boolean preparing = m.say().equals("Waiting for Share now") || m.say().equals("Waiting for Next");
+        if (!steps.shared && now - moved > (preparing ? SHARE_WAIT : STUCK)) {
+          again();
+          return;
+        }
+      }
+      case PRESS, TYPE, SHARE -> {
+        if (now - pressed > 1800) {
+          pressed = now;
+          act(m);
+        }
+        if (!steps.shared && now - moved > STUCK) {
+          again();
+          return;
+        }
+      }
+    }
+    main.postDelayed(this::look, 500);
+  }
+
+  private String lastMove = "";
+
+  private void act(Steps.Move m) {
+    AccessibilityNodeInfo n = nodes.get(m.item());
+    String key = m.what() + m.say();
+    if (!key.equals(lastMove)) moved = SystemClock.uptimeMillis();
+    lastMove = key;
+    if (m.what() == Steps.Do.TYPE) {
+      Bundle b = new Bundle();
+      b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, job.caption());
+      n.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+      boolean ok = n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
+      Report.line("Caption written: " + ok);
+      return;
+    }
+    if (m.what() == Steps.Do.SHARE) {
+      // From here on it counts as posted, whatever happens.
+      steps.shared = true;
+      sharedAt = SystemClock.uptimeMillis();
+      getSharedPreferences("auto", 0).edit().putString("sent", job.video().toString()).commit();
+      picture("before-share");
+      main.postDelayed(() -> press(n, "Share now"), 700);
+      return;
+    }
+    press(n, m.say());
+  }
+
+  private void press(AccessibilityNodeInfo n, String why) {
+    AccessibilityNodeInfo p = n;
+    for (int i = 0; p != null && i < 6; i++, p = p.getParent()) {
+      if (p.isClickable() && p.isEnabled()) {
+        boolean ok = p.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        Report.line("Pressed: " + why + ", " + ok);
+        if (ok) return;
+      }
+    }
+    Rect r = new Rect();
+    n.getBoundsInScreen(r);
+    Path at = new Path();
+    at.moveTo(Math.max(1, r.exactCenterX()), Math.max(1, r.exactCenterY()));
+    dispatchGesture(
+        new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(at, 0, 60)).build(), null, null);
+    Report.line("Touched: " + why);
+  }
+
+  /** An unknown screen: the app is closed and opened again, never after Share now. */
+  private void again() {
+    picture("stuck-" + tries);
+    Report.line("Stuck at: " + said);
+    if (tries >= 2) {
+      end("Did not work", "Stopped twice at: " + said + ". Nothing was posted.");
+      return;
+    }
+    say("New screen, opening the app again");
+    performGlobalAction(GLOBAL_ACTION_HOME);
+    main.postDelayed(
+        () -> {
+          getSystemService(ActivityManager.class).killBackgroundProcesses(job.app());
+          main.postDelayed(this::open, 1500);
+        },
+        1500);
+  }
+
+  private void done() {
+    picture("after-share");
+    main.postDelayed(() -> end("Shared", "Facebook took the video for " + job.page() + ". Look at the Page once."), 1500);
+  }
+
+  private void end(String title, String text) {
+    main.removeCallbacksAndMessages(null);
+    boolean was = running;
+    running = false;
+    job = null;
+    steps = null;
+    nodes.clear();
+    if (strip != null) {
+      getSystemService(WindowManager.class).removeView(strip);
+      strip = null;
+    }
+    getSoftKeyboardController().setShowMode(SHOW_MODE_AUTO);
+    Report.state(this, title, text);
+    show(note(title, text).setAutoCancel(true));
+    if (was) startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+  }
+
+  // ------------------------------------------------------------- the screen
+
+  private List<Steps.Item> read() {
+    nodes.clear();
+    List<Steps.Item> out = new ArrayList<>();
+    for (AccessibilityWindowInfo w : getWindows()) {
+      AccessibilityNodeInfo r = w.getRoot();
+      if (r != null && job.app().contentEquals(r.getPackageName() == null ? "" : r.getPackageName())) walk(r, out, 0);
+    }
+    return out;
+  }
+
+  private void walk(AccessibilityNodeInfo n, List<Steps.Item> out, int deep) {
+    if (n == null || deep > 60 || out.size() > 1500) return;
+    if (n.isVisibleToUser()) {
+      String hint = text(n.getHintText());
+      // An empty box shows its hint as if it were text.
+      String text = n.isShowingHintText() ? "" : text(n.getText());
+      String desc = text(n.getContentDescription());
+      if (!text.isEmpty() || !desc.isEmpty() || !hint.isEmpty() || n.isEditable() || n.isCheckable()) {
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        out.add(new Steps.Item(text, desc, hint, n.isEnabled(), n.isEditable(), n.isCheckable() && n.isChecked(), r.top, r.bottom));
+        nodes.add(n);
+      }
+    }
+    for (int i = 0; i < n.getChildCount(); i++) walk(n.getChild(i), out, deep + 1);
+  }
+
+  private static String text(CharSequence s) {
+    return s == null ? "" : s.toString();
+  }
+
+  private static String names(List<Steps.Item> all) {
+    StringBuilder b = new StringBuilder();
+    for (Steps.Item i : all) b.append(i.text()).append('|').append(i.desc()).append('|').append(i.enabled()).append('\n');
+    return b.toString();
+  }
+
+  private void picture(String name) {
+    takeScreenshot(
+        Display.DEFAULT_DISPLAY,
+        getMainExecutor(),
+        new TakeScreenshotCallback() {
+          @Override
+          public void onSuccess(ScreenshotResult s) {
+            Bitmap b = Bitmap.wrapHardwareBuffer(s.getHardwareBuffer(), s.getColorSpace());
+            if (b != null) Report.picture(Poster.this, name, b);
+            s.getHardwareBuffer().close();
+          }
+
+          @Override
+          public void onFailure(int code) {
+            Report.line("No picture, " + code);
+          }
+        });
+  }
+
+  /** A small strip on top: says what happens, holds Stop, and keeps the screen on. */
+  private void strip() {
+    strip = new LinearLayout(this);
+    strip.setGravity(Gravity.CENTER_VERTICAL);
+    float d = getResources().getDisplayMetrics().density;
+    GradientDrawable bg = new GradientDrawable();
+    bg.setColor(Color.parseColor("#14162A"));
+    bg.setCornerRadius(18 * d);
+    strip.setBackground(bg);
+    strip.setPadding((int) (16 * d), 0, (int) (4 * d), 0);
+    stripText = new TextView(this);
+    stripText.setTextColor(Color.WHITE);
+    stripText.setTextSize(14);
+    strip.addView(stripText, new LinearLayout.LayoutParams(0, -2, 1));
+    Button stop = new Button(this, null, android.R.attr.borderlessButtonStyle);
+    stop.setText("Stop");
+    stop.setAllCaps(false);
+    stop.setTextColor(Color.parseColor("#FFB4B4"));
+    stop.setOnClickListener(
+        v -> end("Stopped", steps != null && steps.shared ? "Share now was already pressed. Look at the Page." : "You stopped it. Nothing was posted."));
+    strip.addView(stop);
+    WindowManager.LayoutParams p =
+        new WindowManager.LayoutParams(
+            -1,
+            (int) (52 * d),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+            PixelFormat.TRANSLUCENT);
+    // Low on the page, above Facebook's own buttons, where nothing is pressed.
+    p.gravity = Gravity.BOTTOM;
+    p.y = (int) (150 * d);
+    p.horizontalMargin = 0.03f;
+    getSystemService(WindowManager.class).addView(strip, p);
+  }
+
+  private void say(String s) {
+    if (s.equals(said) && !s.equals("Opening Facebook")) return;
+    said = s;
+    if (stripText != null) stripText.setText(s);
+    Report.line("Step: " + s);
+    Report.state(this, "Working", s);
+    Log.i("MultiFaceAuto", "step " + s);
+  }
+}

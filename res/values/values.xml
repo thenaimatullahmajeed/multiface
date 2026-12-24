@@ -1,0 +1,12 @@
+<resources>
+  <string name="why">Fills in the caption and presses the buttons in the Facebook app that you chose, only while a post is running.</string>
+  <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">@color/ground</item>
+    <item name="android:statusBarColor">@color/ground</item>
+    <item name="android:navigationBarColor">@color/ground</item>
+    <item name="android:windowLightStatusBar">true</item>
+    <item name="android:windowLightNavigationBar">true</item>
+    <item name="android:colorAccent">#4B32C9</item>
+  </style>
+  <color name="ground">#F5F6F8</color>
+</resources>

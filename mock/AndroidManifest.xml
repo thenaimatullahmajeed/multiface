@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.facebook.katanb">
+  <application android:label="Face copy" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <activity android:name=".Post" android:exported="true" android:label="Reels">
+      <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="video/*" /></intent-filter>
+    </activity>
+    <activity-alias android:name=".Feed" android:exported="true" android:label="Feed" android:targetActivity=".Post">
+      <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="video/*" /></intent-filter>
+    </activity-alias>
+  </application>
+</manifest>
