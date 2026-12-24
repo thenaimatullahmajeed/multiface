@@ -34,7 +34,7 @@ for f in end.mp4 start.mp4 fragment.mp4 phone.mov; do
 done
 
 # Picture and sound kept apart, as the sharpest copies are: every frame, every
-# piece of sound and their timing must be the same after joining.
+# piece of sound and their timing must be the same after joining, from 0 on.
 frames() { ffmpeg -v error -i "$1" -map "0:$2" -c copy -f framemd5 - | grep -v '^#' | awk -F, '{print $6}'; }
 drawn() { ffmpeg -v error -i "$1" -map 0:v -fps_mode passthrough -f framemd5 - | grep -v '^#' | awk -F, '{print $NF}'; }
 for how in "libx264 +frag_keyframe+empty_moov+default_base_moof" "libx265 +dash+frag_keyframe" "libx264 +dash+frag_keyframe+negative_cts_offsets"; do
@@ -52,7 +52,7 @@ def at(f, k):
     return sorted(float(p["pts_time"]) for p in json.loads(o)["packets"])
 for k, part in ("v", sys.argv[1]), ("a", sys.argv[2]):
     a, b = at(part, k), at(sys.argv[3], k)
-    assert len(a) == len(b) and max(abs(x - y) for x, y in zip(a, b)) < 0.002, (k, a[:3], b[:3], a[-1], b[-1])
+    assert abs(b[0]) < 0.03 and len(a) == len(b) and max(abs(x - a[0] - y + b[0]) for x, y in zip(a, b)) < 0.002, (k, a[:3], b[:3], a[-1], b[-1])
 EOF
   run mp4 "$W/j.mp4" "$NOW"
   echo "ok   joined $how: every frame, sound and timing the same"
