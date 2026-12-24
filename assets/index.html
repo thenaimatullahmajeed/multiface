@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>MultiFace Save</title>
+<style>
+:root{--ink:#0e1020;--card:#181b31;--raise:#222643;--line:#2c3152;--text:#f3f3fb;--soft:#a6a9c8;--violet:#8b7bff;--grad:linear-gradient(135deg,#5b5cf6,#9b3cf2);--good:#4fd6a0;--warn:#ffc061;--bad:#ff8585}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0}
+html,body{height:100%}
+body{background:var(--ink);color:var(--text);font:15px/1.45 system-ui,Roboto,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+button,input,select{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--violet);outline-offset:2px}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+main{height:100%;overflow-y:auto;padding:0 14px 132px}
+header{display:flex;align-items:center;gap:10px;padding:16px 2px 14px;font-size:20px;font-weight:700;letter-spacing:-.01em}
+header img{width:30px;height:30px}
+header span{flex:1}
+/* work in progress */
+.job{background:var(--card);border-radius:16px;padding:14px;margin-bottom:10px}
+.job .top{display:flex;align-items:center;gap:10px}
+.job .what{flex:1;min-width:0;font-weight:600}
+.job .num{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.job .sub{color:var(--soft);font-size:13px;font-variant-numeric:tabular-nums;margin-top:6px;display:flex;justify-content:space-between;gap:10px}
+.job p{color:var(--soft);margin-top:4px}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:12px}
+.bar i{display:block;height:100%;width:0;border-radius:3px;background:var(--grad);transition:width .25s linear}
+.bar.busy i{width:35%;animation:run 1.1s ease-in-out infinite alternate}
+@keyframes run{from{margin-left:0}to{margin-left:65%}}
+@media (prefers-reduced-motion:reduce){.bar.busy i{animation:none;width:100%;opacity:.5}}
+.row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.btn{min-height:44px;padding:0 16px;border-radius:12px;background:var(--raise);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.main{background:var(--grad)}
+.btn.bad{color:var(--bad)}
+.btn:active{filter:brightness(1.2)}
+.icon{width:44px;height:44px;display:grid;place-items:center;color:var(--soft);border-radius:12px}
+/* saved posts */
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.tile{position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:var(--card);display:block;width:100%}
+.tile img{width:100%;height:100%;object-fit:cover;display:block}
+.tile b{position:absolute;right:6px;top:6px;background:rgba(14,16,32,.72);border-radius:8px;padding:3px 6px;font-size:12px;display:flex;align-items:center;gap:3px}
+.tile b svg{width:13px;height:13px}
+.day{color:var(--soft);font-size:13px;margin:16px 2px 8px}
+.empty{padding:9vh 12px 0}
+.empty h1{font-size:25px;line-height:1.25;letter-spacing:-.02em;text-wrap:balance}
+.empty ol{list-style:none;padding:0;margin-top:22px;display:grid;gap:16px;counter-reset:n}
+.empty li{display:flex;gap:12px;color:var(--soft);counter-increment:n}
+.empty li::before{content:counter(n);flex:none;width:26px;height:26px;border-radius:50%;background:var(--raise);color:var(--text);display:grid;place-items:center;font-size:13px;font-weight:700}
+.empty strong{color:var(--text)}
+/* dock */
+nav{position:fixed;left:0;right:0;bottom:0;height:124px;display:flex;justify-content:space-around;align-items:center;padding:24px 20px 14px;background:linear-gradient(transparent,var(--ink) 38%);pointer-events:none}
+nav button{pointer-events:auto}
+nav .side{width:64px;height:56px;color:var(--soft);display:grid;place-items:center;font-size:12px}
+nav .go{width:74px;height:74px;border-radius:50%;background:var(--grad);display:grid;place-items:center;box-shadow:0 8px 28px rgba(110,70,245,.45);transition:transform .12s}
+nav .go:active{transform:scale(.93)}
+nav .go svg{width:34px;height:34px;stroke-width:2.6}
+/* sheets */
+.sheet{position:fixed;inset:0;background:var(--ink);overflow-y:auto;padding:0 16px 40px;display:none}
+.sheet.on{display:block}
+.head{position:sticky;top:0;background:var(--ink);display:flex;align-items:center;gap:6px;padding:10px 0;margin:0 -8px;z-index:2;font-weight:700;font-size:18px}
+.head span{flex:1}
+.shots{display:flex;gap:8px;overflow-x:auto;margin:0 -16px;padding:0 16px}
+.shot{position:relative;flex:none;height:250px;border-radius:16px;overflow:hidden;background:var(--card);min-width:140px}
+.shot img{height:100%;display:block;max-width:80vw;object-fit:cover}
+.shot em{position:absolute;inset:0;display:grid;place-items:center}
+.shot em span{width:58px;height:58px;border-radius:50%;background:rgba(14,16,32,.7);display:grid;place-items:center}
+.facts{color:var(--soft);font-size:13px;margin-top:10px}
+.facts u{text-decoration:none;color:var(--good)}
+h2{font-size:14px;color:var(--soft);font-weight:600;margin:24px 0 8px;display:flex;align-items:center;justify-content:space-between;min-height:32px}
+h2 button{color:var(--violet);font-weight:600;min-height:32px}
+.copy{width:100%;text-align:left;background:var(--card);border-radius:14px;padding:13px 12px 13px 14px;display:flex;gap:10px;align-items:flex-start;margin-bottom:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.copy span{flex:1;min-width:0}
+.copy svg{width:20px;height:20px;color:var(--soft);margin-top:1px}
+.copy.ok{background:#17352f}
+.copy.ok svg{color:var(--good)}
+.note{color:var(--soft);font-size:14px;margin-bottom:8px}
+.item{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:14px;padding:8px 8px 8px 14px;margin-bottom:8px;min-height:56px}
+.item div{flex:1;min-width:0;overflow-wrap:anywhere}
+.item small{display:block;color:var(--soft)}
+.item small.y{color:var(--good)}
+input,select{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 14px;margin-bottom:8px;-webkit-user-select:text;user-select:text}
+input::placeholder{color:#8286a8}
+dialog{border:0;border-radius:20px;background:var(--card);color:var(--text);padding:20px;width:min(92vw,420px);margin:auto}
+dialog::backdrop{background:rgba(5,6,15,.7)}
+dialog h3{font-size:18px;margin-bottom:12px}
+#toast{position:fixed;left:16px;right:16px;bottom:126px;background:var(--text);color:#14162a;border-radius:14px;padding:12px 16px;font-weight:600;opacity:0;transform:translateY(12px);transition:.2s;pointer-events:none;z-index:9}
+#toast.on{opacity:1;transform:none}
+</style>
+</head>
+<body>
+<svg style="display:none">
+  <symbol id="down" viewBox="0 0 24 24"><path d="M12 4v13M6 11.5l6 6 6-6"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></symbol>
+  <symbol id="link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.500 4H15"/></symbol>
+  <symbol id="tick" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500z" fill="currentColor"/></symbol>
+  <symbol id="many" viewBox="0 0 24 24"><rect x="4" y="8" width="12" height="12" rx="2"/><path d="M8 4h10a2 2 0 0 1 2 2v10"/></symbol>
+  <symbol id="share" viewBox="0 0 24 24"><path d="M12 15V4M8 7.500L12 4l4 3.500M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></symbol>
+  <symbol id="bin" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.500h4V7M7 7l1 13h8l1-13"/></symbol>
+</svg>
+
+<main>
+  <header><img src="/icon.png" alt=""><span>MultiFace Save</span></header>
+  <div id="jobs"></div>
+  <div id="list"></div>
+</main>
+
+<nav>
+  <button class="side" onclick="typeLink()"><svg><use href="#link"/></svg>Type link</button>
+  <button class="go" id="go" aria-label="Download the copied link" onclick="app.paste()"><svg><use href="#down"/></svg></button>
+  <button class="side" onclick="show('settings')"><svg><use href="#gear"/></svg>Settings</button>
+</nav>
+
+<section class="sheet" id="post"></section>
+<section class="sheet" id="settings"></section>
+<dialog id="ask"></dialog>
+<div id="toast" role="status"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const S = { jobs: [], entries: [], accounts: [], keys: [], settings: {}, signed: {} };
+const was = {};
+let open = "", post = "";
+const NAME = { instagram: "Instagram", tiktok: "TikTok" };
+const LANG = ["Same as caption", "English", "Urdu", "Roman Urdu", "Hindi", "Arabic"];
+const SAID = {
+  empty: "No Instagram or TikTok link is copied. Copy a post's link, then press the arrow.",
+  nolink: "This is not a link to an Instagram or TikTok post.",
+  noapp: "No app on this phone can open it.",
+  oops: "That did not work. Try once more.",
+  signed: "Signed in.",
+  keyok: "Groq key saved.",
+  badkey: "Groq did not accept this key.",
+  net: "No internet. Try again.",
+  groq: "Groq did not answer. Try again in a moment.",
+  limit: "Groq's limit is used up for now.",
+};
+const AI = {
+  nokey: "Add a Groq key in Settings to get 3 titles. This one is from the caption.",
+  nocaption: "The post has no caption, so Groq has nothing to write from.",
+  limit: "Groq's limit is used up for now. Press New titles later, or add one more key.",
+  badkey: "Groq did not accept the key. Check it in Settings.",
+  net: "No internet while writing titles. Press New titles.",
+  groq: "Groq did not answer. Press New titles.",
+};
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const icon = (n) => `<svg aria-hidden="true"><use href="#${n}"/></svg>`;
+const size = (b) =>
+  b >= 1e9 ? (b / 1e9).toFixed(2) + " GB" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
+const left = (s) => (s < 60 ? Math.max(1, Math.round(s)) + " sec" : Math.floor(s / 60) + " min " + Math.round(s % 60) + " sec");
+const date = (t) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const day = (t) => (date(t) === date(Date.now()) ? "Today" : date(t) === date(Date.now() - 864e5) ? "Yesterday" : date(t));
+
+function said(code) {
+  const t = $("toast");
+  t.textContent = SAID[code] || code;
+  t.classList.add("on");
+  clearTimeout(said.t);
+  said.t = setTimeout(() => t.classList.remove("on"), 1800 + t.textContent.length * 35);
+  if (code === "keyok") $("key") && ($("key").value = $("keyname").value = "");
+}
+
+/** The app calls this with all it knows, or only with the moving jobs. */
+function draw(v) {
+  Object.assign(S, v);
+  const fresh = (k, x) => {
+    const j = JSON.stringify(x);
+    return was[k] !== j && ((was[k] = j), true);
+  };
+  if (fresh("jobs", S.jobs.map((j) => [j.no, j.state, j.error, j.user, j.savedAt])))
+    $("jobs").innerHTML = S.jobs.map(card).join("");
+  S.jobs.forEach(numbers);
+  if (!v.entries) return;
+  if (fresh("list", [S.entries.map((e) => e.id), S.jobs.length > 0, S.signed])) list();
+  if (open === "post" && fresh("post", S.entries.find((e) => e.id === post))) sheet();
+  if (open === "settings" && fresh("set", [S.accounts, S.keys, S.signed])) settings();
+}
+
+// ------------------------------------------------------------- the work
+function card(j) {
+  const site = NAME[j.site];
+  const b = (label, on, cls = "") => `<button class="btn ${cls}" onclick="${on}">${label}</button>`;
+  const x = `<button class="icon" aria-label="Remove" onclick="app.drop(${j.no})">${icon("x")}</button>`;
+  const box = (what, text, buttons) =>
+    `<div class="job"><div class="top"><div class="what">${what}</div>${x}</div>${text ? `<p>${text}</p>` : ""}<div class="row">${buttons}</div></div>`;
+  switch (j.state) {
+    case "confirm":
+      return box(
+        `Is @${esc(j.user)} your office's own account?`,
+        `On ${site}. It is asked once for each account.`,
+        b("Yes, it is ours", `app.confirm(${j.no},true)`, "main") + b("No", `app.confirm(${j.no},false)`),
+      );
+    case "duplicate":
+      return box(
+        "You already downloaded this post",
+        `On ${date(j.savedAt)}. Download it once more?`,
+        b("Skip", `app.drop(${j.no})`, "main") + b("Download again", `app.retry(${j.no})`),
+      );
+    case "login":
+      return box(
+        `Sign in to ${site} first`,
+        `Use your testing account. The password goes to ${site} only, and one sign-in is enough.`,
+        b(`Sign in to ${site}`, `app.signIn('${j.site}')`, "main"),
+      );
+    case "check":
+      return box(
+        `${site} wants a quick check`,
+        "Open the page, answer it there, then press Done.",
+        b("Open the page", `app.look('${j.site}')`, "main"),
+      );
+    case "failed": {
+      const [k, ...more] = j.error.split(":");
+      const text = {
+        pause: `${site} asked to slow down. Try again in ${more[0]} min.`,
+        refused: `${site} did not give this post. Wait 10 minutes, then try again.`,
+        gone: "The post was deleted, is private, or the link is wrong.",
+        slow: "The page took too long to open. Check the internet and try again.",
+        empty: "No photo or video was found in this post.",
+        file: `${site} did not give the file. Try again.`,
+        io: /space|ENOSPC/i.test(j.error) ? "The phone's storage is full." : /Not clean/.test(j.error) ? "The file could not be cleaned, so it was not saved." : "The download stopped. Check the internet and try again.",
+      }[k];
+      return box("Not downloaded", text || "Something went wrong. Try again.", b("Try again", `app.retry(${j.no})`, "main"));
+    }
+  }
+  const what = { waiting: "Waiting for its turn", opening: `Opening the post on ${site}`, downloading: "Downloading", cleaning: "Removing metadata" }[j.state];
+  const live = j.state === "downloading";
+  return `<div class="job" id="j${j.no}"><div class="top"><div class="what">${what}</div>${live ? '<div class="num">0%</div>' : ""}${x}</div>${
+    j.state === "waiting" ? "" : `<div class="bar ${live ? "" : "busy"}" role="progressbar" aria-label="${what}"><i></i></div>`
+  }${live ? '<div class="sub"><span></span><span></span></div>' : ""}</div>`;
+}
+
+function numbers(j) {
+  const c = $("j" + j.no);
+  if (!c || j.state !== "downloading") return;
+  const p = Math.min(100, Math.floor(j.progress * 100));
+  c.querySelector(".num").textContent = j.total ? p + "%" : "";
+  c.querySelector(".bar i").style.width = j.progress * 100 + "%";
+  const [a, b] = c.querySelectorAll(".sub span");
+  a.textContent = (j.total ? `${size(j.done)} of ${size(j.total)}` : size(j.done)) + (j.files > 1 ? `, file ${j.file} of ${j.files}` : "");
+  b.textContent = j.speed ? `${size(j.speed)}/s` + (j.total ? `, ${left((j.total - j.done) / j.speed)} left` : "") : "";
+}
+
+// ---------------------------------------------------------- saved posts
+function list() {
+  if (!S.entries.length) {
+    const signed = S.signed.instagram || S.signed.tiktok;
+    $("list").innerHTML = S.jobs.length ? "" : `<div class="empty"><h1>Save your office's posts, clean and ready to upload</h1><ol>
+      ${signed ? "" : "<li><span><strong>Sign in once</strong> with your testing account in Settings.</span></li>"}
+      <li><span>In Instagram or TikTok, press <strong>Share, then Copy link</strong>.</span></li>
+      <li><span>Come back and press <strong>the arrow</strong>. The post is saved to your Gallery with its metadata removed.</span></li></ol></div>`;
+    return;
+  }
+  let html = "", last = "";
+  for (const e of S.entries) {
+    const d = day(e.at);
+    if (d !== last) html += (last ? "</div>" : "") + `<div class="day">${d}</div><div class="grid">`;
+    last = d;
+    const n = e.media.length;
+    html += `<button class="tile" onclick="show('post','${e.id}')" aria-label="${esc(e.titles[0] || "Saved post")}">${
+      e.thumb ? `<img loading="lazy" alt="" src="/thumb/${e.id}">` : ""
+    }${n > 1 ? `<b>${icon("many")}${n}</b>` : e.video ? `<b>${icon("play")}</b>` : ""}</button>`;
+  }
+  $("list").innerHTML = html + "</div>";
+}
+
+const copyBox = (text, label) =>
+  `<button class="copy" aria-label="Copy ${label}" data-t="${esc(text)}" onclick="copyIt(this)"><span dir="auto">${esc(text)}</span>${icon("copy")}</button>`;
+function copyIt(b) {
+  app.copy(b.dataset.t);
+  b.classList.add("ok");
+  b.querySelector("use").setAttribute("href", "#tick");
+  setTimeout(() => {
+    b.classList.remove("ok");
+    b.querySelector("use").setAttribute("href", "#copy");
+  }, 1400);
+}
+
+function sheet() {
+  const e = S.entries.find((x) => x.id === post);
+  if (!e) return back();
+  const m = e.media[0];
+  const all = [e.titles[0], e.description, e.hashtags.join(" ")].filter(Boolean).join("\n\n");
+  const shots = e.media
+    .map((x, i) => {
+      const v = x.mime.startsWith("video");
+      return `<button class="shot" aria-label="Open ${v ? "video" : "photo"} ${i + 1}" onclick="app.open('${e.id}',${i})">${
+        i === 0 && e.thumb ? `<img alt="" src="/thumb/${e.id}">` : ""
+      }<em>${v ? `<span>${icon("play")}</span>` : i ? `<span>${i + 1}</span>` : ""}</em></button>`;
+    })
+    .join("");
+  $("post").innerHTML = `<div class="head"><button class="icon" aria-label="Back" onclick="back()">${icon("back")}</button><span></span>
+    <button class="icon" aria-label="Share" onclick="app.share('${e.id}','','')">${icon("share")}</button>
+    <button class="icon" aria-label="Delete" onclick="del()">${icon("bin")}</button></div>
+    <div class="shots">${shots}</div>
+    <div class="facts">${m.width ? `${m.width} × ${m.height}, ` : ""}${size(e.bytes)}. <u>Metadata removed, original quality.</u></div>
+    <div class="row"><button class="btn main" onclick="send('com.google.android.youtube')">Upload to YouTube</button>
+    <button class="btn" onclick="send('com.facebook.katana')">Facebook</button></div>
+    <h2>Title<button onclick="app.write('${e.id}')" ${e.writing ? "disabled" : ""}>${e.writing ? "Writing…" : "New titles"}</button></h2>
+    ${!e.writing && AI[e.ai] ? `<p class="note">${AI[e.ai]}</p>` : ""}
+    ${e.titles.map((t) => copyBox(t, "title")).join("") || (e.writing ? "" : '<p class="note">No title yet.</p>')}
+    ${e.description ? `<h2>Caption</h2>${copyBox(e.description, "caption")}` : ""}
+    ${e.hashtags.length ? `<h2>Hashtags</h2>${copyBox(e.hashtags.join(" "), "hashtags")}` : ""}
+    ${all ? `<div class="row"><button class="btn" data-t="${esc(all)}" onclick="app.copy(this.dataset.t);said('Title, caption and hashtags copied.')">${icon("copy")}Copy everything</button></div>` : ""}
+    ${e.caption ? `<h2>Original caption</h2>${copyBox(e.caption, "original caption")}` : ""}`;
+}
+/** The title goes along on the clipboard, ready to paste. */
+function send(to) {
+  const e = S.entries.find((x) => x.id === post);
+  app.share(e.id, to, e.titles[0] || "");
+}
+function del() {
+  const d = $("ask");
+  d.innerHTML = `<h3>Delete this post?</h3><p class="note">You will still be reminded if you download it again.</p>
+    <div class="row"><button class="btn bad" onclick="gone(true)">Delete, also from Gallery</button>
+    <button class="btn" onclick="gone(false)">Only from this list</button>
+    <button class="btn" onclick="ask.close()">Cancel</button></div>`;
+  d.showModal();
+}
+function gone(gallery) {
+  $("ask").close();
+  app.delete(post, gallery);
+  back();
+}
+
+function typeLink() {
+  const d = $("ask");
+  d.innerHTML = `<h3>Post link</h3><input id="typed" placeholder="https://www.instagram.com/reel/…" inputmode="url" autocapitalize="off">
+    <p class="note">You can put several links at once.</p>
+    <div class="row"><button class="btn main" onclick="typed()">Download</button><button class="btn" onclick="ask.close()">Cancel</button></div>`;
+  d.showModal();
+}
+function typed() {
+  const t = document.querySelector("#typed").value;
+  $("ask").close();
+  app.add(t);
+}
+
+// ------------------------------------------------------------- settings
+function settings() {
+  const keep = $("key") ? [$("keyname").value, $("key").value] : ["", ""];
+  const site = (s) => `<div class="item"><div>${NAME[s]}<small class="${S.signed[s] ? "y" : ""}">${S.signed[s] ? "Signed in" : "Not signed in"}</small></div>
+    <button class="btn ${S.signed[s] ? "" : "main"}" onclick="app.${S.signed[s] ? "signOut" : "signIn"}('${s}')">${S.signed[s] ? "Sign out" : "Sign in"}</button></div>`;
+  const now = S.settings.language || "";
+  $("settings").innerHTML = `<div class="head"><button class="icon" aria-label="Back" onclick="back()">${icon("back")}</button><span>Settings</span></div>
+    <h2>Testing account</h2><p class="note">Posts open with this sign-in. Never use the office's main account here.</p>
+    ${site("instagram")}${site("tiktok")}
+    <h2>Groq keys for titles</h2>
+    ${S.keys.map((k, i) => `<div class="item"><div>${esc(k.name)}<small>ends in ${esc(k.end)}</small></div><button class="icon" aria-label="Delete key" onclick="app.dropKey(${i})">${icon("bin")}</button></div>`).join("")}
+    <input id="keyname" placeholder="Name, for example Naimat"><input id="key" type="password" autocomplete="off" placeholder="gsk_…" aria-label="Groq key">
+    <button class="btn main" onclick="addKey()">Add key</button>
+    <p class="note" style="margin-top:8px">With two or more keys, the next one is used when one reaches its limit.</p>
+    <h2>Titles</h2>
+    <select aria-label="Language of titles" onchange="setIt('language',this.value)">${LANG.map((l, i) => `<option value="${i ? l : ""}" ${(i ? l : "") === now ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <input aria-label="About your page" placeholder="About your page, for example scholarships" value="${esc(S.settings.style)}" onchange="setIt('style',this.value)">
+    <h2>Office accounts</h2>
+    ${S.accounts.map((a) => `<div class="item"><div>@${esc(a.split(":")[1])}<small>${NAME[a.split(":")[0]]}</small></div><button class="icon" aria-label="Remove account" data-a="${esc(a)}" onclick="app.dropAccount(this.dataset.a)">${icon("x")}</button></div>`).join("") || '<p class="note">None yet. The first link of an account asks and adds it.</p>'}`;
+  [$("keyname").value, $("key").value] = keep;
+}
+function setIt(k, v) {
+  S.settings[k] = v;
+  app.set(k, v);
+}
+function addKey() {
+  const k = $("key").value.trim();
+  if (k.length < 8) return said("Paste the key first.");
+  said("Checking the key…");
+  app.addKey($("keyname").value, k);
+}
+
+// ------------------------------------------------------------- moving about
+function show(name, id = "") {
+  open = name;
+  post = id;
+  name === "post" ? sheet() : settings();
+  $(name).classList.add("on");
+  $(name).scrollTop = 0;
+}
+function back() {
+  if ($("ask").open) return $("ask").close(), true;
+  if (!open) return false;
+  $(open).classList.remove("on");
+  open = "";
+  return true;
+}
+</script>
+</body>
+</html>
