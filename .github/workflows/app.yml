@@ -30,7 +30,6 @@ jobs:
       fail-fast: false
       matrix:
         api: [30, 34]
-        turn: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -51,7 +50,7 @@ jobs:
           script: python3 test/phone.py out/debug/*-debug.apk shots
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "shots-${{ matrix.api }}-${{ matrix.turn }}", path: shots }
+        with: { name: "shots-${{ matrix.api }}", path: shots }
   # The tested build and its screenshots, kept on a branch of their own.
   keep:
     needs: phone

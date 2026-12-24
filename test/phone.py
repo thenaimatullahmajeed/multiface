@@ -233,6 +233,9 @@ make()
 for port in (8101, 8102, 8103):
     threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", port), Site).serve_forever, daemon=True).start()
 subprocess.run(["adb", "uninstall", APP], capture_output=True)
+# Play services updates itself on a fresh phone, and Android then ends every
+# app whose web page used its fonts.
+adb("shell", "pm", "disable-user", "--user", "0", "com.google.android.gms")
 adb("install", "-g", APK)
 adb("logcat", "-c")
 start()
