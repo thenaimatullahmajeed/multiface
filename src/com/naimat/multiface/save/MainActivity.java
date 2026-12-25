@@ -502,15 +502,18 @@ public final class MainActivity extends Activity implements Engine.Screen {
     /** The big arrow: the link that was just copied. */
     @JavascriptInterface
     public void paste() {
-      act(
-          () -> {
-            ClipData c = getSystemService(ClipboardManager.class).getPrimaryClip();
-            CharSequence t =
-                c == null || c.getItemCount() == 0
-                    ? ""
-                    : c.getItemAt(0).coerceToText(MainActivity.this);
-            if (engine.add(String.valueOf(t)) == 0) toast("empty");
-          });
+      act(() -> paste(5));
+    }
+
+    /** Android gives the clipboard only to the app in front, which may take a moment. */
+    private void paste(int tries) {
+      ClipData c = getSystemService(ClipboardManager.class).getPrimaryClip();
+      if (c == null && tries > 0) {
+        main.postDelayed(() -> paste(tries - 1), 700);
+        return;
+      }
+      CharSequence t = c == null || c.getItemCount() == 0 ? "" : c.getItemAt(0).coerceToText(MainActivity.this);
+      if (engine.add(String.valueOf(t)) == 0) toast("empty");
     }
 
     @JavascriptInterface

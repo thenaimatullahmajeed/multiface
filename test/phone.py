@@ -332,6 +332,8 @@ ui.js("document.querySelector('.copy').click();back()")
 ui.js(f"app.copy('Dekho https://www.instagram.com/p/{REEL}/')")
 # Newer phones show what was copied for some seconds and keep the clipboard to themselves meanwhile.
 time.sleep(9)
+adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity"); time.sleep(1)
+print("     ", [x.strip() for x in adb("shell", "dumpsys", "window").splitlines() if "mCurrentFocus" in x])
 ui.js("app.paste()")
 until("the arrow takes the copied link and reminds of the first download", state("duplicate"))
 time.sleep(0.5)
@@ -470,9 +472,10 @@ adb("reboot"); time.sleep(20); adb("wait-for-device")
 for _ in range(90):
     if subprocess.run(["adb", "shell", "getprop", "sys.boot_completed"], capture_output=True, text=True).stdout.strip() == "1": break
     time.sleep(2)
-time.sleep(35); subprocess.run(["adb", "shell", "wm", "dismiss-keyguard"]); adb("logcat", "-c")
+time.sleep(35); subprocess.run(["adb", "shell", "wm", "dismiss-keyguard"]); adb("logcat", "-G", "8M"); adb("logcat", "-c")
 start(); ui = Page("app.multiface.local"); until("after a restart of the phone the helper is there again", "typeof S!=='undefined'&&S.helper===true&&S.paused===true&&S.line[0]?.why==='Wanted now'", 90)
 ui.js("app.pause(false)"); until("and the post that waited is made", "S.done[0]?.state==='shared'&&S.done[0].title.startsWith('Clip 3 ')", 180)
+print("     ", [x for x in log("FaceCopy").splitlines() if "opened" in x or "SHARED" in x])
 check("once", shared_() == 1); shot("20-after")
 ui.js("setIt('autopilot','0')"); time.sleep(1)
 
