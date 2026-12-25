@@ -1,10 +1,11 @@
-"""Draws the ten icons: a chart with the office's number on its color."""
+"""Draws the thirty icons: a chart with the office's number on its color."""
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 COLORS = "F7BD55 4FD0BD 7FB2FF FF9DBA C3E06A FFA36B C7A6FF E6E8F5 6FE07F FFE45C".split()
-for n, color in enumerate(("#" + c for c in COLORS), 1):
+for n in range(1, 31):
+    color = "#" + COLORS[(n - 1) % 10]
     k = 4
     im = Image.new("RGB", (192 * k, 192 * k), "#101418")
     d = ImageDraw.Draw(im)

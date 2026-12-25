@@ -17,8 +17,11 @@ jobs:
       - run: |
           G=$(curl -sf https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview-arm64-v8a/maven-metadata.xml | grep -oP '<release>\K[^<]+')
           echo "GeckoView $G"
-          gradle -q $(for n in $(seq 10); do echo assembleOffice${n}ArmRelease; done) assembleOffice1X86Debug assembleOffice2X86Debug assembleOffice3X86Release -Pgecko=$G
-          mkdir apk && cp $(find app/build/outputs/apk -name '*.apk') apk/ && ls -la apk
+          gradle -q $(for n in $(seq 30); do echo assembleOffice${n}ArmRelease; done) assembleOffice1X86Debug assembleOffice2X86Debug assembleOffice3X86Release -Pgecko=$G
+          mkdir apk && cp $(find app/build/outputs/apk -name '*.apk') apk/ && ls -la apk | tail -5
+          # The thirty differ in a name, an icon and a number: 2 to 30 are kept as differences to 1.
+          sudo apt-get install -y -qq zstd >/dev/null
+          (cd apk && for n in $(seq 2 30); do F=app-office$n-arm-release-unsigned.apk; zstd -q --long=27 --patch-from=app-office1-arm-release-unsigned.apk $F -o $F.zst; sha256sum $F >> sums.txt; rm $F; done; du -ch *.zst | tail -1)
           keytool -genkeypair -keystore k.p12 -storetype PKCS12 -storepass android -alias a -keyalg RSA -keysize 2048 -validity 999 -dname CN=debug
           T=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           $T/apksigner sign --ks k.p12 --ks-pass pass:android --out apk/app-office3-x86-signed.apk apk/app-office3-x86-release-unsigned.apk && rm -f apk/*x86-release-unsigned* apk/*.idsig

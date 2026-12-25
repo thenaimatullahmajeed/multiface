@@ -125,13 +125,13 @@ check("the phone's file list opens", tap("Office clip"))
 check("a video chosen by hand goes in", wait(3) and got[2][2] == want); shot("chosen")
 
 # ---- filled in and published by itself, in a copy of Studio's upload pages
-def order(mode, wait_for, secs=90):
-    adb("shell", "am", "force-stop", APP + "1"); adb("logcat", "-c")
-    adb("shell", " ".join(["am start -W -n", f"{APP}1/com.naimat.studio.MainActivity", "-a android.intent.action.SEND -d", uri, "--grant-read-uri-permission -t video/mp4 --eu android.intent.extra.STREAM", uri,
-        "--es check http://10.0.2.2:8000/studio-" + mode, "--es title 'Entrance lighting ideas'", "--es description 'Warm step lights #lighting'"]))
+def order(mode, wait_for, secs=90, n=1):
+    adb("shell", "am", "force-stop", f"{APP}{n}"); adb("logcat", "-c")
+    adb("shell", " ".join(["am start -W -n", f"{APP}{n}/com.naimat.studio.MainActivity", "-a android.intent.action.SEND -d", uri, "--grant-read-uri-permission -t video/mp4 --eu android.intent.extra.STREAM", uri,
+        "--es check http://10.0.2.2:8000/studio-" + mode if mode else "", "--es title 'Entrance lighting ideas'", "--es description 'Warm step lights #lighting'"]))
     end = time.time() + secs
     while time.time() < end:
-        o = adb("logcat", "-d", "-v", "raw", "-s", "Studio:I"); m = re.search(r"(shared|look|failed): .*", o)
+        o = adb("logcat", "-d", "-v", "raw", "-s", "Studio:I"); m = re.search(r"(shared|look|failed|login): .*", o)
         if m: return m[0], o
         time.sleep(1)
     return "nothing", adb("logcat", "-d", "-v", "raw", "-s", "Studio:I")
@@ -140,6 +140,8 @@ check(f"published by itself: {r}", r.startswith("shared") and len(done) == 1)
 check(f"title, description, kids and Public are right: {d}", d.get("title") == "Entrance lighting ideas" and d.get("description") == "Warm step lights #lighting" and d.get("kids") == "NOT_MFK" and d.get("seen") == "PUBLIC" and d.get("at") == "Checks complete. No issues found."); shot("published")
 r, o = order("copyright", 1); check(f"a copyright problem is not published: {r}", r.startswith("failed") and "opyright" in r and len(done) == 1)
 r, o = order("limit", 1); check(f"the daily limit is told: {r}", r.startswith("failed") and "limit" in r and len(done) == 1)
+
+r, o = order("", 1, n=2); check(f"a signed-out Studio says so: {r}", r == "login: Studio 2 is signed out")
 
 # ---- MultiFace and Studio together, both with one key as in the office
 import glob, os
@@ -151,20 +153,19 @@ MF = "com.naimat.multiface.save"; S2 = APP + "2"
 adb("uninstall", S2); adb("install", "-g", "s2.apk"); adb("install", "-g", "mf.apk")
 adb("shell", "am", "start", "-W", "-n", f"{S2}/com.naimat.studio.MainActivity"); see("Which internet"); tap("Phone internet"); tap("Continue"); see("Sign in", 90)
 adb("shell", "am", "force-stop", S2); adb("shell", "am", "start", "-W", "-n", f"{S2}/com.naimat.studio.MainActivity", "--es", "check", "http://10.0.2.2:8000/studio-ok"); time.sleep(8)
-entry = lambda n: {"id": f"e{n}", "account": "instagram:officebrand", "at": 9 - n, "bytes": 1, "video": True, "titles": [f"Garden path lights {n}"], "description": "Soft light on stone.\nSecond line", "hashtags": ["#garden"], "caption": "x", "ai": "ok", "media": [{"uri": uri, "mime": "video/mp4", "width": 1080, "height": 1920}]}
-data = {"entries": [entry(1), entry(2)], "offices": [{"id": "o1", "name": "Client Ali", "source": "instagram:officebrand", "yt": S2, "fb": "", "page": "", "kids": "no", "auto": True, "ytDay": 1}]}
+entry = lambda n: {"id": f"e{n}", "post": f"instagram:DAbcdef123{n}", "made": time.time() * 1000 - n * 1000, "account": "instagram:officebrand", "at": 9 - n, "bytes": 1, "video": True, "titles": [f"Garden path lights {n}"], "description": "Soft light on stone.\nSecond line", "hashtags": ["#garden"], "caption": "x", "ai": "ok", "media": [{"uri": uri, "mime": "video/mp4", "width": 1080, "height": 1920}]}
+data = {"entries": [entry(1), entry(2)], "settings": {"autopilot": "1"}, "offices": [{"id": "o1", "name": "Client Ali", "sources": ["instagram:officebrand"], "started": True, "yt": S2, "fb": "", "page": "", "kids": "no", "auto": True, "ytDay": 1}]}
 Path("data.json").write_text(json.dumps(data)); adb("push", "data.json", "/data/local/tmp/data.json"); adb("shell", f"chmod 644 /data/local/tmp/data.json; run-as {MF} mkdir -p files; run-as {MF} cp /data/local/tmp/data.json files/data.json")
 kept = lambda: json.loads(adb("shell", "run-as", MF, "cat", "files/data.json"))
 n = len(done)
 adb("shell", f"am start -W -n {MF}/.MainActivity -d {uri} --grant-read-uri-permission"); adb("shell", "locksettings", "set-disabled", "true")
 adb("shell", "settings", "put", "secure", "enabled_accessibility_services", f"{MF}/{MF}.Poster"); adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
-end = time.time() + 150; seen_ = []
+end = time.time() + 150
 while time.time() < end:
     now = [(x["state"], x.get("text")) for x in kept().get("sends", [])]
-    if now and now != seen_[-1:]: seen_ += [now] if now not in seen_ else []
     if now and now[0][0] not in ("running", "waiting"): break
     time.sleep(1)
-print("     ", [x[0][1] for x in seen_]); time.sleep(3); shot("together")
+time.sleep(3); shot("together")
 check(f"MultiFace had Studio publish it without a hand: {now}", now[0][0] == "shared" and len(done) == n + 1)
 check(f"the newest video, with its words: {done[-1]}", done[-1]["title"] == "Garden path lights 1" and "Soft light on stone." in done[-1]["description"] and "#garden" in done[-1]["description"])
 time.sleep(30); check("one was wanted, so one was published", len(done) == n + 1)

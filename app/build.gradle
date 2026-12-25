@@ -3,14 +3,14 @@ plugins { id "com.android.application" version "9.1.0" }
 android {
   namespace "com.naimat.studio"
   compileSdk 37
-  defaultConfig { minSdk 26; targetSdk 34; versionCode 4; versionName "0.4" }
+  defaultConfig { minSdk 26; targetSdk 34; versionCode 5; versionName "0.5" }
   flavorDimensions = ["office", "phone"]
   // One app, installed once for every office: its own icon, its own sign-in.
   productFlavors {
-    ["FFF7BD55", "FF4FD0BD", "FF7FB2FF", "FFFF9DBA", "FFC3E06A", "FFFFA36B", "FFC7A6FF", "FFE6E8F5", "FF6FE07F", "FFFFE45C"].eachWithIndex { c, i ->
-      def n = i + 1
+    ["FFF7BD55", "FF4FD0BD", "FF7FB2FF", "FFFF9DBA", "FFC3E06A", "FFFFA36B", "FFC7A6FF", "FFE6E8F5", "FF6FE07F", "FFFFE45C"].with { colors -> (1..30).each { n ->
+      def c = colors[(n - 1) % 10]
       create("office$n") { dimension "office"; applicationId "com.naimat.studio.office$n"; resValue "string", "app", "Studio $n"; buildConfigField "int", "OFFICE", "$n"; buildConfigField "int", "COLOR", "0x$c" }
-    }
+    } }
     arm { dimension "phone" }
     x86 { dimension "phone" }
   }

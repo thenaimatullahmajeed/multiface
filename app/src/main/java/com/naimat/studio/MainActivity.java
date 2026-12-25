@@ -423,6 +423,8 @@ public final class MainActivity extends Activity {
 
   private final Runnable slow = () -> tell("failed", "Studio did not take the video. Is this Studio signed in?");
 
+  private final Runnable out = () -> tell("login", "Studio " + BuildConfig.OFFICE + " is signed out");
+
   /** Only MultiFace itself, known by its signature, can ask for this. */
   private JSONObject orders(Intent i) {
     PendingIntent p = i.getParcelableExtra("reply");
@@ -467,7 +469,7 @@ public final class MainActivity extends Activity {
         Log.w("Studio", "reply", e);
       }
     }
-    if (state.matches("shared|look|failed")) {
+    if (state.matches("shared|look|failed|login")) {
       waiting = false;
       ended();
     }
@@ -698,6 +700,9 @@ public final class MainActivity extends Activity {
     public void onLocationChange(
         GeckoSession s, String u, List<GeckoSession.PermissionDelegate.ContentPermission> p, Boolean gesture) {
       if (u != null) at(u);
+      // Studio sent the page to Google's sign-in: a member has to do that.
+      main.removeCallbacks(out);
+      if (u != null && u.startsWith("https://accounts.google.com/")) main.postDelayed(out, 20_000);
     }
 
     @Override
