@@ -417,7 +417,7 @@ final class Pilot {
     });
     if (d().optLong("rest") > now) {
       if (Poster.me != null) Poster.me.tell("rest", "3 accounts failed in a row", "It is most likely the phone or the internet. Posting rests for 30 minutes and then goes on by itself.");
-    } else if ((place(k).optInt("fails") >= 3 || !place(k).optString("kind").isEmpty()) hold(k, "soft", text);
+    } else if (place(k).optInt("fails") >= 3 || !place(k).optString("kind").isEmpty()) hold(k, "soft", text);
   }
 
   private void hold(String k, String kind, String text) {
