@@ -330,7 +330,8 @@ shot("5-post")
 ui.js("document.querySelector('.copy').click();back()")
 
 ui.js(f"app.copy('Dekho https://www.instagram.com/p/{REEL}/')")
-time.sleep(0.5)
+# Newer phones show what was copied for some seconds and keep the clipboard to themselves meanwhile.
+time.sleep(9)
 ui.js("app.paste()")
 until("the arrow takes the copied link and reminds of the first download", state("duplicate"))
 time.sleep(0.5)
