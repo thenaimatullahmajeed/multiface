@@ -800,7 +800,7 @@ function drawMarks() {
   const old = (x) => on.has(x.p) || (x.at && x.at < cutoff());
   const posts = [...p.posts].sort((a, b) => b.at - a.at);
   const n = posts.filter(old).length;
-  const why = { login: "Sign in to the testing account first.", check: "The site wants a check first.", slow: "The page took too long.", empty: "No video was found on this profile. Check the name." }[p.error];
+  const why = { login: "Sign in to the testing account first.", check: "The site wants a check first.", slow: "The page took too long.", pause: "The site asked to slow down. Try again later.", empty: "No video was found on this profile. Check the name." }[p.error];
   $("mark").innerHTML = `<div class="head"><button class="icon" aria-label="Back" onclick="back()">${icon("back")}</button><span>Which are posted already?</span></div>
     <p class="note">Asked once for each office. After that the app remembers by itself.</p>
     <label for="before">Everything before this day is posted</label><input id="before" type="date" value="${marking.before}" onchange="marking.before=this.value;drawMarks()">

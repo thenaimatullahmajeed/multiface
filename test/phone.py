@@ -378,6 +378,10 @@ def mode(m):
 def register(): return adb("shell", "run-as", APP, "cat", "files/register.log")
 IDS = list(CLIPS)
 have = lambda n: f"S.entries.some(e=>e.title.startsWith('Clip {n} '))"
+# Opening the site by hand ends the rest that followed the refusal above.
+ui.js("app.look('instagram')"); time.sleep(4); adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+x1, y1, x2, y2 = map(int, re.search(r'text="Done"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', adb("shell", "cat", "/sdcard/ui.xml")).groups())
+adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(2)
 adb("install", APK.replace("debug/", "").rsplit("/", 1)[0] + "/face-copy.apk")
 ui.js("tab('home')"); time.sleep(0.7); shot("9-home-empty")
 ui.js("edit('')"); time.sleep(1)

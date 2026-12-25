@@ -934,6 +934,7 @@ final class Pilot {
       if (!busy && f.optLong("deep") == 0) read = false;
       if (!busy && !f.optString("error").isEmpty()) error = f.optString("error");
       if (closed(source, System.currentTimeMillis())) error = "login";
+      if (store.pausedUntil(Feed.site(source)) > System.currentTimeMillis()) error = "pause";
       for (JSONObject x : all(f, "items")) {
         String post = x.optString("p");
         boolean old = false;
