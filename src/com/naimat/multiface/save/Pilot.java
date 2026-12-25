@@ -44,8 +44,8 @@ final class Pilot {
   private long homeAt;
   private long copiedAt;
   private int copied = -1;
-  /** An account whose old posts are being marked; it is read first. */
-  private String wanted = "";
+  /** Accounts whose old posts are being marked; they are read first. */
+  private final Set<String> wanted = new java.util.LinkedHashSet<>();
   private boolean ticking;
 
   Pilot(Engine engine, Context app) {
@@ -493,8 +493,8 @@ final class Pilot {
 
   private Runnable work(List<Plan.Place> places, long now) {
     if (!wanted.isEmpty()) {
-      String source = wanted;
-      wanted = "";
+      String source = wanted.iterator().next();
+      wanted.remove(source);
       if (!closed(source, now)) return () -> engine.feed.check(source, 5);
     }
     JSONObject best = null;
@@ -775,7 +775,7 @@ final class Pilot {
 
   /** The member wants to mark the old posts: the profile is read next. */
   void want(String source) {
-    if (engine.feed.items(source).length() == 0 || System.currentTimeMillis() - engine.feed.of(source).optLong("deep") > HOUR) wanted = source;
+    if (engine.feed.items(source).length() == 0 || System.currentTimeMillis() - engine.feed.of(source).optLong("deep") > HOUR) wanted.add(source);
     tick();
   }
 
@@ -929,7 +929,7 @@ final class Pilot {
     for (int i = 0; i < sources.length(); i++) {
       String source = sources.optString(i);
       JSONObject f = engine.feed.of(source);
-      boolean busy = wanted.equals(source) || engine.feed.now().equals(source);
+      boolean busy = wanted.contains(source) || engine.feed.now().equals(source);
       reading |= busy;
       if (!busy && f.optLong("deep") == 0) read = false;
       if (!busy && !f.optString("error").isEmpty()) error = f.optString("error");

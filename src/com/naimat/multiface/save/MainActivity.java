@@ -329,7 +329,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
     if (code == 6 && i.getData() != null) {
       String wrong;
       try (InputStream in = getContentResolver().openInputStream(i.getData())) {
-        wrong = engine.pilot.restore(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        wrong = engine.pilot.restore(Engine.text(in));
       } catch (IOException | RuntimeException e) {
         wrong = "This backup could not be read.";
       }

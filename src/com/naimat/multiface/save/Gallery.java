@@ -125,7 +125,7 @@ final class Gallery {
     return new Saved(at[0].toString(), mime, size[0], size[1]);
   }
 
-  private static void copy(InputStream in, OutputStream out) throws IOException {
+  static void copy(InputStream in, OutputStream out) throws IOException {
     byte[] b = new byte[64 * 1024];
     for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
   }

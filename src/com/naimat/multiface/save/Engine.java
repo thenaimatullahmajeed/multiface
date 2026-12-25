@@ -373,9 +373,16 @@ final class Engine {
     return script;
   }
 
+  /** Android 12 has no readAllBytes. */
+  static String text(InputStream in) throws IOException {
+    java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+    Gallery.copy(in, o);
+    return new String(o.toByteArray(), StandardCharsets.UTF_8);
+  }
+
   String asset(String name) {
     try (InputStream in = app.getAssets().open(name)) {
-      return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+      return text(in);
     } catch (IOException e) {
       throw new IllegalStateException(e);
     }
@@ -617,7 +624,7 @@ final class Engine {
             File f = new File(work(), "own");
             try {
               try (InputStream in = app.getContentResolver().openInputStream(u); java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {
-                in.transferTo(o);
+                Gallery.copy(in, o);
               }
               String id = "phone_" + System.currentTimeMillis();
               String kind = Gallery.clean(f, true);
