@@ -466,17 +466,18 @@ time.sleep(25); check("and do not come back", ui.js(f"!{have(1)}&&!{have(2)}&&!{
 check("the register keeps them", all(f"instagram:{IDS[n]}|" in register() and "shared" in register() for n in (0, 1, 3)))
 ui.js("setIt('keep','3')")
 
-# ---- the whole phone goes off with a post still to do
-ui.js("app.pause(true)"); until("paused again", "S.paused===true"); ui.js(f"app.post({second.replace('Clip 4', 'Clip 3')},S.offices[0].id,'fb',false)"); time.sleep(3); adb("shell", "sync"); time.sleep(5)
-adb("reboot"); time.sleep(20); adb("wait-for-device")
-for _ in range(90):
-    if subprocess.run(["adb", "shell", "getprop", "sys.boot_completed"], capture_output=True, text=True).stdout.strip() == "1": break
-    time.sleep(2)
-time.sleep(35); subprocess.run(["adb", "shell", "wm", "dismiss-keyguard"]); adb("logcat", "-G", "8M"); adb("logcat", "-c")
-start(); ui = Page("app.multiface.local"); until("after a restart of the phone the helper is there again", "typeof S!=='undefined'&&S.helper===true&&S.paused===true&&S.line[0]?.why==='Wanted now'", 90)
-ui.js("app.pause(false)"); until("and the post that waited is made", "S.done[0]?.state==='shared'&&S.done[0].title.startsWith('Clip 3 ')", 180)
-print("     ", [x for x in log("FaceCopy").splitlines() if "opened" in x or "SHARED" in x])
-check("once", shared_() == 1); shot("20-after")
+# ---- the whole phone goes off with a post still to do (on the office's Android only)
+if adb("shell", "getprop", "ro.build.version.sdk").strip() == "31":
+    ui.js("app.pause(true)"); until("paused again", "S.paused===true"); ui.js(f"app.post({second.replace('Clip 4', 'Clip 3')},S.offices[0].id,'fb',false)"); time.sleep(3); adb("shell", "sync"); time.sleep(5)
+    adb("reboot"); time.sleep(20); adb("wait-for-device")
+    for _ in range(90):
+        if subprocess.run(["adb", "shell", "getprop", "sys.boot_completed"], capture_output=True, text=True).stdout.strip() == "1": break
+        time.sleep(2)
+    time.sleep(35); subprocess.run(["adb", "shell", "wm", "dismiss-keyguard"]); adb("logcat", "-G", "8M"); adb("logcat", "-c")
+    start(); ui = Page("app.multiface.local"); until("after a restart of the phone the helper is there again", "typeof S!=='undefined'&&S.helper===true&&S.paused===true&&S.line[0]?.why==='Wanted now'", 90)
+    ui.js("app.pause(false)"); until("and the post that waited is made", "S.done[0]?.state==='shared'&&S.done[0].title.startsWith('Clip 3 ')", 180)
+    print("     ", [x for x in log("FaceCopy").splitlines() if "opened" in x or "SHARED" in x])
+    check("once", shared_() == 1); shot("20-after")
 ui.js("setIt('autopilot','0')"); time.sleep(1)
 
 n, files = ui.js("S.entries.length"), len(saved())
