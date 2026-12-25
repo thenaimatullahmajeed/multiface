@@ -400,7 +400,7 @@ until("and goes on to the last one", have(7), 200)
 time.sleep(8)
 titles = ui.js("S.entries.map(e=>e.title).join('|')"); print("     ", titles)
 check("the marked one is not fetched, and not twice what is on TikTok too", "Clip 8" not in titles and titles.count("Clip 1 ") == 1 and "same" in register())
-check("no caption keeps the shop's words", dirty and "price" not in titles)
+check("no caption keeps the shop's words", dirty and "price" not in titles and "Clip 2 in warm light" in titles)
 order = [CLIPS[p.split("/")[2]] for _, p, _ in seen if p.startswith("/p/") and p.split("/")[2] in CLIPS]
 check(f"in the right order: {order}", order == [1, 2, 3, 4, 5, 6, 7])
 for x in saved(): b = subprocess.run(["adb", "exec-out", "cat", x], capture_output=True).stdout; assert b"Secret" not in b, x
@@ -455,7 +455,7 @@ check("the register keeps them", all(f"instagram:{IDS[n]}|" in register() and "s
 ui.js("setIt('keep','3')")
 
 # ---- the whole phone goes off with a post still to do
-ui.js("app.pause(true)"); until("paused again", "S.paused===true"); ui.js(f"app.post({second.replace('Clip 4', 'Clip 3')},S.offices[0].id,'fb',false)"); time.sleep(2); ui.js("app.pause(false);app.pause(true)"); time.sleep(1)
+ui.js("app.pause(true)"); until("paused again", "S.paused===true"); ui.js(f"app.post({second.replace('Clip 4', 'Clip 3')},S.offices[0].id,'fb',false)"); time.sleep(3); adb("shell", "sync"); time.sleep(5)
 adb("reboot"); time.sleep(20); adb("wait-for-device")
 for _ in range(90):
     if subprocess.run(["adb", "shell", "getprop", "sys.boot_completed"], capture_output=True, text=True).stdout.strip() == "1": break

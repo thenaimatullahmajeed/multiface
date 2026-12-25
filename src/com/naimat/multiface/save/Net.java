@@ -139,15 +139,18 @@ final class Net {
         JSONObject v =
             new JSONObject(
                 r.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content"));
+        // One more try when it kept a handle or a shop's words; after that they are cut out.
+        if (Captions.dirty(v.optString("titles") + " " + v.optString("description")) && again-- > 0) {
+          k--;
+          continue;
+        }
         JSONArray titles = new JSONArray();
         for (String t : strings(v.optJSONArray("titles"))) {
           String title = Captions.title(t, 100);
           if (!title.isEmpty() && titles.length() < 3) titles.put(title);
         }
-        if (titles.length() == 0) continue;
-        // One more try when it kept a handle or a shop's words; after that they are cut out.
-        if (Captions.dirty(v.optString("titles") + " " + v.optString("description")) && again-- > 0) {
-          k--;
+        if (titles.length() == 0) {
+          error = "groq";
           continue;
         }
         return new JSONObject()
