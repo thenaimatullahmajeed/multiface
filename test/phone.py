@@ -141,6 +141,35 @@ check(f"title, description, kids and Public are right: {d}", d.get("title") == "
 r, o = order("copyright", 1); check(f"a copyright problem is not published: {r}", r.startswith("failed") and "opyright" in r and len(done) == 1)
 r, o = order("limit", 1); check(f"the daily limit is told: {r}", r.startswith("failed") and "limit" in r and len(done) == 1)
 
+# ---- MultiFace and Studio together, both with one key as in the office
+import glob, os
+sdk = sorted(glob.glob(os.environ["ANDROID_HOME"] + "/build-tools/*"))[-1]
+subprocess.run("keytool -genkeypair -keystore k.p12 -storetype PKCS12 -storepass android -alias a -keyalg RSA -keysize 2048 -validity 99 -dname CN=t", shell=True, check=True)
+for src, to in (("apk/app-office2-x86-debug.apk", "s2.apk"), (glob.glob("multiface/apk/debug/MultiFace-*-debug.apk")[0], "mf.apk")):
+    subprocess.run([sdk + "/apksigner", "sign", "--ks", "k.p12", "--ks-pass", "pass:android", "--out", to, src], check=True)
+MF = "com.naimat.multiface.save"; S2 = APP + "2"
+adb("uninstall", S2); adb("install", "-g", "s2.apk"); adb("install", "-g", "mf.apk")
+adb("shell", "am", "start", "-W", "-n", f"{S2}/com.naimat.studio.MainActivity"); see("Which internet"); tap("Phone internet"); tap("Continue"); see("Sign in", 90)
+adb("shell", "am", "force-stop", S2); adb("shell", "am", "start", "-W", "-n", f"{S2}/com.naimat.studio.MainActivity", "--es", "check", "http://10.0.2.2:8000/studio-ok"); time.sleep(8)
+entry = lambda n: {"id": f"e{n}", "account": "instagram:officebrand", "at": 9 - n, "bytes": 1, "video": True, "titles": [f"Garden path lights {n}"], "description": "Soft light on stone.\nSecond line", "hashtags": ["#garden"], "caption": "x", "ai": "ok", "media": [{"uri": uri, "mime": "video/mp4", "width": 1080, "height": 1920}]}
+data = {"entries": [entry(1), entry(2)], "offices": [{"id": "o1", "name": "Client Ali", "source": "instagram:officebrand", "yt": S2, "fb": "", "page": "", "kids": "no", "auto": True, "ytDay": 1}]}
+Path("data.json").write_text(json.dumps(data)); adb("push", "data.json", "/data/local/tmp/data.json"); adb("shell", f"chmod 644 /data/local/tmp/data.json; run-as {MF} mkdir -p files; run-as {MF} cp /data/local/tmp/data.json files/data.json")
+kept = lambda: json.loads(adb("shell", "run-as", MF, "cat", "files/data.json"))
+n = len(done)
+adb("shell", f"am start -W -n {MF}/.MainActivity -d {uri} --grant-read-uri-permission"); adb("shell", "locksettings", "set-disabled", "true")
+adb("shell", "settings", "put", "secure", "enabled_accessibility_services", f"{MF}/{MF}.Poster"); adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
+end = time.time() + 150; seen_ = []
+while time.time() < end:
+    now = [(x["state"], x.get("text")) for x in kept().get("sends", [])]
+    if now and now != seen_[-1:]: seen_ += [now] if now not in seen_ else []
+    if now and now[0][0] not in ("running", "waiting"): break
+    time.sleep(1)
+print("     ", [x[0][1] for x in seen_]); time.sleep(3); shot("together")
+check(f"MultiFace had Studio publish it without a hand: {now}", now[0][0] == "shared" and len(done) == n + 1)
+check(f"the newest video, with its words: {done[-1]}", done[-1]["title"] == "Garden path lights 1" and "Soft light on stone." in done[-1]["description"] and "#garden" in done[-1]["description"])
+time.sleep(30); check("one was wanted, so one was published", len(done) == n + 1)
+adb("shell", "settings", "put", "secure", "accessibility_enabled", "0"); adb("uninstall", MF)
+
 # ---- the proxy, on the build that the office gets
 wanted, seen, up = "Basic " + base64.b64encode(b"client:p+a:ss").decode(), [], True
 def pipe(a, b):
