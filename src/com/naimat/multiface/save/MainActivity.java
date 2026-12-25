@@ -664,6 +664,17 @@ public final class MainActivity extends Activity implements Engine.Screen {
           });
     }
 
+    /** The member says which office a video belongs to. */
+    @JavascriptInterface
+    public void move(String entry, String office) {
+      act(
+          () -> {
+            engine.pilot.move(entry, office);
+            changed();
+            showDetail(entry);
+          });
+    }
+
     @JavascriptInterface
     public void top(String entry, String office) {
       act(

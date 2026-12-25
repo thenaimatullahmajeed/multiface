@@ -48,6 +48,18 @@ final class Feed {
         : "https://www.instagram.com/p/" + code + "/";
   }
 
+  /** What was read before is thrown away, so every profile is read anew. */
+  void clear() {
+    data = new JSONObject();
+    save();
+  }
+
+  boolean has(String source, String post) {
+    JSONArray a = items(source);
+    for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i).optString("p").equals(post)) return true;
+    return false;
+  }
+
   boolean reading() {
     return !reading.isEmpty();
   }
@@ -155,6 +167,7 @@ final class Feed {
       if (v.optBoolean("end")) f.put("end", true);
       data.put(reading, f);
       save();
+      engine.pilot.confirm();
     } catch (JSONException e) {
       android.util.Log.w("MultiFaceSave", "feed", e);
     }

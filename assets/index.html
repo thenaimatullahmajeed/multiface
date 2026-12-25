@@ -227,7 +227,7 @@ dialog h3{font-size:18px;margin-bottom:12px}
 const $ = (id) => document.getElementById(id);
 const S = { jobs: [], entries: [], accounts: [], keys: [], settings: {}, signed: {}, offices: [], line: [], done: [], aside: [], stats: [[0, 0], [0, 0], [0, 0]], plan: [0, 0], stopped: {}, space: [0, 0], helper: false, paused: false, auto: false };
 const was = {};
-let open = "", post = "", at = "home", part = "next", who = "", span = 0;
+let open = "", post = "", at = "home", shelf = "next", who = "", span = 0;
 const NAME = { instagram: "Instagram", tiktok: "TikTok" };
 const LANG = ["Same as caption", "English", "Urdu", "Roman Urdu", "Hindi", "Arabic"];
 const SAID = {
@@ -286,7 +286,7 @@ function draw(v) {
   if (!v.entries) return;
   if (fresh("list", [S.entries.map((e) => e.id), S.jobs.length > 0, S.signed])) list();
   const { jobs, entries, ...rest } = S;
-  if (fresh("view", [at, part, rest, entries.map((e) => e.title)])) view();
+  if (fresh("view", [at, shelf, rest, entries.map((e) => e.title)])) view();
   $("t-phone").innerHTML = "Phone" + (S.offices.length && !S.helper ? "<i></i>" : "");
   $("t-home").innerHTML = "Home" + (issues().length ? "<i></i>" : "");
   if (open === "post") app.detail(post);
@@ -421,7 +421,7 @@ function sheet() {
   $("post").innerHTML = `${head(`<button class="icon" aria-label="Share" onclick="app.share('${e.id}','','')">${icon("share")}</button>
     <button class="icon" aria-label="Delete" onclick="del()">${icon("bin")}</button>`)}
     <div class="shots">${shots}</div>
-    <div class="facts">${m.width ? `${m.width} × ${m.height}, ` : ""}${size(e.bytes)}. <u>Metadata removed, nothing compressed.</u>${less(m) ? `<br>Posted in ${m.posted[0]} × ${m.posted[1]}. This is the largest copy the site gives now.` : ""}</div>
+    <div class="facts">${e.from ? `From ${esc(from(e.from))}. ` : ""}${m.width ? `${m.width} × ${m.height}, ` : ""}${size(e.bytes)}. <u>Metadata removed, nothing compressed.</u>${less(m) ? `<br>Posted in ${m.posted[0]} × ${m.posted[1]}. This is the largest copy the site gives now.` : ""}</div>
     ${places(e)}
     ${e.gone ? `<div class="info"><b>The file is deleted ${days(e.gone)}</b><small>Every place has it. The app still remembers that it was posted.</small></div>` : ""}
     <h2>Title<button onclick="words()">Write it myself</button></h2>
@@ -441,9 +441,10 @@ const days = (t) => {
 /** Where this video goes, and where it has been. */
 function places(e) {
   if (e.media.length !== 1 || !e.video) return '<p class="note" style="margin-top:12px">Photos and albums are not posted by the app. Use the share button above.</p>';
-  if (!e.places.length) return `<div class="row"><button class="btn main" onclick="back();tab('offices')">Add an office to post to</button></div>`;
+  if (!S.offices.length) return `<div class="row"><button class="btn main" onclick="back();tab('offices')">Add an office to post to</button></div>`;
   const own = e.places.filter((p) => p.own);
   const list = own.length && !others ? own : e.places;
+  if (own.length === 0 && !others && e.places.length) others = true;
   const text = (p) =>
     p.forced ? "Next, right after the running post"
     : p.state === "shared" ? `Posted, ${date(p.at) === date(Date.now()) ? clock(p.at) : day(p.at)}`
@@ -467,8 +468,11 @@ function places(e) {
     return `${name}<div class="two"><button class="btn" onclick="app.top('${e.id}','${o}')">Move to the top</button><button class="btn" onclick="app.mark('${e.id}','${o}','skip')">Skip this video</button></div>
       <button class="btn wide" style="margin-top:10px" onclick="app.mark('${e.id}','${o}','old')">The team already posted it</button>`;
   });
+  const now = own.length ? ids : [];
+  const belongs = `<h2>Its office</h2><select aria-label="Its office" onchange="app.move('${e.id}',this.value)">${now.length === 1 ? "" : `<option value="">${now.length ? now.map(named).map(esc).join(", ") : "Choose its office"}</option>`}${S.offices.map((o) => `<option value="${o.id}" ${now.length === 1 && now[0] === o.id ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select>
+    ${e.unsure ? '<p class="note">The app is not certain about it. It is posted by itself only after its profile was read again, or when you choose the office here.</p>' : ""}`;
   const more = own.length && own.length < e.places.length ? `<button onclick="others=!others;sheet()">${others ? "Only its office" : "Other offices"}</button>` : "";
-  return `<h2>Where it goes${more}</h2><div class="group">${rows.join("")}</div>${moves.join("")}`;
+  return `${belongs}<h2>Where it goes${more}</h2><div class="group">${rows.join("")}</div>${moves.join("")}`;
 }
 let asked = [];
 function post_(office, to, again = false) {
@@ -531,7 +535,7 @@ function tab(name) {
   view();
 }
 function saved() {
-  part = "saved";
+  shelf = "saved";
   tab("line");
 }
 function view() {
@@ -643,17 +647,17 @@ function fly() {
 }
 
 function line() {
-  $("parts").innerHTML = [["next", "Next"], ["done", "Done"], ["saved", "Downloads"]].map(([k, n]) => `<button aria-pressed="${part === k}" onclick="part='${k}';view()">${n}</button>`).join("");
-  $("saved").hidden = part !== "saved";
-  $("next").hidden = part === "saved";
-  if (part === "saved") return;
-  const names = S.offices.filter((o) => (part === "next" ? S.line : S.done).some((x) => x.office === o.id));
+  $("parts").innerHTML = [["next", "Next"], ["done", "Done"], ["saved", "Downloads"]].map(([k, n]) => `<button aria-pressed="${shelf === k}" onclick="shelf='${k}';view()">${n}</button>`).join("");
+  $("saved").hidden = shelf !== "saved";
+  $("next").hidden = shelf === "saved";
+  if (shelf === "saved") return;
+  const names = S.offices.filter((o) => (shelf === "next" ? S.line : S.done).some((x) => x.office === o.id));
   if (!names.some((o) => o.id === who)) who = "";
   const chips = names.length > 1 ? `<div class="chips"><button aria-pressed="${!who}" onclick="who='';view()">All</button>${names.map((o) => `<button aria-pressed="${who === o.id}" onclick="who='${o.id}';view()">${esc(o.name)}</button>`).join("")}</div>` : "";
   const mine = (x) => !who || x.office === who;
-  if (part === "next") {
+  if (shelf === "next") {
     const time = (r, to) => (to in r ? `<div><span class="${to}c">${to.toUpperCase()}</span> <span data-when="${r[to]}"></span></div>` : "");
-    const vid = (r, why, when) => `<button class="vid" onclick="show('post','${r.id}')">${pic(r.id)}<div><b>${esc(saved_(r.id)?.title || "No title")}</b><small>${esc(named(r.office))}</small><span class="why ${why}">${r.why}</span></div>${when}</button>`;
+    const vid = (r, why, when) => `<button class="vid" onclick="show('post','${r.id}')">${pic(r.id)}<div><b>${esc(saved_(r.id)?.title || "No title")}</b><small>${esc(named(r.office))}${saved_(r.id)?.from ? ", from " + esc(from(saved_(r.id).from)) : ""}</small><span class="why ${why}">${r.why}</span></div>${when}</button>`;
     const rows = S.line.filter(mine).map((r) => vid(r, r.why.split(" ")[0], `<div class="when">${time(r, "fb")}${time(r, "yt")}</div>`));
     const aside = S.aside.filter(mine).map((r) => vid(r, "Missed", ""));
     const none = !S.offices.length ? "Add an office first." : !S.auto ? "Autopilot is off, so nothing goes by itself. Open a video under Downloads and press Post now." : "No video is waiting. New ones are fetched while no post is due.";

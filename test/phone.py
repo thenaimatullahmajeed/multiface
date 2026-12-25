@@ -38,6 +38,8 @@ def code(days):
 CLIPS = {code(d): n for n, d in enumerate((0.5, 1.5, 4, 6, 9, 12, 15, 18), 1)}
 TWIN = str(int(time.time() - 40000) << 32 | 77)
 dirty = []
+# A second office: its page comes slowly, while the first one's still stands there.
+TWO = code(2)
 
 
 def run(*a):
@@ -76,6 +78,8 @@ def dash():
 
 
 def ig(code):
+    if code == TWO:
+        return {"code": code, "user": {"username": "officetwo"}, "caption": {"text": "Clip 8 of the second office"}, "video_versions": [{"width": 540, "height": 960, "url": f"{HOST}:8101/f/clip8.mp4"}]}
     if code in CLIPS:
         n = CLIPS[code]
         return {"code": code, "user": {"username": "OfficeBrand"}, "caption": {"text": f"Clip {n} shows warm lights. DM for price @shop.pk"}, "video_versions": [{"width": 540, "height": 960, "url": f"{HOST}:8101/f/clip{n}.mp4"}]}
@@ -146,14 +150,17 @@ class Site(http.server.BaseHTTPRequestHandler):
             return self.out(tt(TWIN) if TWIN in path else tt() if TOK in path else "TikTok")
         if path == "/accounts/login/":
             return self.out('<h1 id="h">Sign in</h1><button id="in" style="font-size:40px" onclick="document.cookie=\'ds_user_id=5;path=/\';location=\'/\'">Log in</button>')
+        if path == "/officetwo/reels/":
+            time.sleep(6)
+            return self.out(f'<body><a href="/reel/{TWO}/" style="display:block;height:500px"><img src="{HOST}:8101/f/photo.jpg" width=100></a>')
         if path == "/officebrand/reels/":
-            tile = lambda c: f'<a href="/officebrand/reel/{c}/" style="display:block;height:500px"><img src="{HOST}:8101/f/photo.jpg" width=100></a>'
+            tile = lambda c: f'<a href="/reel/{c}/" style="display:block;height:500px"><img src="{HOST}:8101/f/photo.jpg" width=100></a>'
             all_ = [tile(c) for c in CLIPS]
             return self.out("<body>" + "".join(all_[:5]) + f"<script>onscroll=()=>{{onscroll=null;setTimeout(()=>document.body.insertAdjacentHTML('beforeend',{json.dumps(''.join(all_[5:]))}),700)}}</script>")
         if path.startswith("/api/v1/media/"):
             return self.out("{}", "application/json", 403)
         code = path.split("/")[2] if path.count("/") > 1 else ""
-        if (code in (REEL, ALBUM) or code in CLIPS) and "ds_user_id" in cookie:
+        if (code in (REEL, ALBUM) or code in CLIPS or code == TWO) and "ds_user_id" in cookie:
             return self.out(f'<body><h1>Reel</h1><script type="application/json">{json.dumps({"a": [1, {"b": ig(code)}]})}</script>')
         self.out("<body><h1>Instagram</h1>")
 
@@ -440,7 +447,11 @@ adb("logcat", "-c"); mode("ok"); ui.js("app.release(S.offices[0].id,'fb')")
 until("after 'go on' the newest video goes by itself", "S.done[0]?.state==='shared'&&S.done[0].title.startsWith('Clip 1 ')", 150)
 o = log("FaceCopy"); check("once, with its words and the video", o.count("SHARED") == 1 and re.search(r"video [1-9]\d{3}", o) and "Clip 1 in warm light" in o and "#lights" in o)
 gap = ui.js("(S.offices[0].fbNow.next-Date.now())/6e4"); check(f"the next one there in {gap:.0f} minutes", 55 < gap < 121)
-ui.js("tab('line')"); time.sleep(1.2); shot("16-line"); rows = ui.js("JSON.stringify(S.line.map(r=>[r.why,Math.round((r.fb-Date.now())/36e5)]))"); print("     ", rows)
+ui.js("$('t-line').click()"); time.sleep(1.2)
+for k, name in ((1, "done"), (2, "saved"), (0, "next")):
+    ui.js(f"document.querySelectorAll('#parts button')[{k}].click()"); time.sleep(0.4)
+    check(f"a finger's press opens {name}", ui.js(f"document.querySelectorAll('#parts button')[{k}].getAttribute('aria-pressed')==='true'&&$('saved').hidden==={'false' if name == 'saved' else 'true'}"))
+shot("16-line"); rows = ui.js("JSON.stringify(S.line.map(r=>[r.why,Math.round((r.fb-Date.now())/36e5)]))"); print("     ", rows)
 check("the line has the others with their times", ui.js("S.line.length===6&&S.line.every((r,i)=>!i||r.fb>S.line[i-1].fb)"))
 second = "S.entries.find(e=>e.title.startsWith('Clip 4 ')).id"
 ui.js(f"show('post',{second})"); time.sleep(1); ui.js("post_(S.offices[0].id,'fb')")
@@ -486,6 +497,18 @@ if adb("shell", "getprop", "ro.build.version.sdk").strip() == "31":
     check("once", shared_() == 1); shot("20-after")
 ui.js("setIt('autopilot','0')"); time.sleep(1)
 
+# ---- a second office gets its own videos only, and a video can be given to another office
+two = {"name": "Second", "sources": ["instagram:officetwo"], "fb": "com.facebook.other", "page": "Other", "yt": "", "kids": "", "auto": True, "fbDay": 1, "ytDay": 2}
+ui.js("app.profile(S.offices[0].id,true)"); time.sleep(1)
+ui.js(f"app.saveOffice({json.dumps(json.dumps(two))})"); until("a second office", "S.offices.length===2")
+ui.js("marks(S.offices[1].id)")
+until("only its own video is on its page", f"marking.data?.posts.length===1&&marking.data.posts[0].p==='instagram:{TWO}'&&!marking.data.reading", 120)
+ui.js("marked()"); until("it is fetched", "S.entries.some(e=>e.title.startsWith('Clip 8 '))", 90)
+ui.js("tab('line');shelf='saved';view();show('post',S.entries.find(e=>e.title.startsWith('Clip 8 ')).id)")
+until("and belongs to the second office alone", "D?.places?.filter(p=>p.own).map(p=>p.name).join()==='Second'"); time.sleep(1); shot("21-office")
+ui.js("(()=>{const s=document.querySelector('[aria-label=\"Its office\"]');s.value=S.offices[0].id;s.dispatchEvent(new Event('change'))})()")
+until("a member can give it to another", "D?.places?.filter(p=>p.own).map(p=>p.name).join()==='Client Ali'"); ui.js("back()")
+
 n, files = ui.js("S.entries.length"), len(saved())
 ui.js("app.delete(S.entries[0].id,true)")
 until("a post can be deleted", f"S.entries.length==={n - 1}")
@@ -502,6 +525,16 @@ was = {"entries": [{"id": "old1", "post": f"instagram:{REEL}", "at": 1, "ai": "o
 start(); ui = Page("app.multiface.local")
 until("the update keeps the office and asks for its old posts", "typeof S!=='undefined'&&S.offices?.[0]?.sources[0]==='instagram:officebrand'&&S.offices[0].fbDay===4&&!S.offices[0].started")
 check("what was sent is in the register", f"instagram:{REEL}|o9|fb\tshared\t7" in register() and f"instagram:{REEL}\tsaved\t5" in register())
+# ---- an update from version 2.0, which had put a video of the first office to the second
+adb("shell", "am", "force-stop", APP)
+old = lambda n, a: {"id": f"v{n}", "post": f"instagram:{IDS[n]}", "at": 9, "made": 9, "ai": "ok", "video": True, "titles": [f"Old {n}"], "hashtags": [], "account": a, "media": [{"uri": "content://x", "mime": "video/mp4"}]}
+was = {"entries": [old(4, "instagram:officetwo"), old(5, "instagram:officebrand")], "accounts": ["instagram:officebrand", "instagram:officetwo"], "settings": {"autopilot": "1"},
+       "offices": [{"id": "a", "name": "One", "sources": ["instagram:officebrand"], "started": True, "fb": FB, "page": PAGE, "auto": True}, {"id": "b", "name": "Two", "sources": ["instagram:officetwo"], "started": True, "fb": "com.facebook.other", "page": "P", "auto": True}]}
+(W / "data.json").write_text(json.dumps(was)); adb("push", str(W / "data.json"), "/data/local/tmp/data.json"); adb("shell", f"chmod 644 /data/local/tmp/data.json; run-as {APP} cp /data/local/tmp/data.json files/data.json; run-as {APP} rm files/register.log")
+adb("shell", "settings", "put", "secure", "accessibility_enabled", "0"); time.sleep(2)
+start(); ui = Page("app.multiface.local")
+until("nothing of it is in the line before it was checked", "typeof S!=='undefined'&&S.offices?.length===2&&S.aside.length===2&&!S.line.some(r=>/^v/.test(r.id))")
+until("then each video is with its own office", "S.line.some(r=>r.id==='v4'&&r.office==='a')&&S.line.some(r=>r.id==='v5'&&r.office==='a')&&!S.aside.length", 120)
 crash = adb("logcat", "-d", "-s", "AndroidRuntime:E")
 check("no crash", "FATAL" not in crash)
 print("PHONE OK")

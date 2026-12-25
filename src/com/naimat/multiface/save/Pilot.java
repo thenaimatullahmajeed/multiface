@@ -82,6 +82,16 @@ final class Pilot {
       }
     }
     d.remove("sent");
+    if (d.optInt("made") < 201) {
+      // Version 2.0 could take the videos of one profile for those of the next one. What it
+      // fetched is not posted by itself before the right profile was read again.
+      for (int i = 0; i < entries.length(); i++) {
+        JSONObject e = entries.getJSONObject(i);
+        if (!e.has("owner") && !e.optString("account").startsWith("phone:")) e.put("unsure", true);
+      }
+      engine.feed.clear();
+      d.put("made", 201);
+    }
     JSONArray sends = Store.list(d, "sends");
     for (int i = sends.length() - 1; i >= 0; i--) if (!sends.getJSONObject(i).has("post")) sends.remove(i);
   }
@@ -204,7 +214,7 @@ final class Pilot {
     for (int i = 0; i < sources.length(); i++) own.addAll(index().getOrDefault(sources.optString(i), List.of()));
     for (JSONObject e : own) {
       String post = e.optString("post");
-      if (!missing(e).isEmpty() || e.optString("ai").isEmpty() || done(o, to, post)) continue;
+      if (e.optBoolean("unsure") || !missing(e).isEmpty() || e.optString("ai").isEmpty() || done(o, to, post)) continue;
       if (bad != null && bad.optInt(Register.key(post, id, to)) >= 2) continue;
       out.add(e);
     }
@@ -506,7 +516,7 @@ final class Pilot {
       for (int i = 0; days >= 0 && i < sources.length(); i++) {
         String source = sources.optString(i);
         if (now - engine.feed.of(source).optLong("at") > FRESH && !closed(source, now)) {
-          return () -> engine.feed.check(source, 0);
+          return () -> engine.feed.check(source, unsure(source) ? 5 : 0);
         }
       }
       if (days >= 0 && days < cover && candidate(o, now) != null) {
@@ -605,6 +615,60 @@ final class Pilot {
       while (all.length() > 4000) all.remove(0);
     });
     return false;
+  }
+
+  /** The account a fetched video counts for: another office's own video goes to that office. */
+  String whose(String source, String owner) {
+    if (source.isEmpty() || source.equals(owner)) return owner;
+    for (JSONObject o : offices()) if (has(o, owner)) return owner;
+    return source;
+  }
+
+  /** A profile was read: videos whose office was not certain find it, the one noted before first. */
+  void confirm() {
+    Set<String> sources = new java.util.LinkedHashSet<>();
+    for (JSONObject o : offices()) for (int i = 0; i < list(o, "sources").length(); i++) sources.add(list(o, "sources").optString(i));
+    for (JSONObject e : entries()) {
+      if (!e.optBoolean("unsure")) continue;
+      String post = e.optString("post");
+      String was = e.optString("account");
+      String now = engine.feed.has(was, post) ? was : "";
+      if (now.isEmpty() && sources.contains(was) && engine.feed.of(was).optLong("at") == 0) continue;
+      for (String s : sources) if (now.isEmpty() && engine.feed.has(s, post)) now = s;
+      if (now.isEmpty()) continue;
+      String right = now;
+      store.edit(d -> {
+        e.put("account", right);
+        e.remove("unsure");
+      });
+    }
+  }
+
+  void move(String entry, String office) {
+    JSONObject e = store.entry(entry);
+    if (e == null || office(office) == null) return;
+    store.edit(d -> {
+      if (!e.has("owner") && !e.optString("account").startsWith("phone:")) e.put("owner", e.optString("account"));
+      e.put("account", "phone:" + office);
+      e.remove("unsure");
+      JSONArray force = Store.list(d, "force");
+      for (int i = force.length() - 1; i >= 0; i--) {
+        JSONObject f = force.getJSONObject(i);
+        if (f.optString("entry").equals(entry) && !f.optString("office").equals(office)) force.remove(i);
+      }
+    });
+    tick();
+  }
+
+  private boolean unsure(String source) {
+    for (JSONObject e : entries()) if (e.optBoolean("unsure") && e.optString("account").equals(source)) return true;
+    return false;
+  }
+
+  /** The name the video was found under, for the screens. */
+  private static String from(JSONObject e) {
+    String s = e.optString("owner", e.optString("account"));
+    return s.startsWith("phone:") ? "" : s;
   }
 
   void fileFailed() {
@@ -880,7 +944,7 @@ final class Pilot {
     for (JSONObject e : entries()) {
       if (out.length() >= 400) break;
       out.put(new JSONObject().put("id", e.optString("id")).put("title", list(e, "titles").optString(0)).put("thumb", e.optBoolean("thumb")).put("video", e.optBoolean("video"))
-          .put("n", list(e, "media").length()).put("at", e.optLong("at")).put("ai", e.optString("ai")));
+          .put("n", list(e, "media").length()).put("at", e.optLong("at")).put("ai", e.optString("ai")).put("from", from(e)));
     }
     return out;
   }
@@ -889,7 +953,7 @@ final class Pilot {
   JSONObject detail(String id) throws JSONException {
     JSONObject e = store.entry(id);
     if (e == null) return null;
-    JSONObject v = new JSONObject(e.toString()).put("writing", engine.writing(id)).put("missing", missing(e)).put("gone", gone(e));
+    JSONObject v = new JSONObject(e.toString()).put("writing", engine.writing(id)).put("missing", missing(e)).put("gone", gone(e)).put("from", from(e));
     JSONArray places = new JSONArray();
     Map<String, Long> when = new HashMap<>();
     for (Plan.Slot s : slots(System.currentTimeMillis(), 600)) if (s.video().equals(id)) when.putIfAbsent(s.key(), s.at());
@@ -1020,7 +1084,7 @@ final class Pilot {
           open = true;
           broke |= bad != null && bad.optInt(Register.key(e.optString("post"), o.optString("id"), to)) >= 2;
         }
-        String why = !open ? "" : broke ? "It failed twice" : missing(e).contains("title") && !e.optString("ai").isEmpty() ? "Needs a title" : "";
+        String why = !open ? "" : e.optBoolean("unsure") ? "Its office is checked again" : broke ? "It failed twice" : missing(e).contains("title") && !e.optString("ai").isEmpty() ? "Needs a title" : "";
         if (!why.isEmpty() && aside.length() < 50) aside.put(new JSONObject().put("id", e.optString("id")).put("office", o.optString("id")).put("why", why));
       }
     }

@@ -11,6 +11,9 @@
   const seen = (q) => [...document.querySelectorAll(q)].some((e) => e.offsetHeight > 40);
   if (TT && seen("#captcha_container, .captcha_verify_container, .captcha-verify-container")) return say({ s: "check" });
 
+  // The page of the office asked for before may still stand here for some seconds.
+  if (!path.toLowerCase().startsWith(TT ? "/@$USER" : "/$USER/")) return say({ s: $READY && Date.now() - W.at > 15000 ? "empty" : "wait" });
+
   const link = TT ? /^\/@([\w.]+)\/video\/(\d{8,})/ : /^\/(?:([\w.]+)\/)?reel\/([\w-]{5,})/;
   for (const a of document.querySelectorAll(TT ? 'a[href*="/video/"]' : 'a[href*="/reel/"]')) {
     let m = null;
