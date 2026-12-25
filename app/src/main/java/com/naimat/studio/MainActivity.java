@@ -220,13 +220,28 @@ public final class MainActivity extends Activity {
                     + "  network.dns.disablePrefetch: true\n"
                     + "  network.dns.disablePrefetchFromHTTPS: true\n"
                     + "  network.prefetch-next: false\n"
-                    + "  media.peerconnection.enabled: false\n")
+                    + "  media.peerconnection.enabled: false\n"
+                    + "  geo.enabled: false\n")
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
       } catch (IOException e) {
         return false;
       }
       s.configFilePath(f.getPath());
     }
+    // With a proxy the page has the clock and the English of the proxy's country; with the phone's
+    // internet both are the phone's own, which fit already.
+    String zone = proxy ? saved.getString("zone", "") : "";
+    String land = proxy ? saved.getString("country", "") : "";
+    if (BuildConfig.DEBUG && getIntent().hasExtra("zone")) {
+      zone = getIntent().getStringExtra("zone");
+      land = "GB";
+    }
+    if (!zone.isEmpty()) {
+      Bundle env = new Bundle();
+      env.putString("env0", "TZ=" + zone);
+      s.extras(env);
+    }
+    if (!land.isEmpty()) s.locales(new String[] {"en-" + land, "en"});
     runtime = GeckoRuntime.create(getApplicationContext(), s.build());
     return true;
   }
@@ -243,6 +258,8 @@ public final class MainActivity extends Activity {
           String c;
           try {
             c = Proxy.country(bridge.port());
+            // Set up by an older version: its clock is added now and used from the next start on.
+            if (c.equals(was) && !saved.contains("zone")) saved.edit().putString("zone", Proxy.zone(bridge.port(), c)).apply();
           } catch (IOException e) {
             c = "";
           }

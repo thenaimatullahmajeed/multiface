@@ -44,15 +44,23 @@ function form(name) {
 </script>"""
 
 
+HERE = b"""<!doctype html><title>Studio</title><h1>Clock</h1><script>
+const f = document.createElement("iframe"); document.body.append(f);
+fetch("/here", {method: "POST", body: JSON.stringify([Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(1798200000000).getHours(), navigator.languages.join(), f.contentWindow.Intl.DateTimeFormat().resolvedOptions().timeZone])});
+</script>"""
+here = []
+
+
 class Site(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
     def do_GET(self):
-        self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(("<!doctype html><title>Studio</title><body>" + FORM).encode() if "studio-" in self.path else PAGE)
+        self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(HERE if "clock" in self.path else ("<!doctype html><title>Studio</title><body>" + FORM).encode() if "studio-" in self.path else PAGE)
 
     def do_POST(self):
         b = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path == "/done": done.append(json.loads(b))
+        elif self.path == "/here": here.append(json.loads(b) + [self.headers["Accept-Language"]])
         else: got.append((self.path, len(b), hashlib.sha256(b).hexdigest()))
         self.send_response(200); self.end_headers()
 
@@ -123,6 +131,12 @@ check("no video shared: nothing is pressed", len(got) == 2); shot("byhand")
 check("the page's own button is there", tap("Select files"))
 check("the phone's file list opens", tap("Office clip"))
 check("a video chosen by hand goes in", wait(3) and got[2][2] == want); shot("chosen")
+
+# ---- the page's clock and language are those of the proxy's town
+adb("shell", "am", "force-stop", APP + "1"); adb("shell", "am", "start", "-W", "-n", f"{APP}1/com.naimat.studio.MainActivity", "--es", "check", "http://10.0.2.2:8000/clock", "--es", "zone", "Asia/Tokyo")
+end = time.time() + 40
+while time.time() < end and not here: time.sleep(1)
+check(f"clock and language as told: {here}", here and here[0][0] == here[0][3] == "Asia/Tokyo" and here[0][1] == 21 and here[0][2].startswith("en-GB") and here[0][4].startswith("en-GB"))
 
 # ---- filled in and published by itself, in a copy of Studio's upload pages
 def order(mode, wait_for, secs=90, n=1):
@@ -220,7 +234,7 @@ def fill(line):
 adb("shell", "am", "start", "-W", "-n", f"{APP}3/com.naimat.studio.MainActivity"); see("Which internet"); tap("Proxy only")
 check("no sign-in before a test", see("Test the proxy first"))
 fill("10.0.2.2:8888:client:wrong"); tap('Test the proxy"'); check("a wrong password is told", see("does not work", 60))
-fill("10.0.2.2:8888:client:p+a:ss"); tap('Test the proxy"'); check("the right one works and names its country", see(", works", 60)); print("     ", re.findall(r'text="([^"]*, works)"', words()))
+fill("10.0.2.2:8888:client:p+a:ss"); tap('Test the proxy"'); check("the right one works and names its country", see(", works", 60)); print("     ", re.findall(r'text="([^"]*, works[^"]*)"', words())); check("with its time zone", re.search(r"works.{1,9}Time zone [A-Z]", words()))
 seen.clear(); tap("Continue"); check("Google's sign-in opens", see("Sign in", 120))
 time.sleep(8); print("     ", sorted(set(seen)))
 check("it came through the proxy", any("google" in h or "youtube" in h for h in seen)); check(f"nothing went around the proxy: {leaks()} packets", leaks() == 0)

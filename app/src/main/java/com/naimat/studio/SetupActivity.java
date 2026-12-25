@@ -38,6 +38,7 @@ public final class SetupActivity extends Activity {
   private boolean useProxy;
   private Proxy tested;
   private String country = "";
+  private String zone = "";
 
   @Override
   protected void onCreate(Bundle state) {
@@ -202,16 +203,19 @@ public final class SetupActivity extends Activity {
     new Thread(
             () -> {
               String c = "";
+              String z = "";
               Bridge b = null;
               try {
                 b = new Bridge(p);
                 c = Proxy.country(b.port());
+                z = Proxy.zone(b.port(), c);
               } catch (Exception e) {
                 c = "";
               } finally {
                 if (b != null) b.close();
               }
               String got = c;
+              String clock = z;
               runOnUiThread(
                   () -> {
                     test.setEnabled(true);
@@ -219,7 +223,8 @@ public final class SetupActivity extends Activity {
                     else {
                       tested = p;
                       country = got;
-                      show(Proxy.name(got) + ", works", "#DFF2E9");
+                      zone = clock;
+                      show(Proxy.name(got) + ", works" + (clock.isEmpty() ? "" : "\nTime zone " + clock.replace('_', ' ') + ", language en-" + got), "#DFF2E9");
                     }
                     draw();
                   });
@@ -243,8 +248,8 @@ public final class SetupActivity extends Activity {
   private void save() {
     try {
       Proxy.saved(this).edit().putString("name", name.getText().toString().trim()).commit();
-      if (!useProxy) Proxy.saved(this).edit().putString("net", "direct").remove("proxy").remove("country").commit();
-      else if (tested != null) tested.save(this, country);
+      if (!useProxy) Proxy.saved(this).edit().putString("net", "direct").remove("proxy").remove("country").remove("zone").commit();
+      else if (tested != null) tested.save(this, country, zone);
     } catch (Exception e) {
       show("The phone could not keep it safely", "#FDEBD3");
       return;

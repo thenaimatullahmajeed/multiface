@@ -50,7 +50,7 @@ record Proxy(String host, int port, String user, String pass) {
     return net.isEmpty() && p.contains("channel") ? "direct" : net;
   }
 
-  void save(Context c, String country) throws Exception {
+  void save(Context c, String country, String zone) throws Exception {
     Cipher x = Cipher.getInstance("AES/GCM/NoPadding");
     x.init(Cipher.ENCRYPT_MODE, key());
     byte[] iv = x.getIV();
@@ -58,7 +58,7 @@ record Proxy(String host, int port, String user, String pass) {
     byte[] all = new byte[iv.length + body.length];
     System.arraycopy(iv, 0, all, 0, iv.length);
     System.arraycopy(body, 0, all, iv.length, body.length);
-    saved(c).edit().putString("proxy", Base64.encodeToString(all, Base64.NO_WRAP)).putString("country", country).putString("net", "proxy").commit();
+    saved(c).edit().putString("proxy", Base64.encodeToString(all, Base64.NO_WRAP)).putString("country", country).putString("zone", zone).putString("net", "proxy").commit();
   }
 
   static Proxy load(Context c) {
@@ -83,6 +83,29 @@ record Proxy(String host, int port, String user, String pass) {
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .build());
     return g.generateKey();
+  }
+
+  /**
+   * The clock of the proxy's own town, so that the account's page does not run on the phone's
+   * time in another country. Without an answer it is the country's clock, where it has only one.
+   */
+  static String zone(int bridge, String country) {
+    java.util.Set<String> own = android.icu.util.TimeZone.getAvailableIDs(android.icu.util.TimeZone.SystemTimeZoneType.CANONICAL_LOCATION, country, null);
+    try {
+      HttpURLConnection h =
+          (HttpURLConnection) new URL("https://ipinfo.io/timezone").openConnection(new java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress.createUnresolved("127.0.0.1", bridge)));
+      h.setConnectTimeout(15_000);
+      h.setReadTimeout(15_000);
+      try (BufferedReader r = new BufferedReader(new InputStreamReader(h.getInputStream(), StandardCharsets.UTF_8))) {
+        String z = String.valueOf(r.readLine()).trim();
+        if (z.matches("[A-Za-z_]+/[A-Za-z_/+-]+") && java.util.Arrays.asList(java.util.TimeZone.getAvailableIDs()).contains(z)) return z;
+      } finally {
+        h.disconnect();
+      }
+    } catch (IOException e) {
+      // The country alone decides.
+    }
+    return own.isEmpty() ? "" : own.iterator().next();
   }
 
   /** Asks a public page, through the proxy, which country it is in. */
