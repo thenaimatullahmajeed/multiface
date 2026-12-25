@@ -80,6 +80,7 @@ final class Engine {
   }
 
   final Store store;
+  final Sends sends;
   /** The browser's own name, as the sites saw it when the post was opened. */
   String agent = "";
   private final Context app;
@@ -96,6 +97,7 @@ final class Engine {
   private Engine(Context app) {
     this.app = app;
     store = new Store(app);
+    sends = new Sends(this);
     File[] old = work().listFiles();
     if (old != null) for (File f : old) f.delete();
   }
@@ -228,7 +230,7 @@ final class Engine {
     changed();
   }
 
-  private void changed() {
+  void changed() {
     if (screen != null) screen.changed();
   }
 
@@ -438,6 +440,7 @@ final class Engine {
     return new JSONObject()
         .put("id", id)
         .put("post", j.post.id())
+        .put("account", j.post.site() + ":" + j.item.optString("user"))
         .put("at", System.currentTimeMillis())
         .put("bytes", bytes)
         .put("media", saved)
@@ -633,6 +636,11 @@ final class Engine {
       for (int i = 0; i < keys.length(); i++) keys.getJSONObject(i).remove("sealed");
       v.put("keys", keys);
       v.put("settings", Store.map(d, "settings"));
+      v.put("offices", Store.list(d, "offices"));
+      v.put("sends", Store.list(d, "sends"));
+      v.put("plan", sends.plan(d));
+      v.put("helper", Poster.me != null);
+      v.put("paused", app.getSharedPreferences("auto", 0).getBoolean("paused", false));
       v.put(
           "signed",
           new JSONObject().put(Links.IG, signedIn(Links.IG)).put(Links.TT, signedIn(Links.TT)));

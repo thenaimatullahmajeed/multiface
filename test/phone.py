@@ -4,7 +4,7 @@ Usage: python3 test/phone.py <debug apk> <screenshot folder>
 Needs adb with one device, ffmpeg, ffprobe and `pip install websocket-client`.
 """
 
-import http.server
+import re, http.server
 import json
 import subprocess
 import sys
@@ -322,7 +322,66 @@ shot("7-list")
 ui.js("show('settings')")
 time.sleep(1)
 shot("8-settings")
-ui.js("back();app.delete(S.entries[0].id,true)")
+ui.js("back()")
+
+# ---- posting by itself, against a copy of Facebook's screens
+FB, PAGE = "com.facebook.katanb", "Viral V Video"
+def log(tag): return subprocess.run(["adb", "logcat", "-d", "-v", "raw", "-s", f"{tag}:I"], capture_output=True, text=True).stdout
+def shared_(): return log("FaceCopy").count("SHARED")
+def mode(m):
+    subprocess.run(["adb", "shell", "am", "force-stop", FB]); adb("shell", "am", "start", "-W", "-n", f"{FB}/.Post", "--es", "mode", m); time.sleep(1); adb("logcat", "-c")
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity"); time.sleep(1)
+adb("install", APK.replace("debug/", "").rsplit("/", 1)[0] + "/face-copy.apk")
+ui.js("tab('board')"); time.sleep(0.7); shot("9-board-empty")
+ui.js("edit('')"); time.sleep(1)
+check("the Facebook copy is in the list", FB in ui.js("$('d-fb').innerHTML"))
+office = {"name": "Client Ali", "source": "tiktok:officebrand", "yt": "", "fb": FB, "page": PAGE, "kids": "", "auto": False, "fbDay": 1, "ytDay": 3}
+ui.js(f"draft={json.dumps(office)};account()"); time.sleep(0.7); shot("10-account")
+ui.js("app.saveOffice(JSON.stringify(draft))")
+until("an account is kept and its page closes", "S.offices.length===1&&open===''")
+twin = dict(office, name="Second", auto=False)
+ui.js(f"app.saveOffice({json.dumps(json.dumps(twin))})")
+until("the same Facebook app is not given to a second account", "document.querySelector('#toast').textContent.includes('already belongs')&&S.offices.length===1")
+ui.js(f"app.saveOffice({json.dumps(json.dumps(dict(twin, fb='com.facebook.other', page='Other', source='instagram:officebrand')))})")
+until("a second account can be added", "S.offices.length===2")
+adb("shell", "settings", "put", "secure", "enabled_accessibility_services", f"{APP}/{APP}.Poster"); adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
+adb("shell", "locksettings", "set-disabled", "true")
+until("the helper is on", "S.helper===true", 40)
+ui.js("tab('phone')"); time.sleep(1); shot("11-phone"); print("     ", ui.js("app.phone()"))
+ui.js("tab('accounts')"); time.sleep(0.7); shot("12-accounts")
+check("nothing was posted while it was off", shared_() == 0)
+def change(**k): ui.js("(()=>{const o=copyOf(S.offices[0].id);Object.assign(o," + json.dumps(k) + ");app.saveOffice(JSON.stringify(o))})()")
+last = "S.sends.filter(s=>s.end).slice(-1)[0]"
+mode("wrongpage"); change(auto=True)
+until("turned on it posts by itself, and a wrong Page stops the account", "!!S.offices[0].fbHold", 120)
+check("nothing went to the wrong Page", shared_() == 0)
+ui.js("tab('board')"); time.sleep(1); shot("13-stopped")
+mode("ok"); ui.js("app.release(S.offices[0].id,'fb')")
+until("after 'go on' it posts without a hand", f"{last}?.state==='shared'", 150)
+o = log("FaceCopy"); check("once, with the title and the video", o.count("SHARED") == 1 and re.search(r"video [1-9]\d{3}", o) and "caption " in o); print("     ", re.findall("caption.*", o)[:1])
+time.sleep(2); shot("14-board")
+check("one in 24 hours was wanted: the next is tomorrow", ui.js("S.plan[S.offices[0].id].fb.next>Date.now()+20*36e5"))
+check("a video that was sent is not offered again", ui.js("S.plan[S.offices[0].id].fb.left===0"))
+change(fbDay=9); ui.js("setIt('gap','5')"); time.sleep(25)
+check("without a new video nothing is posted twice", shared_() == 1)
+ui.js("post=S.entries.find(e=>e.account==='tiktok:officebrand').id;post_(S.offices[0].id,'fb')")
+until("by hand it asks before a second time", "document.querySelector('#ask').open&&document.querySelector('#ask').textContent.includes('already sent')")
+ui.js("ask.close();app.pause(true)"); until("paused", "S.paused===true")
+ui.js("app.post(post,S.offices[0].id,'fb',true)"); time.sleep(20)
+check("paused: it waits", shared_() == 1 and ui.js("S.sends.some(s=>s.state==='waiting')"))
+ui.js("setIt('awake','1')"); time.sleep(1)
+adb("root"); time.sleep(5); adb("wait-for-device")
+adb("shell", "kill", "-9", adb("shell", "pidof", APP).strip()); time.sleep(12)
+start(); ui = Page("app.multiface.local"); until("ended and opened again: still paused, still in line", "typeof S!=='undefined'&&S.paused===true&&S.helper===true&&S.sends.some(s=>s.state==='waiting')", 60)
+ui.js("app.pause(false)")
+until("resumed: it is posted", "S.sends.every(s=>s.state!=='waiting'&&s.state!=='running')", 150)
+check("exactly one more", shared_() == 2)
+adb("shell", "settings", "put", "system", "screen_off_timeout", "15000"); time.sleep(25)
+check("the screen stays on", "mWakefulness=Awake" in adb("shell", "dumpsys", "power"))
+ui.js("touched=0"); time.sleep(6); check("and goes black", ui.js("night()===true")); shot("15-night"); ui.js("wake()")
+change(auto=False); time.sleep(1)
+
+ui.js("app.delete(S.entries[0].id,true)")
 until("a post can be deleted", "S.entries.length===2")
 check("also from the Gallery", len(saved()) == 4)
 ui.js("app.signOut('instagram')")

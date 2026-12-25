@@ -9,6 +9,7 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -97,7 +98,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
     String v = p == null || p.versionName == null ? "0" : p.versionName.split("\\.")[0];
     if (v.matches("\\d+") && Integer.parseInt(v) >= 80) return false;
     TextView t = new TextView(this);
-    t.setText("Update \"Android System WebView\" in the Play Store, then open MultiFace Save again.");
+    t.setText("Update \"Android System WebView\" in the Play Store, then open MultiFace again.");
     t.setTextColor(Color.WHITE);
     t.setTextSize(18);
     t.setGravity(Gravity.CENTER);
@@ -170,7 +171,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
       return;
     }
     ui.evaluateJavascript(
-        "window.back ? back() : false",
+        "window.goBack ? goBack() : false",
         r -> {
           if (!"true".equals(r)) moveTaskToBack(true);
         });
@@ -185,7 +186,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
     s.setAllowFileAccess(false);
     s.setAllowContentAccess(false);
     s.setTextZoom(100);
-    ui.setBackgroundColor(Color.parseColor("#0E1020"));
+    ui.setBackgroundColor(Color.parseColor("#F5F6F8"));
     ui.setOverScrollMode(View.OVER_SCROLL_NEVER);
     ui.addJavascriptInterface(new Bridge(), "app");
     ui.setWebViewClient(
@@ -498,6 +499,163 @@ public final class MainActivity extends Activity implements Engine.Screen {
           });
     }
 
+    /** The apps on this phone that take a video: Studios, and every Facebook with a Feed. */
+    @JavascriptInterface
+    public String targets() {
+      JSONObject r = new JSONObject();
+      try {
+        JSONArray studios = new JSONArray();
+        JSONArray faces = new JSONArray();
+        PackageManager pm = getPackageManager();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (ResolveInfo x : pm.queryIntentActivities(new Intent(Intent.ACTION_SEND).setType("video/mp4"), 0)) {
+          String id = x.activityInfo.packageName;
+          JSONObject o = new JSONObject().put("id", id).put("name", String.valueOf(x.activityInfo.applicationInfo.loadLabel(pm)));
+          if (id.startsWith("com.naimat.studio.")) {
+            if (seen.add(id)) studios.put(o);
+          } else if (!id.contains("instagram") && Steps.low(String.valueOf(x.loadLabel(pm))).contains("feed") && seen.add(id)) faces.put(o);
+        }
+        r.put("yt", studios).put("fb", faces);
+      } catch (JSONException e) {
+        android.util.Log.w("MultiFaceSave", "targets", e);
+      }
+      return r.toString();
+    }
+
+    @JavascriptInterface
+    public void saveOffice(String json) {
+      act(
+          () -> {
+            String wrong = engine.sends.save(new JSONObject(json));
+            changed();
+            if (wrong.isEmpty()) ui.evaluateJavascript("officeSaved()", null);
+            else toast(wrong);
+          });
+    }
+
+    @JavascriptInterface
+    public void dropOffice(String id) {
+      act(
+          () -> {
+            engine.sends.dropOffice(id);
+            changed();
+          });
+    }
+
+    /** Puts a video next in the line; `to` is fb or yt. */
+    @JavascriptInterface
+    public void post(String entry, String office, String to, boolean again) {
+      act(
+          () -> {
+            String wrong = engine.sends.add(entry, office, to, again);
+            changed();
+            if (wrong.equals("again")) ui.evaluateJavascript("twice()", null);
+            else toast(!wrong.isEmpty() ? wrong : Poster.me == null ? "helper" : "lined");
+          });
+    }
+
+    /** Opens the Studio of this account with the video; a member does the rest there. */
+    @JavascriptInterface
+    public void studio(String entry, String office, String title) {
+      act(
+          () -> {
+            if (Poster.me != null && Poster.me.posting()) {
+              toast("busy");
+              return;
+            }
+            if (!title.isEmpty()) MainActivity.this.copy(title);
+            try {
+              startActivity(engine.share(entry).setPackage(engine.sends.office(office).getString("yt")));
+              engine.sends.opened(entry, office);
+              changed();
+            } catch (ActivityNotFoundException e) {
+              toast("noapp");
+            }
+          });
+    }
+
+    @JavascriptInterface
+    public void release(String office, String to) {
+      act(
+          () -> {
+            engine.sends.release(office, to);
+            changed();
+          });
+    }
+
+    /** What the phone still needs for days without a hand. */
+    @JavascriptInterface
+    public String phone() {
+      JSONObject r = new JSONObject();
+      try {
+        r.put("helper", Poster.me != null)
+            .put("notes", getSystemService(android.app.NotificationManager.class).areNotificationsEnabled())
+            .put("battery", getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()))
+            .put("lock", !getSystemService(android.app.KeyguardManager.class).isDeviceSecure());
+      } catch (JSONException e) {
+        android.util.Log.w("MultiFaceSave", "phone", e);
+      }
+      return r.toString();
+    }
+
+    @SuppressLint("BatteryLife")
+    @JavascriptInterface
+    public void allow(String what) {
+      act(
+          () -> {
+            String s = android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS;
+            Uri me = Uri.parse("package:" + getPackageName());
+            switch (what) {
+              case "battery" -> start(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, me));
+              case "notes" -> start(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+              case "lock" -> start(new Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS));
+              case "start" -> start(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, me));
+              default -> start(new Intent(s));
+            }
+          });
+    }
+
+    /** The night screen: nearly no light, so nothing burns into the display. */
+    @JavascriptInterface
+    public void dim(boolean on) {
+      act(
+          () -> {
+            android.view.WindowManager.LayoutParams p = getWindow().getAttributes();
+            p.screenBrightness = on ? 0.01f : -1f;
+            getWindow().setAttributes(p);
+          });
+    }
+
+    @JavascriptInterface
+    public void dropSend(int no) {
+      act(() -> engine.sends.drop(no));
+    }
+
+    @JavascriptInterface
+    public void pause(boolean on) {
+      act(
+          () -> {
+            if (Poster.me != null) Poster.me.pause(on);
+            else getSharedPreferences("auto", 0).edit().putBoolean("paused", on).commit();
+            changed();
+          });
+    }
+
+    @JavascriptInterface
+    public void report() {
+      act(
+          () -> {
+            try {
+              Uri u = Report.zip(MainActivity.this);
+              Intent i = new Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+              i.setClipData(ClipData.newRawUri("", u));
+              start(Intent.createChooser(i, null));
+            } catch (IOException e) {
+              toast("oops");
+            }
+          });
+    }
+
     @JavascriptInterface
     public void delete(String id, boolean gallery) {
       act(() -> engine.delete(id, gallery));
@@ -533,7 +691,11 @@ public final class MainActivity extends Activity implements Engine.Screen {
 
     @JavascriptInterface
     public void set(String name, String value) {
-      act(() -> edit(d -> Store.map(d, "settings").put(name, value)));
+      act(
+          () -> {
+            edit(d -> Store.map(d, "settings").put(name, value));
+            if (Poster.me != null) Poster.me.awake();
+          });
     }
 
     private void edit(Store.Edit e) {

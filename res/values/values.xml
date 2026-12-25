@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="app_name">MultiFace Save</string>
-  <color name="ink">#0E1020</color>
-  <style name="App" parent="@android:style/Theme.Material.NoActionBar">
+  <string name="app_name">MultiFace</string>
+  <color name="ink">#F5F6F8</color>
+  <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
     <item name="android:windowBackground">@color/ink</item>
     <item name="android:statusBarColor">@color/ink</item>
     <item name="android:navigationBarColor">@color/ink</item>
-    <item name="android:colorAccent">#8B7BFF</item>
+    <item name="android:windowLightStatusBar">true</item>
+    <item name="android:windowLightNavigationBar">true</item>
+    <item name="android:colorAccent">#4B32C9</item>
   </style>
 </resources>

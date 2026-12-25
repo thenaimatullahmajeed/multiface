@@ -1,4 +1,4 @@
-name: MultiFace Save
+name: MultiFace
 on:
   push:
     branches: [android]
@@ -22,6 +22,7 @@ jobs:
           name: apk
           path: |
             out/debug/*-debug.apk
+            out/face-copy.apk
             out/release/*-release.apk
   phone:
     needs: build
@@ -29,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 34]
+        api: [31, 34]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -65,5 +66,5 @@ jobs:
         run: |
           cd got && git init -q -b android-build
           echo "${{ github.sha }}" > commit.txt && git add -A
-          git -c user.name=build -c user.email=build@users.noreply.github.com commit -q -m "build: MultiFace Save"
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -q -m "build: MultiFace"
           git push -q -f "https://x-access-token:$TOKEN@github.com/${{ github.repository }}" android-build

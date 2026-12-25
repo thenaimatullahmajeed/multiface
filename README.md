@@ -1,4 +1,4 @@
-# MultiFace Save
+# MultiFace
 
 Android app for a team without laptops: paste a link to a post of the office's
 own Instagram or TikTok account, and it is saved to the Gallery in the largest

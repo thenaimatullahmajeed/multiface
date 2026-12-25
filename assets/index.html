@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<title>MultiFace Save</title>
+<title>MultiFace</title>
 <style>
-:root{--ink:#0e1020;--card:#181b31;--raise:#222643;--line:#2c3152;--text:#f3f3fb;--soft:#a6a9c8;--violet:#8b7bff;--grad:linear-gradient(135deg,#5b5cf6,#9b3cf2);--good:#4fd6a0;--warn:#ffc061;--bad:#ff8585}
+:root{--ink:#f5f6f8;--card:#fff;--raise:#eceef4;--line:#dfe2ea;--text:#14162a;--soft:#565a70;--violet:#4b32c9;--grad:#4b32c9;--good:#1b7a55;--warn:#5c3300;--bad:#b3261e;--fb:#2d5fb8;--yt:#b32f45}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0}
 html,body{height:100%}
 body{background:var(--ink);color:var(--text);font:15px/1.45 system-ui,Roboto,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
@@ -31,15 +31,15 @@ header span{flex:1}
 @media (prefers-reduced-motion:reduce){.bar.busy i{animation:none;width:100%;opacity:.5}}
 .row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
 .btn{min-height:44px;padding:0 16px;border-radius:12px;background:var(--raise);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px}
-.btn.main{background:var(--grad)}
+.btn.main{background:var(--grad);color:#fff}.btn:disabled{opacity:.5}
 .btn.bad{color:var(--bad)}
-.btn:active{filter:brightness(1.2)}
+.btn:active{filter:brightness(.92)}
 .icon{width:44px;height:44px;display:grid;place-items:center;color:var(--soft);border-radius:12px}
 /* saved posts */
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .tile{position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:var(--card);display:block;width:100%}
 .tile img{width:100%;height:100%;object-fit:cover;display:block}
-.tile b{position:absolute;right:6px;top:6px;background:rgba(14,16,32,.72);border-radius:8px;padding:3px 6px;font-size:12px;display:flex;align-items:center;gap:3px}
+.tile b{position:absolute;right:6px;top:6px;background:rgba(14,16,32,.72);color:#fff;border-radius:8px;padding:3px 6px;font-size:12px;display:flex;align-items:center;gap:3px}
 .tile b svg{width:13px;height:13px}
 .day{color:var(--soft);font-size:13px;margin:16px 2px 8px}
 .empty{padding:9vh 12px 0}
@@ -48,13 +48,46 @@ header span{flex:1}
 .empty li{display:flex;gap:12px;color:var(--soft);counter-increment:n}
 .empty li::before{content:counter(n);flex:none;width:26px;height:26px;border-radius:50%;background:var(--raise);color:var(--text);display:grid;place-items:center;font-size:13px;font-weight:700}
 .empty strong{color:var(--text)}
-/* dock */
-nav{position:fixed;left:0;right:0;bottom:0;height:124px;display:flex;justify-content:space-around;align-items:center;padding:24px 20px 14px;background:linear-gradient(transparent,var(--ink) 38%);pointer-events:none}
-nav button{pointer-events:auto}
-nav .side{width:64px;height:56px;color:var(--soft);display:grid;place-items:center;font-size:12px}
-nav .go{width:74px;height:74px;border-radius:50%;background:var(--grad);display:grid;place-items:center;box-shadow:0 8px 28px rgba(110,70,245,.45);transition:transform .12s}
+/* the bar below */
+nav{position:fixed;left:0;right:0;bottom:0;height:76px;background:var(--card);display:grid;grid-template-columns:1fr 1fr 76px 1fr 1fr;align-items:center;border-top:1px solid var(--line)}
+nav .tab{height:76px;color:var(--soft);font-weight:700;font-size:14px;position:relative}
+nav .tab.on{color:var(--violet)}
+nav .tab i{position:absolute;top:18px;right:50%;margin-right:-34px;width:9px;height:9px;border-radius:50%;background:#e08a00}
+nav .go{width:68px;height:68px;margin:-22px auto 0;border-radius:50%;background:var(--grad);color:#fff;display:grid;place-items:center;border:5px solid var(--ink);box-sizing:content-box;transition:transform .12s}
 nav .go:active{transform:scale(.93)}
-nav .go svg{width:34px;height:34px;stroke-width:2.6}
+nav .go svg{width:32px;height:32px;stroke-width:2.6}
+/* board, accounts, phone */
+.view{display:none}.view.on{display:block}
+.headline{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 2px 0}
+.headline h1{font-size:26px;letter-spacing:-.02em;line-height:1.2}
+.headline p{color:var(--soft)}
+.now{background:var(--violet);color:#fff;border-radius:20px;padding:16px;margin-top:16px}
+.now b{display:block;font-size:19px;margin:2px 0}
+.now p{color:#dcd5ff}
+.now .row .btn{background:#fff;color:var(--text)}
+.group{background:var(--card);border-radius:18px;padding:2px 14px}
+.line{display:flex;align-items:center;gap:12px;min-height:64px;padding:8px 0;width:100%;text-align:left;border-bottom:1px solid var(--line)}
+.line:last-child{border:0}
+.line>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.line b{display:block}
+.line small{font-size:14px;color:var(--soft);display:block}
+.line time{font-weight:700;flex:none}
+.to{width:38px;height:38px;flex:none;border-radius:11px;color:#fff;display:grid;place-items:center;font-size:13px;font-weight:800}
+.to.fb{background:var(--fb)}.to.yt{background:var(--yt)}.to.off{background:#858a9e}
+.alarm{background:#fdebd3;color:var(--warn);border-radius:18px;padding:14px 16px;margin-top:12px}
+.alarm p{margin-top:2px}
+.alarm .btn{background:#fff;color:var(--warn)}
+.many{display:flex;align-items:center;gap:4px}
+.many button{width:44px;height:44px;border-radius:12px;background:var(--raise);font-size:22px;font-weight:700}
+.many output{min-width:34px;text-align:center;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.flip{width:60px;height:44px;flex:none;display:grid;place-items:center}
+.flip i{width:58px;height:34px;border-radius:17px;background:#858a9e;padding:4px;display:flex}
+.flip i::after{content:"";width:26px;height:26px;border-radius:50%;background:#fff}
+.flip[aria-checked=true] i{background:var(--good);justify-content:flex-end}
+label{display:block;color:var(--soft);font-size:14px;margin:10px 0 4px}
+#night{position:fixed;inset:0;background:#000;color:#4a4d5e;z-index:20;display:none;font-size:15px}
+#night.on{display:block}
+#night div{position:absolute}
 /* sheets */
 .sheet{position:fixed;inset:0;background:var(--ink);overflow-y:auto;padding:0 16px 40px;display:none}
 .sheet.on{display:block}
@@ -64,7 +97,7 @@ nav .go svg{width:34px;height:34px;stroke-width:2.6}
 .shot{position:relative;flex:none;height:250px;border-radius:16px;overflow:hidden;background:var(--card);min-width:140px}
 .shot img{height:100%;display:block;max-width:80vw;object-fit:cover}
 .shot em{position:absolute;inset:0;display:grid;place-items:center}
-.shot em span{width:58px;height:58px;border-radius:50%;background:rgba(14,16,32,.7);display:grid;place-items:center}
+.shot em span{width:58px;height:58px;border-radius:50%;background:rgba(14,16,32,.7);color:#fff;display:grid;place-items:center}
 .facts{color:var(--soft);font-size:13px;margin-top:10px}
 .facts u{text-decoration:none;color:var(--good)}
 h2{font-size:14px;color:var(--soft);font-weight:600;margin:24px 0 8px;display:flex;align-items:center;justify-content:space-between;min-height:32px}
@@ -72,7 +105,7 @@ h2 button{color:var(--violet);font-weight:600;min-height:32px}
 .copy{width:100%;text-align:left;background:var(--card);border-radius:14px;padding:13px 12px 13px 14px;display:flex;gap:10px;align-items:flex-start;margin-bottom:8px;white-space:pre-wrap;overflow-wrap:anywhere}
 .copy span{flex:1;min-width:0}
 .copy svg{width:20px;height:20px;color:var(--soft);margin-top:1px}
-.copy.ok{background:#17352f}
+.copy.ok{background:#dcefe6}
 .copy.ok svg{color:var(--good)}
 .note{color:var(--soft);font-size:14px;margin-bottom:8px}
 .item{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:14px;padding:8px 8px 8px 14px;margin-bottom:8px;min-height:56px}
@@ -80,11 +113,11 @@ h2 button{color:var(--violet);font-weight:600;min-height:32px}
 .item small{display:block;color:var(--soft)}
 .item small.y{color:var(--good)}
 input,select{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 14px;margin-bottom:8px;-webkit-user-select:text;user-select:text}
-input::placeholder{color:#8286a8}
+input::placeholder{color:#6c7086}
 dialog{border:0;border-radius:20px;background:var(--card);color:var(--text);padding:20px;width:min(92vw,420px);margin:auto}
 dialog::backdrop{background:rgba(5,6,15,.7)}
 dialog h3{font-size:18px;margin-bottom:12px}
-#toast{position:fixed;left:16px;right:16px;bottom:126px;background:var(--text);color:#14162a;border-radius:14px;padding:12px 16px;font-weight:600;opacity:0;transform:translateY(12px);transition:.2s;pointer-events:none;z-index:9}
+#toast{position:fixed;left:16px;right:16px;bottom:104px;background:var(--text);color:#fff;border-radius:14px;padding:12px 16px;font-weight:600;opacity:0;transform:translateY(12px);transition:.2s;pointer-events:none;z-index:9}
 #toast.on{opacity:1;transform:none}
 </style>
 </head>
@@ -104,27 +137,38 @@ dialog h3{font-size:18px;margin-bottom:12px}
 </svg>
 
 <main>
-  <header><img src="/icon.png" alt=""><span>MultiFace Save</span></header>
-  <div id="jobs"></div>
-  <div id="list"></div>
+  <div class="view on" id="v-videos">
+    <header><img src="/icon.png" alt=""><span>MultiFace</span>
+      <button class="icon" aria-label="Type a link" onclick="typeLink()"><svg><use href="#link"/></svg></button>
+      <button class="icon" aria-label="Settings" onclick="show('settings')"><svg><use href="#gear"/></svg></button></header>
+    <div id="jobs"></div>
+    <div id="list"></div>
+  </div>
+  <div class="view" id="v-board"></div>
+  <div class="view" id="v-accounts"></div>
+  <div class="view" id="v-phone"></div>
 </main>
 
 <nav>
-  <button class="side" onclick="typeLink()"><svg><use href="#link"/></svg>Type link</button>
-  <button class="go" id="go" aria-label="Download the copied link" onclick="app.paste()"><svg><use href="#down"/></svg></button>
-  <button class="side" onclick="show('settings')"><svg><use href="#gear"/></svg>Settings</button>
+  <button class="tab on" id="t-videos" onclick="tab('videos')">Videos</button>
+  <button class="tab" id="t-board" onclick="tab('board')">Board</button>
+  <button class="go" id="go" aria-label="Download the copied link" onclick="tab('videos');app.paste()"><svg><use href="#down"/></svg></button>
+  <button class="tab" id="t-accounts" onclick="tab('accounts')">Accounts</button>
+  <button class="tab" id="t-phone" onclick="tab('phone')">Phone</button>
 </nav>
 
+<section class="sheet" id="account"></section>
 <section class="sheet" id="post"></section>
 <section class="sheet" id="settings"></section>
 <dialog id="ask"></dialog>
 <div id="toast" role="status"></div>
+<div id="night" onclick="wake()"><div></div></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
-const S = { jobs: [], entries: [], accounts: [], keys: [], settings: {}, signed: {} };
+const S = { jobs: [], entries: [], accounts: [], keys: [], settings: {}, signed: {}, offices: [], sends: [], plan: {}, helper: false, paused: false };
 const was = {};
-let open = "", post = "";
+let open = "", post = "", at = "videos";
 const NAME = { instagram: "Instagram", tiktok: "TikTok" };
 const LANG = ["Same as caption", "English", "Urdu", "Roman Urdu", "Hindi", "Arabic"];
 const SAID = {
@@ -138,6 +182,9 @@ const SAID = {
   net: "No internet. Try again.",
   groq: "Groq did not answer. Try again in a moment.",
   limit: "Groq's limit is used up for now.",
+  lined: "It is posted now, or right after the running one.",
+  helper: "On the board. Turn on the helper in Phone, then it is posted.",
+  busy: "A post is running. Wait for it, or stop it on the board.",
 };
 const AI = {
   nokey: "Add a Groq key in Settings to get 3 titles. This one is from the caption.",
@@ -177,7 +224,10 @@ function draw(v) {
   S.jobs.forEach(numbers);
   if (!v.entries) return;
   if (fresh("list", [S.entries.map((e) => e.id), S.jobs.length > 0, S.signed])) list();
-  if (open === "post" && fresh("post", S.entries.find((e) => e.id === post))) sheet();
+  if (open === "post" && fresh("post", [S.entries.find((e) => e.id === post), S.offices, S.sends])) sheet();
+  if (at !== "videos" && fresh("view", [at, S.offices, S.sends, S.plan, S.helper, S.paused, S.settings])) view();
+  $("t-phone").innerHTML = "Phone" + (S.offices.length && !S.helper ? "<i></i>" : "");
+  $("t-board").innerHTML = "Board" + (S.offices.some((o) => o.fbHold || o.ytHold) ? "<i></i>" : "");
   if (open === "settings" && fresh("set", [S.accounts, S.keys, S.signed])) settings();
 }
 
@@ -301,8 +351,7 @@ function sheet() {
     <button class="icon" aria-label="Delete" onclick="del()">${icon("bin")}</button></div>
     <div class="shots">${shots}</div>
     <div class="facts">${m.width ? `${m.width} × ${m.height}, ` : ""}${size(e.bytes)}. <u>Metadata removed, nothing compressed.</u>${less(m) ? `<br>Posted in ${m.posted[0]} × ${m.posted[1]}. This is the largest copy the site gives now.` : ""}</div>
-    <div class="row"><button class="btn main" onclick="send('com.google.android.youtube')">Upload to YouTube</button>
-    <button class="btn" onclick="send('com.facebook.katana')">Facebook</button></div>
+    ${places(e)}
     <h2>Title<button onclick="app.write('${e.id}')" ${e.writing ? "disabled" : ""}>${e.writing ? "Writing…" : "New titles"}</button></h2>
     ${!e.writing && AI[e.ai] ? `<p class="note">${AI[e.ai]}</p>` : ""}
     ${e.titles.map((t) => copyBox(t, "title")).join("") || (e.writing ? "" : '<p class="note">No title yet.</p>')}
@@ -311,11 +360,188 @@ function sheet() {
     ${all ? `<div class="row"><button class="btn" data-t="${esc(all)}" onclick="app.copy(this.dataset.t);said('Title, caption and hashtags copied.')">${icon("copy")}Copy everything</button></div>` : ""}
     ${e.caption ? `<h2>Original caption</h2>${copyBox(e.caption, "original caption")}` : ""}`;
 }
-/** The title goes along on the clipboard, ready to paste. */
-function send(to) {
-  const e = S.entries.find((x) => x.id === post);
-  app.share(e.id, to, e.titles[0] || "");
+/** Where this video can go, and where it has been. */
+function places(e) {
+  if (e.media.length !== 1 || !e.video) return '<p class="note" style="margin-top:12px">Photos and albums are not posted by the app. Use the share button above.</p>';
+  const rows = S.offices.flatMap((o) =>
+    ["yt", "fb"].filter((to) => o[to]).map((to) => {
+      const s = S.sends.filter((x) => x.entry === e.id && x.office === o.id && x.to === to).pop();
+      const text = s ? STATE[s.state] || s.text : "Not sent";
+      return `<button class="line" onclick="${to === "yt" ? "way" : "post_"}('${o.id}','${to}')"><span class="to ${to}">${to.toUpperCase()}</span><div><b>${esc(o.name)}</b><small>${esc(text)}</small></div><time style="color:var(--violet)">Post</time></button>`;
+    }),
+  );
+  return rows.length ? `<h2>Send to</h2><div class="group">${rows.join("")}</div>` : `<div class="row"><button class="btn main" onclick="back();tab('accounts')">Add an account to post to</button></div>`;
 }
+const STATE = { shared: "Posted", look: "Probably posted, have a look", failed: "Did not work", waiting: "Next in line", opened: "Opened in Studio" };
+let asked = [];
+function post_(office, to, again = false) {
+  asked = [office, to];
+  $("ask").close();
+  app.post(post, office, to, again);
+}
+function way(office, to) {
+  box("How should it go to YouTube?", "", [["Publish by itself", `post_('${office}','${to}')`, "main"], ["Open Studio, I finish it", `byHand('${office}')`], ["Cancel", "ask.close()"]]);
+}
+function byHand(office) {
+  $("ask").close();
+  app.studio(post, office, S.entries.find((x) => x.id === post).titles[0] || "");
+}
+function twice() {
+  box("This video was already sent there", "Post it a second time?", [["No", "ask.close()", "main"], ["Post again", `post_('${asked[0]}','${asked[1]}',true)`]]);
+}
+function box(head, text, buttons) {
+  const d = $("ask");
+  d.innerHTML = `<h3>${head}</h3>${text ? `<p class="note">${text}</p>` : ""}<div class="row">${buttons.map(([l, on, c = ""]) => `<button class="btn ${c}" onclick="${on}">${l}</button>`).join("")}</div>`;
+  if (!d.open) d.showModal();
+}
+
+// ------------------------------------------- the board, accounts, the phone
+const TO = { fb: "Facebook", yt: "YouTube" };
+const clock = (t) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const when = (t) => (t < 0 ? "" : !t || t <= Date.now() ? "Now" : date(t) === date(Date.now()) ? clock(t) : date(t) === date(Date.now() + 864e5) ? "Tomorrow " + clock(t) : date(t));
+const named = (id) => S.offices.find((o) => o.id === id)?.name || "Removed account";
+const titled = (id) => S.entries.find((e) => e.id === id)?.titles[0] || "Deleted video";
+const badge = (to, off) => `<span class="to ${off ? "off" : to}">${to.toUpperCase()}</span>`;
+const many = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+function tab(name) {
+  at = name;
+  for (const n of ["videos", "board", "accounts", "phone"]) {
+    $("v-" + n).classList.toggle("on", n === name);
+    $("t-" + n).classList.toggle("on", n === name);
+  }
+  document.querySelector("main").scrollTop = 0;
+  view();
+}
+function view() {
+  if (at === "board") board();
+  if (at === "accounts") accounts();
+  if (at === "phone") phone();
+}
+
+function board() {
+  const run = S.sends.find((s) => s.state === "running");
+  const line = S.sends.filter((s) => s.state === "waiting");
+  const next = S.offices
+    .filter((o) => o.auto)
+    .flatMap((o) => ["fb", "yt"].filter((to) => o[to] && !o[to + "Hold"] && (o[to + "Day"] ?? 3) > 0).map((to) => ({ o, to, ...(S.plan[o.id]?.[to] || {}) })))
+    .sort((a, b) => !a.left - !b.left || a.next - b.next);
+  const past = S.sends.filter((s) => s.end && !s.hidden).reverse().slice(0, 30);
+  const today = S.sends.filter((s) => /shared|look|opened/.test(s.state) && s.end > Date.now() - 864e5).length;
+  const held = S.offices.flatMap((o) => ["fb", "yt"].filter((to) => o[to + "Hold"]).map((to) => [o, to]));
+  $("v-board").innerHTML = `<div class="headline"><div><h1>${S.paused ? "Paused" : S.helper ? "Working" : "Helper is off"}</h1><p>${many(today, "post")} in the last 24 hours</p></div>
+    <button class="btn ${S.paused ? "main" : ""}" onclick="app.pause(${!S.paused})">${S.paused ? "Resume" : "Pause"}</button></div>
+    ${S.helper || !S.offices.length ? "" : `<div class="alarm"><b>Nothing is posted yet</b><p>Android has to allow MultiFace to press the buttons.</p><div class="row"><button class="btn" onclick="tab('phone')">Set up the phone</button></div></div>`}
+    ${held.map(([o, to]) => `<div class="alarm"><b>${esc(o.name)} on ${TO[to]} has stopped</b><p>${esc(o[to + "Hold"])}</p><div class="row"><button class="btn" onclick="app.release('${o.id}','${to}')">It is fixed, go on</button><button class="btn" onclick="app.report()">Send the report</button></div></div>`).join("")}
+    ${run ? `<div class="now"><p>Now</p><b>${esc(named(run.office))} on ${TO[run.to]}</b><p>${esc(titled(run.entry))}</p><p style="color:#fff;margin-top:8px">${esc(run.text)}</p><div class="row"><button class="btn" onclick="app.dropSend(${run.no})">Stop this post</button></div></div>` : ""}
+    ${line.length || next.length ? `<h2>Next</h2><div class="group">${line.map((s) => `<div class="line">${badge(s.to)}<div><b>${esc(named(s.office))}</b><small>${esc(titled(s.entry))}</small></div><button class="icon" aria-label="Take off" onclick="app.dropSend(${s.no})">${icon("x")}</button></div>`).join("")}
+    ${next.map((n) => `<div class="line">${badge(n.to, !n.left)}<div><b>${esc(n.o.name)}</b><small>${n.left ? stock(n.left, n.o[n.to + "Day"] ?? 3) : "No new video. Download some for this account."}</small></div><time>${n.left ? when(n.next) : ""}</time></div>`).join("")}</div>` : S.offices.length ? '<p class="note" style="margin-top:18px">Nothing is waiting. Turn on "Post by itself" in Accounts, or open a video and send it.</p>' : `<p class="note" style="margin-top:18px">Add an account first: its Studio, its Facebook app and its Page.</p><button class="btn main" onclick="edit('')">Add an account</button>`}
+    ${past.length ? `<h2>Done</h2><div class="group">${past.map((s) => `<div class="line">${badge(s.to, s.state === "failed")}<div><b>${esc(named(s.office))}</b><small>${esc(titled(s.entry))}</small><small style="color:var(--${{ failed: "bad", look: "warn" }[s.state] || "good"})">${s.state === "shared" || s.state === "opened" ? STATE[s.state] : esc(s.text)}</small></div><time>${date(s.end) === date(Date.now()) ? clock(s.end) : day(s.end)}</time></div>`).join("")}</div>
+    <div class="row"><button class="btn" onclick="app.report()">Send the report of the last post</button></div>` : ""}`;
+}
+const stock = (n, per) => `${many(n, "video")} left, enough for ${n <= per ? "one day" : many(Math.floor(n / per), "day")}`;
+
+function accounts() {
+  $("v-accounts").innerHTML = `<div class="headline"><h1>Accounts</h1><button class="btn main" onclick="edit('')">Add</button></div>
+    ${S.offices.map((o) => `<h2>${esc(o.name)}<button onclick="edit('${o.id}')">Change</button></h2><div class="group">
+      <div class="line"><div><b>Post by itself</b><small>${o.auto ? "Videos of @" + esc(o.source.split(":")[1]) : "Off, only the team posts"}</small></div>${flip(o.auto, `turn('${o.id}')`, "Post by itself")}</div>
+      ${["yt", "fb"].filter((to) => o[to]).map((to) => `<div class="line">${badge(to)}<div><b>${to === "fb" ? esc(o.page) : esc(o.ytName || "Studio")}</b><small>posts in 24 hours</small></div><div class="many" style="flex:none"><button aria-label="Fewer" onclick="per('${o.id}','${to}',-1)">−</button><output>${o[to + "Day"] ?? 3}</output><button aria-label="More" onclick="per('${o.id}','${to}',1)">+</button></div></div>`).join("")}</div>`).join("") || '<p class="note" style="margin-top:18px">One account is one client or office: whose videos, which Studio, which Facebook app and Page. Add as many as you have.</p>'}`;
+}
+const flip = (on, act, label) => `<button class="flip" role="switch" aria-checked="${!!on}" aria-label="${label}" onclick="${act}"><i></i></button>`;
+const copyOf = (id) => JSON.parse(JSON.stringify(S.offices.find((o) => o.id === id)));
+function per(id, to, n) {
+  const o = copyOf(id);
+  o[to + "Day"] = Math.min(20, Math.max(0, (o[to + "Day"] ?? 3) + n));
+  app.saveOffice(JSON.stringify(o));
+}
+function turn(id) {
+  const o = copyOf(id);
+  if (!o.auto && !o.source) return edit(id), said("Choose whose videos are posted.");
+  o.auto = !o.auto;
+  app.saveOffice(JSON.stringify(o));
+}
+
+let draft = {};
+function edit(id) {
+  draft = id ? copyOf(id) : { name: "", source: "", yt: "", fb: "", page: "", kids: "", auto: false, fbDay: 3, ytDay: 3 };
+  account();
+  open = "account";
+  $("account").classList.add("on");
+  $("account").scrollTop = 0;
+}
+function account() {
+  const t = JSON.parse(app.targets());
+  const pick = (name, list, none) => `<select id="d-${name}" aria-label="${none}" onchange="keep()"><option value="">${none}</option>${list.map((x) => `<option value="${esc(x.id)}" ${draft[name] === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`;
+  // An app that was chosen before stays in the list even if it is not found right now.
+  for (const to of ["yt", "fb"]) if (draft[to] && !t[to].some((x) => x.id === draft[to])) t[to].push({ id: draft[to], name: draft[to] });
+  const users = S.accounts.map((a) => ({ id: a, name: `@${a.split(":")[1]}, ${NAME[a.split(":")[0]]}` }));
+  if (draft.source && !users.some((u) => u.id === draft.source)) users.push({ id: draft.source, name: "@" + draft.source.split(":")[1] });
+  $("account").innerHTML = `<div class="head"><button class="icon" aria-label="Back" onclick="back()">${icon("back")}</button><span>${draft.id ? esc(draft.name) : "New account"}</span>${draft.id ? `<button class="icon" aria-label="Remove account" onclick="remove_()">${icon("bin")}</button>` : ""}</div>
+    <label for="d-name">Name of the client or office</label><input id="d-name" value="${esc(draft.name)}" onchange="keep()" placeholder="Office 1">
+    <h2>Whose videos</h2>${pick("source", users, "Choose the Instagram or TikTok account")}
+    ${users.length ? "" : '<p class="note">Download one video of the account first, then it is in this list.</p>'}
+    <h2>YouTube</h2>${pick("yt", t.yt, "No YouTube")}
+    ${draft.yt ? `${pick("kids", [{ id: "no", name: "Videos are not made for kids" }, { id: "yes", name: "Videos are made for kids" }], "Made for kids? YouTube asks this")}` : t.yt.length ? "" : '<p class="note">Install Studio 1 to 10 and sign in there. They show up here.</p>'}
+    <h2>Facebook</h2>${pick("fb", t.fb, "No Facebook")}
+    <input aria-label="Package name" placeholder="Or a package name, com.facebook.katanb" autocapitalize="off" value="${esc(draft.fb)}" onchange="named_(this.value)">
+    ${draft.fb ? `<label for="d-page">Page name, exactly as Facebook writes it</label><input id="d-page" value="${esc(draft.page)}" onchange="keep()"><p class="note">Before every post the app reads this name on Facebook's screen. If another Page is open, nothing is posted.</p>` : ""}
+    <div class="row"><button class="btn main" style="flex:1;min-height:52px" onclick="keep();app.saveOffice(JSON.stringify(draft))">Save</button></div>`;
+}
+function keep() {
+  for (const n of ["name", "source", "yt", "fb", "page", "kids"]) if ($("d-" + n)) draft[n] = $("d-" + n).value.trim();
+  const y = $("d-yt");
+  draft.ytName = draft.yt ? y.options[y.selectedIndex].text : "";
+  account();
+}
+function named_(v) {
+  keep();
+  draft.fb = v.trim();
+  account();
+}
+function remove_() {
+  box("Remove this account?", "Only from MultiFace. Studio and Facebook stay as they are.", [["Remove", `ask.close();app.dropOffice('${draft.id}');back()`, "bad"], ["Cancel", "ask.close()"]]);
+}
+function officeSaved() {
+  if (open === "account") back();
+}
+
+function phone() {
+  const p = JSON.parse(app.phone());
+  const need = (ok, head, text, what) => `<div class="line"><div><b>${head}</b><small>${text}</small></div>${ok ? '<time style="color:var(--good)">Ready</time>' : `<button class="btn main" onclick="app.allow('${what}')">Allow</button>`}</div>`;
+  const v = S.settings;
+  const choose = (name, list, now, label) => `<select aria-label="${label}" onchange="setIt('${name}',this.value)">${list.map(([k, t]) => `<option value="${k}" ${k === now ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+  $("v-phone").innerHTML = `<div class="headline"><h1>Phone</h1></div>
+    <h2>So it works for days by itself</h2><div class="group">
+    ${need(p.helper, "The helper", "Presses the buttons in Facebook. Choose MultiFace in the list and turn it on.", "helper")}
+    ${need(p.battery, "No battery limit", "Android does not put the app to sleep.", "battery")}
+    ${need(p.notes, "Notifications", "Tells the team what was posted and what needs a look.", "notes")}
+    ${need(p.lock, "No screen lock", "Set the lock to None or Swipe. Behind a PIN nothing can be posted.", "lock")}
+    <div class="line"><div><b>Auto launch</b><small>In the app's battery page allow auto launch and background activity. Android does not tell the app if it is on.</small></div><button class="btn" onclick="app.allow('start')">Open</button></div>
+    <div class="line"><div><b>Screen always on</b><small>Leave the charger in. After 2 minutes the display goes black but stays awake.</small></div>${flip(v.awake === "1", `setIt('awake','${v.awake === "1" ? "0" : "1"}');view()`, "Screen always on")}</div></div>
+    <h2>Posting</h2>
+    <label>Rest between two posts on the same Page or channel</label>${choose("gap", [["60", "1 hour"], ["120", "2 hours"], ["150", "2 hours 30 min"], ["180", "3 hours"], ["240", "4 hours"]], v.gap || "150", "Rest")}
+    <label>Before a post goes by itself</label>${choose("tell", [["0", "Post straight away"], ["10", "Tell the team 10 min before"], ["30", "Tell the team 30 min before"]], v.tell || "0", "Tell")}`;
+}
+
+// The display is not left bright for days: black, with a small clock that moves.
+let touched = Date.now();
+const night = () => $("night").classList.contains("on");
+function wake() {
+  touched = Date.now();
+  if (night()) $("night").classList.remove("on"), app.dim(false);
+}
+addEventListener("pointerdown", () => (touched = Date.now()), true);
+document.addEventListener("visibilitychange", () => document.hidden || (at === "phone" && phone()));
+setInterval(() => {
+  if (S.settings.awake === "1" && !night() && Date.now() - touched > 12e4) $("night").classList.add("on"), app.dim(true);
+  if (!night()) return;
+  const d = $("night").firstChild;
+  const m = Math.floor(Date.now() / 6e4);
+  d.textContent = `${clock(Date.now())}  ${S.paused ? "Paused" : "MultiFace is working"}`;
+  d.style.left = 8 + ((m * 7) % 40) + "%";
+  d.style.top = 10 + ((m * 11) % 78) + "%";
+}, 5000);
+setInterval(() => at === "board" && !document.hidden && board(), 3e4);
 function del() {
   const d = $("ask");
   d.innerHTML = `<h3>Delete this post?</h3><p class="note">You will still be reminded if you download it again.</p>
@@ -389,6 +615,11 @@ function back() {
   $(open).classList.remove("on");
   open = "";
   return true;
+}
+/** The phone's back button. */
+function goBack() {
+  if (back()) return true;
+  return at !== "videos" && (tab("videos"), true);
 }
 </script>
 </body>
