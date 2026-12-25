@@ -25,6 +25,7 @@ public class Post extends Activity {
     long size = 0;
     try (InputStream in = getContentResolver().openInputStream((Uri) i.getParcelableExtra(Intent.EXTRA_STREAM))) { byte[] a = new byte[65536]; for (int k; (k = in.read(a)) > 0; ) size += k; } catch (Exception e) { Log.i("FaceCopy", "no video " + e); }
     Log.i("FaceCopy", "opened " + n + " as " + i.getComponent().getShortClassName() + " video " + size);
+    if (mode.equals("login")) { LinearLayout l = page("Facebook"); add(l, "Mobile number or email"); add(l, "Log in"); add(l, "Forgot password?"); return; }
     if (mode.equals("strange") || mode.equals("strange_once") && n == 1) { LinearLayout l = page("Something new"); add(l, "Try our new thing"); add(l, "Not now"); return; }
     compose();
   }

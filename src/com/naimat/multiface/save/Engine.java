@@ -44,6 +44,9 @@ final class Engine {
 
     boolean isShowingSite();
 
+    /** The app is what the person sees now. */
+    boolean front();
+
     void changed();
 
     /** Only the numbers of the running work moved. */
@@ -66,6 +69,8 @@ final class Engine {
     volatile long done;
     volatile long total;
     volatile long speed;
+    /** The office's account this one is fetched for without a hand; "" when a member asked for it. */
+    String source = "";
     /** Taken off the list; its download stops at the next piece. */
     volatile boolean gone;
 
@@ -80,7 +85,8 @@ final class Engine {
   }
 
   final Store store;
-  final Sends sends;
+  final Pilot pilot;
+  final Feed feed;
   /** The browser's own name, as the sites saw it when the post was opened. */
   String agent = "";
   private final Context app;
@@ -93,13 +99,22 @@ final class Engine {
   private Screen screen;
   private String script;
   private int count;
+  /** Files from the phone that are being cleaned. */
+  private int waiting;
 
   private Engine(Context app) {
     this.app = app;
     store = new Store(app);
-    sends = new Sends(this);
+    feed = new Feed(this, app);
+    pilot = new Pilot(this, app);
     File[] old = work().listFiles();
     if (old != null) for (File f : old) f.delete();
+    // Titles that were being written when the app ended.
+    main.postDelayed(
+        () -> {
+          for (JSONObject e : pilot.entries()) if (e.optString("ai").isEmpty()) write(e.optString("id"));
+        },
+        4000);
   }
 
   private File work() {
@@ -146,6 +161,28 @@ final class Engine {
     }
     next();
     return posts.size();
+  }
+
+  /** Fetches one video of an office for its backup. */
+  void bring(String source, String post, String url) {
+    Job j = new Job(++count, new Links.Post(source.substring(0, source.indexOf(':')), post.substring(post.indexOf(':') + 1), url));
+    j.source = source;
+    jobs.add(j);
+    next();
+  }
+
+  /** The page is in use, or a file is on its way. */
+  boolean busy() {
+    return current != null || feed.reading();
+  }
+
+  /** The page is being read right now, which needs it in front. */
+  boolean opening() {
+    return feed.reading() || current != null && current.state.equals("opening");
+  }
+
+  Screen screen() {
+    return screen;
   }
 
   private Job job(int no) {
@@ -201,7 +238,12 @@ final class Engine {
 
   /** After a sign-in: posts that waited for it go on, and the site's rest is over. */
   void siteReady(String site) {
-    store.edit(d -> Store.map(d, "pause").remove(site));
+    store.edit(
+        d -> {
+          Store.map(d, "pause").remove(site);
+          Store.map(d, "refusals").remove(site);
+          if (signedIn(site)) Store.map(d, "stopped").remove(site);
+        });
     for (Job j : jobs) {
       boolean waits = j.state.equals("login") || j.state.equals("check");
       if (waits && j.post.site().equals(site)) j.state = "waiting";
@@ -214,7 +256,7 @@ final class Engine {
   }
 
   private void step() {
-    if (current == null) {
+    if (current == null && !feed.reading()) {
       for (Job j : jobs) {
         if (!j.state.equals("waiting")) continue;
         if (j.item == null && (screen == null || screen.isShowingSite())) continue;
@@ -235,6 +277,11 @@ final class Engine {
   }
 
   private void finish(Job j, String state, String error) {
+    if (!j.source.isEmpty() && !state.isEmpty()) {
+      // Nobody waits for this one: it goes off the list, and the feed remembers why.
+      jobs.remove(j);
+      feed.failed(j.source, j.post.id(), state, error);
+    }
     j.state = state;
     j.error = error;
     if (current == j) current = null;
@@ -263,6 +310,7 @@ final class Engine {
 
   void pageLoaded() {
     if (current != null) current.loaded = true;
+    feed.loaded();
   }
 
   private void look(Job j) {
@@ -302,8 +350,7 @@ final class Engine {
         finish(j, "failed", "gone");
         break;
       case "refused":
-        store.edit(
-            d -> Store.map(d, "pause").put(j.post.site(), System.currentTimeMillis() + PAUSE));
+        rest(j.post.site());
         finish(j, "failed", "refused");
         break;
       default:
@@ -311,18 +358,27 @@ final class Engine {
     }
   }
 
+  /** A site that says no is left alone, each time longer: 10 minutes, 1 hour, 6 hours, a day. */
+  void rest(String site) {
+    store.edit(
+        d -> {
+          int n = Store.map(d, "refusals").optInt(site);
+          Store.map(d, "refusals").put(site, n + 1);
+          Store.map(d, "pause").put(site, System.currentTimeMillis() + PAUSE * new int[] {1, 6, 36, 144}[Math.min(n, 3)]);
+        });
+  }
+
   private String script() {
-    if (script == null) {
-      try (InputStream in = app.getAssets().open("extract.js")) {
-        byte[] b = new byte[in.available()];
-        int at = 0;
-        for (int n; at < b.length && (n = in.read(b, at, b.length - at)) > 0; ) at += n;
-        script = new String(b, StandardCharsets.UTF_8);
-      } catch (IOException e) {
-        throw new IllegalStateException(e);
-      }
-    }
+    if (script == null) script = asset("extract.js");
     return script;
+  }
+
+  String asset(String name) {
+    try (InputStream in = app.getAssets().open(name)) {
+      return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   private void read(Job j, JSONObject v) {
@@ -332,7 +388,9 @@ final class Engine {
     if (media == null || media.length() == 0 || v.optString("user").isEmpty()) {
       j.item = null;
       finish(j, "failed", "empty");
-    } else if (!store.hasAccount(account(j))) {
+    } else if (!j.source.isEmpty() && (media.length() != 1 || !media.optJSONObject(0).optBoolean("video"))) {
+      finish(j, "failed", "photo");
+    } else if (j.source.isEmpty() && !store.hasAccount(account(j))) {
       finish(j, "confirm", "");
     } else {
       take(j);
@@ -390,6 +448,7 @@ final class Engine {
     boolean pictured = false;
     boolean anyVideo = false;
     long bytes = 0;
+    String print = "";
     j.fileCount = media.length();
     File part = new File(work(), "job" + j.no);
     File sound = new File(work(), "job" + j.no + "s");
@@ -419,7 +478,10 @@ final class Engine {
         }
         j.state = "cleaning";
         String kind = Gallery.clean(ready, video);
-        if (!pictured) pictured = Gallery.thumb(ready, video, new File(thumbs(), id + ".jpg"));
+        if (!pictured) {
+          pictured = Gallery.thumb(ready, video, new File(thumbs(), id + ".jpg"));
+          if (pictured && video) print = Gallery.print(ready, new File(thumbs(), id + ".jpg"));
+        }
         bytes += ready.length();
         Gallery.Saved s = Gallery.save(app, ready, kind, media.length() > 1 ? i + 1 : 0);
         saved.put(
@@ -440,7 +502,9 @@ final class Engine {
     return new JSONObject()
         .put("id", id)
         .put("post", j.post.id())
-        .put("account", j.post.site() + ":" + j.item.optString("user"))
+        .put("account", j.source.isEmpty() ? j.post.site() + ":" + j.item.optString("user") : j.source)
+        .put("made", Plan.posted(j.post.id()))
+        .put("print", print)
         .put("at", System.currentTimeMillis())
         .put("bytes", bytes)
         .put("media", saved)
@@ -482,8 +546,10 @@ final class Engine {
           JSONArray list = new JSONArray().put(e);
           for (int i = 0; i < old.length(); i++) list.put(old.get(i));
           d.put("entries", list);
-          Store.map(d, "history").put(j.post.id(), e.getLong("at"));
+          Store.map(d, "refusals").remove(j.post.site());
         });
+    store.register.put(j.post.id(), Register.SAVED);
+    if (pilot.arrived(e)) return;
     write(e.optString("id"));
   }
 
@@ -519,11 +585,79 @@ final class Engine {
             return;
           }
           x.put("ai", "ok");
+          if (x.optBoolean("own")) return;
           x.put("titles", r.get("titles"));
           if (!r.getString("description").isEmpty()) x.put("description", r.get("description"));
           if (r.getJSONArray("hashtags").length() > 0) x.put("hashtags", r.get("hashtags"));
         });
+    pilot.tick();
     changed();
+  }
+
+  /** The words a member wrote; Groq does not write over them. */
+  void words(String id, String title, String description) {
+    store.edit(
+        d -> {
+          JSONObject x = store.entry(id);
+          if (x == null) return;
+          x.put("titles", title.isBlank() ? new JSONArray() : new JSONArray().put(title.trim())).put("description", description.trim()).put("own", true);
+          if (x.optString("ai").isEmpty()) x.put("ai", "ok");
+        });
+    changed();
+  }
+
+  /** A client's own file from the phone: a copy is cleaned and joins the line of that office. */
+  void take(List<Uri> files_, String office, String about) {
+    for (Uri u : files_) {
+      waiting++;
+      changed();
+      files.execute(
+          () -> {
+            JSONObject e = null;
+            File f = new File(work(), "own");
+            try {
+              try (InputStream in = app.getContentResolver().openInputStream(u); java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {
+                in.transferTo(o);
+              }
+              String id = "phone_" + System.currentTimeMillis();
+              String kind = Gallery.clean(f, true);
+              File thumb = new File(thumbs(), id + ".jpg");
+              boolean pictured = Gallery.thumb(f, true, thumb);
+              Gallery.Saved s = Gallery.save(app, f, kind, 0);
+              String title = Captions.title(about, 90);
+              e = new JSONObject().put("id", id).put("post", "phone:" + id).put("account", "phone:" + office).put("at", System.currentTimeMillis())
+                  .put("made", System.currentTimeMillis()).put("bytes", f.length()).put("video", true).put("thumb", pictured).put("print", Gallery.print(f, thumb))
+                  .put("media", new JSONArray().put(new JSONObject().put("uri", s.uri()).put("mime", s.mime()).put("width", s.width()).put("height", s.height())))
+                  .put("caption", about).put("titles", title.isEmpty() ? new JSONArray() : new JSONArray().put(title))
+                  .put("description", Captions.description(about)).put("hashtags", new JSONArray(Captions.hashtags(about))).put("ai", "");
+            } catch (Exception x) {
+              android.util.Log.w("MultiFaceSave", "own file", x);
+            } finally {
+              f.delete();
+            }
+            JSONObject got = e;
+            main.post(
+                () -> {
+                  waiting--;
+                  if (got == null) pilot.fileFailed();
+                  else {
+                    store.edit(d -> d.put("entries", front(got, Store.list(d, "entries"))));
+                    if (!pilot.arrived(got)) write(got.optString("id"));
+                  }
+                  changed();
+                });
+          });
+    }
+  }
+
+  private static JSONArray front(JSONObject e, JSONArray old) {
+    JSONArray list = new JSONArray().put(e);
+    for (int i = 0; i < old.length(); i++) list.put(old.opt(i));
+    return list;
+  }
+
+  int waiting() {
+    return waiting;
   }
 
   /** Tries a Groq key, then keeps it; the answer is "" or what was wrong. */
@@ -619,31 +753,28 @@ final class Engine {
     return list;
   }
 
+  boolean writing(String id) {
+    return writing.contains(id);
+  }
+
   /** All the page needs to draw itself; the sealed keys stay out. */
   JSONObject view() {
-    JSONObject d = store.copy();
     JSONObject v = new JSONObject();
     try {
+      JSONObject d = store.live();
       v.put("jobs", running());
-      JSONArray entries = Store.list(d, "entries");
-      for (int i = 0; i < entries.length(); i++) {
-        JSONObject e = entries.getJSONObject(i);
-        e.put("writing", writing.contains(e.optString("id")));
-      }
-      v.put("entries", entries);
+      v.put("entries", pilot.cards());
       v.put("accounts", Store.list(d, "accounts"));
-      JSONArray keys = Store.list(d, "keys");
-      for (int i = 0; i < keys.length(); i++) keys.getJSONObject(i).remove("sealed");
+      JSONArray keys = new JSONArray();
+      JSONArray all = Store.list(d, "keys");
+      for (int i = 0; i < all.length(); i++) {
+        JSONObject k = all.getJSONObject(i);
+        keys.put(new JSONObject().put("name", k.optString("name")).put("end", k.optString("end")));
+      }
       v.put("keys", keys);
       v.put("settings", Store.map(d, "settings"));
-      v.put("offices", Store.list(d, "offices"));
-      v.put("sends", Store.list(d, "sends"));
-      v.put("plan", sends.plan(d));
-      v.put("helper", Poster.me != null);
-      v.put("paused", app.getSharedPreferences("auto", 0).getBoolean("paused", false));
-      v.put(
-          "signed",
-          new JSONObject().put(Links.IG, signedIn(Links.IG)).put(Links.TT, signedIn(Links.TT)));
+      v.put("signed", new JSONObject().put(Links.IG, signedIn(Links.IG)).put(Links.TT, signedIn(Links.TT)));
+      pilot.view(v);
     } catch (JSONException e) {
       android.util.Log.w("MultiFaceSave", "view", e);
     }

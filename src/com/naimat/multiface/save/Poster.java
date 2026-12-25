@@ -42,8 +42,6 @@ import java.util.List;
 
 /** Does in the Facebook app what a member does with a finger, for one job at a time. */
 public final class Poster extends AccessibilityService {
-  static final String POST = "post";
-  static final String STOP = "stop";
   static final String STUDIO = "studio";
   /** A Studio that says nothing for this long is given up. */
   private static final long SILENT = 12 * 60_000;
@@ -92,34 +90,32 @@ public final class Poster extends AccessibilityService {
     clocks.postDelayed(this::clock, 3000);
     awake();
     if (stage.isEmpty()) return;
-    job = new Send(p.getInt("jNo", 0), p.getString("jTo", "fb"), p.getString("jApp", ""), p.getString("jPage", ""), p.getString("jTitle", ""), p.getString("jCaption", ""), p.getBoolean("jKids", false), Uri.parse(p.getString("jVideo", "")));
+    job = new Send(p.getInt("jNo", 0), "", p.getString("jTo", "fb"), p.getString("jApp", ""), p.getString("jPage", ""), p.getString("jTitle", ""), p.getString("jCaption", ""), p.getBoolean("jKids", false), Uri.parse(p.getString("jVideo", "")));
     Report.start(this, job);
     Report.line("Started again, it was at: " + stage);
     if (stage.equals("shared")) {
       end("Look at the Page", "The phone started again right after the last press. It is not posted a second time by itself.");
       return;
     }
-    long left = p.getLong("jAt", 0) - System.currentTimeMillis();
-    if (stage.equals("told") && left > 0) tell((int) Math.max(1, Math.round(left / 60_000.0)), left);
-    else if (job.studio()) {
+    if (job.studio()) {
       // Studio may still be at it; it is heard for a while before the video goes again.
       running = true;
-      sends().say(job.no(), "Carrying on after the restart");
+      pilot().say(job.no(), "Carrying on after the restart");
       main.postDelayed(this::go, 90_000);
     } else {
-      sends().say(job.no(), "Carrying on after the restart");
+      pilot().say(job.no(), "Carrying on after the restart");
       main.postDelayed(this::go, 5000);
     }
   }
 
-  private Sends sends() {
-    return Engine.get(this).sends;
+  private Pilot pilot() {
+    return Engine.get(this).pilot;
   }
 
   /** Looks at the line again and again; a post starts when its time has come. */
   private void clock() {
-    sends().tick();
-    clocks.postDelayed(this::clock, 15_000);
+    pilot().tick();
+    clocks.postDelayed(this::clock, 10_000);
   }
 
   boolean running(int no) {
@@ -163,12 +159,12 @@ public final class Poster extends AccessibilityService {
     if (stripPause != null) stripPause.setText(on ? "Resume" : "Pause");
     if (job != null && running && on) say("Paused");
     Engine.get(this).changed();
-    if (!on) sends().tick();
+    if (!on) pilot().tick();
   }
 
   /** Nothing stands in the way of a new post. */
   boolean free() {
-    return !paused && online && !getSystemService(android.app.KeyguardManager.class).isKeyguardLocked();
+    return !paused && job == null && online && !getSystemService(android.app.KeyguardManager.class).isKeyguardLocked();
   }
 
   /** "Screen always on": a point on the screen that keeps it awake, whichever app is in front. */
@@ -219,8 +215,29 @@ public final class Poster extends AccessibilityService {
     super.onDestroy();
   }
 
+  /** Someone uses the phone: the next post waits until it lies still for 2 minutes. */
+  private long touched;
+
   @Override
-  public void onAccessibilityEvent(AccessibilityEvent e) {}
+  public void onAccessibilityEvent(AccessibilityEvent e) {
+    if (job != null) return;
+    boolean own = getPackageName().contentEquals(e.getPackageName() == null ? "" : e.getPackageName());
+    boolean click = e.getEventType() == AccessibilityEvent.TYPE_VIEW_CLICKED;
+    if (click || !own && e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) touched = SystemClock.uptimeMillis();
+  }
+
+  boolean still() {
+    return touched == 0 || SystemClock.uptimeMillis() - touched > 120_000;
+  }
+
+  boolean online() {
+    return online;
+  }
+
+  /** Brings the app's own page to the front, which reads the offices' profiles. */
+  void home() {
+    startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+  }
 
   @Override
   public void onInterrupt() {}
@@ -236,40 +253,13 @@ public final class Poster extends AccessibilityService {
 
   // ------------------------------------------------------ before the posting
 
-  /** With minutes the team is told first; without, the video goes straight away. */
-  void begin(Send j, int minutes) {
+  void begin(Send j) {
     if (job != null) return;
     job = j;
     Report.start(this, j);
     getSharedPreferences("auto", 0).edit().putInt("jNo", j.no()).putString("jTo", j.to()).putString("jTitle", j.title()).putBoolean("jKids", j.kids()).putString("jApp", j.app()).putString("jPage", j.page()).putString("jCaption", j.caption())
-        .putString("jVideo", j.video().toString()).putLong("jAt", System.currentTimeMillis() + minutes * 60_000L)
-        .putString("stage", minutes > 0 ? "told" : "running").commit();
-    if (minutes <= 0) go();
-    else tell(minutes, minutes * 60_000L);
-  }
-
-  private void tell(int minutes, long left) {
-    Notification.Builder n =
-        note("Posts by itself in " + minutes + (minutes == 1 ? " minute" : " minutes"), job.studio() ? "YouTube, " + job.title() : "Facebook, " + job.page())
-            .setOngoing(true)
-            .addAction(new Notification.Action.Builder(null, "Post now", answer(POST)).build())
-            .addAction(new Notification.Action.Builder(null, "Stop", answer(STOP)).build());
-    show(n);
-    Report.line("Team was told, " + minutes + " min");
-    sends().say(job.no(), "Posts by itself in " + minutes + " min");
-    main.postDelayed(this::go, left);
-  }
-
-  void answer_(String what) {
-    if (job == null) return;
-    Report.line("Team pressed " + what);
-    if (what.equals(STOP)) end("Stopped", "The team stopped it. Nothing was posted.");
-    else if (!running) go();
-  }
-
-  private PendingIntent answer(String what) {
-    Intent i = new Intent(this, Answer.class).setAction(what);
-    return PendingIntent.getBroadcast(this, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        .putString("jVideo", j.video().toString()).putString("stage", "running").commit();
+    go();
   }
 
   private Notification.Builder note(String title, String text) {
@@ -282,8 +272,14 @@ public final class Poster extends AccessibilityService {
         .setContentIntent(open);
   }
 
-  private void show(Notification.Builder n) {
-    getSystemService(NotificationManager.class).notify(1, n.build());
+  /** One notice for each thing that needs a hand; the same one is not shown twice. */
+  void tell(String tag, String title, String text) {
+    getSystemService(NotificationManager.class)
+        .notify(tag, 7, note(title, text).setStyle(new Notification.BigTextStyle().bigText(text)).setAutoCancel(true).setOnlyAlertOnce(true).build());
+  }
+
+  void untell(String tag) {
+    getSystemService(NotificationManager.class).cancel(tag, 7);
   }
 
   // ------------------------------------------------------------- the posting
@@ -296,11 +292,9 @@ public final class Poster extends AccessibilityService {
     tries = 0;
     sharedAt = 0;
     if (job.studio()) {
-      getSystemService(NotificationManager.class).cancel(1);
       toStudio();
       return;
     }
-    getSystemService(NotificationManager.class).cancel(1);
     getSoftKeyboardController().setShowMode(SHOW_MODE_HIDDEN);
     strip();
     open();
@@ -348,11 +342,13 @@ public final class Poster extends AccessibilityService {
     listen();
     switch (state) {
       case "publish" -> {
+        pilot().pressed(no);
         stage("shared");
         say(text);
       }
       case "shared" -> end("Shared", text);
       case "look" -> end("Look at the channel", text);
+      case "login" -> end("Signed out", text);
       case "failed" -> end("Did not work", text);
       default -> say(text);
     }
@@ -384,7 +380,7 @@ public final class Poster extends AccessibilityService {
     }
     Report.line("Opening " + job.app() + ", takes videos as " + all);
     if (feed == null) {
-      end("Did not work", "This app has no Feed to share to");
+      end("Not posted", "This Facebook app is not on the phone, or has no Feed to share to");
       return;
     }
     i.setComponent(feed)
@@ -422,6 +418,11 @@ public final class Poster extends AccessibilityService {
     Steps.Move m = steps.next(all);
     if (!m.say().isEmpty()) say(m.say());
     switch (m.what()) {
+      case SIGNED_OUT -> {
+        picture("signed-out");
+        end("Signed out", m.say());
+        return;
+      }
       case WRONG_PAGE, BOOST_ON -> {
         picture(m.what().name());
         end("Not posted", m.say());
@@ -475,6 +476,7 @@ public final class Poster extends AccessibilityService {
     if (m.what() == Steps.Do.SHARE) {
       // From here on it counts as posted, whatever happens.
       steps.shared = true;
+      pilot().pressed(job.no());
       stage("shared");
       sharedAt = SystemClock.uptimeMillis();
       picture("before-share");
@@ -541,9 +543,8 @@ public final class Poster extends AccessibilityService {
     }
     getSoftKeyboardController().setShowMode(SHOW_MODE_AUTO);
     Report.line("Result: " + title + ". " + text);
-    sends().finished(no, title.equals("Shared") ? "shared" : title.startsWith("Look at") ? "look" : title.equals("Not posted") ? "held" : "failed", text);
-    show(note(title, text).setAutoCancel(true));
-    clocks.postDelayed(() -> sends().tick(), 6000);
+    pilot().finished(no, title.equals("Shared") ? "shared" : title.startsWith("Look at") ? "look" : title.equals("Not posted") ? "held" : title.equals("Signed out") ? "login" : "failed", text);
+    clocks.postDelayed(() -> pilot().tick(), 6000);
     if (was) startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
   }
 
@@ -653,7 +654,7 @@ public final class Poster extends AccessibilityService {
     said = s;
     if (stripText != null) stripText.setText(s);
     Report.line("Step: " + s);
-    if (job != null) sends().say(job.no(), s);
+    if (job != null) pilot().say(job.no(), s);
     Log.i("MultiFacePost", "step " + s);
   }
 }

@@ -14,13 +14,38 @@ public final class Captions {
           "(?i)link in (?:the |our |my )?bio|follow (?:us|me) on (?:instagram|tiktok)"
               + "|#(?:fyp|foryou|foryoupage|reels|reelsinstagram|instagram|tiktok|viralreels)(?![\\p{L}\\p{N}_])");
 
+  /** Whose work it was with, where to buy, how to reach them: not for the office's other pages. */
+  private static final Pattern PROMO =
+      Pattern.compile(
+          "(?i)\\b(?:dm (?:us|me|for|to|now)|whats ?app|promo code|discount code|coupon|use (?:my |our |the )?code|\\d+ ?% off"
+              + "|shop now|order now|buy now|swipe up|link (?:in|below)|click (?:the|on) |follow (?:us|me|for|our|my|@)|tag (?:a|your) friend"
+              + "|giveaway|sponsored by|gifted by|call us|contact us|inbox us|book now)");
+  private static final Pattern WITH =
+      Pattern.compile("(?i)(?:\\b(?:in )?(?:collab(?:oration)?|partnership|association) with|\\bcredits?:?|\\bvideo by|\\bshot by|\\bvia|\\bft\\.?|\\bfeat\\.?)\\s*(?:@[\\w.]+(?:\\s*(?:,|&|\\+|x|and)\\s*)?)+");
+  private static final Pattern REACH =
+      Pattern.compile("(?i)(?:\\b(?:call|visit|e-?mail|phone|website)\\b\\s*(?:us|at|on)?\\s*:?\\s*)?(?:(?:https?://|www\\.)\\S+|\\b[\\w.-]+\\.(?:com|net|org|io|co|pk|shop|store|link|bio|me)\\b(?:/\\S*)?|[\\w.+-]+@[\\w-]+\\.[\\w.]+|\\+?\\d(?:[ ().-]?\\d){9,14}\\b)");
+  private static final Pattern AD = Pattern.compile("(?i)#(?:ad|sponsored|paidpartnership)\\b|\\bpaid partnership\\b");
+
   private Captions() {}
+
+  /** A paid post says so itself; that word is never taken out. */
+  public static boolean paid(String caption) {
+    return caption != null && AD.matcher(caption).find();
+  }
+
+  /** Something in it still points to another account, a shop or a number. */
+  public static boolean dirty(String text) {
+    return text.matches("(?s).*(?<![\\p{L}\\p{N}_.])@[\\p{L}\\p{N}_.]{2,}.*") || REACH.matcher(text).find() || PROMO.matcher(text).find() || SOURCE_WORDS.matcher(text).find();
+  }
 
   /** No @mentions, no "link in bio", no #fyp; lines stay lines. */
   public static String clean(String caption) {
     StringBuilder out = new StringBuilder();
     for (String line : (caption == null ? "" : caption).split("\\r?\\n")) {
-      String s = line.replaceAll("(?<![\\p{L}\\p{N}_.])@[\\p{L}\\p{N}_.]+", " ");
+      StringBuilder kept = new StringBuilder();
+      for (String part : line.split("(?<=[.!?\u061f\u06d4])\\s+")) if (!PROMO.matcher(part).find()) kept.append(part).append(' ');
+      String s = REACH.matcher(WITH.matcher(kept).replaceAll(" ")).replaceAll(" ");
+      s = s.replaceAll("(?<![\\p{L}\\p{N}_.])@[\\p{L}\\p{N}_.]+", " ");
       s = SOURCE_WORDS.matcher(s).replaceAll(" ");
       s = s.replaceAll("[ \\t\\u00a0]+", " ").trim();
       if (s.isEmpty() && (out.length() == 0 || out.toString().endsWith("\n\n"))) continue;
@@ -73,7 +98,9 @@ public final class Captions {
         + "Rules: no Instagram/TikTok wording (no 'link in bio', no @mentions, no #fyp). Titles"
         + " under 90 characters, clear, searchable, no clickbait lies, at most 1 emoji. No hashtags"
         + " inside titles or descriptions; put 5 to 8 relevant, searchable ones in \"hashtags\"."
-        + " Never invent facts, names, dates or links that are not in the caption.\n"
+        + " Never invent facts, names, dates or links that are not in the caption. Leave out other"
+        + " brands' names, handles, prices, codes, phone numbers and every call to buy, follow or"
+        + " write; tell what the video shows, in full, natural sentences.\n"
         + "Answer only JSON: {\"titles\":[3 different titles],\"description\":\"...\","
         + "\"hashtags\":[\"#...\"]}\n\nCaption:\n"
         + clean(caption);

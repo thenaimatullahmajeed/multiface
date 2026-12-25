@@ -142,6 +142,8 @@ public final class MainActivity extends Activity implements Engine.Screen {
   @Override
   protected void onResume() {
     super.onResume();
+    resumed = true;
+    main.postDelayed(this::beat, 800);
     changed();
   }
 
@@ -219,6 +221,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
           File f = new File(engine.thumbs(), path.substring(7) + ".jpg");
           return new WebResourceResponse("image/jpeg", null, new FileInputStream(f));
         }
+        if (path.startsWith("/pic/")) return picture(path.substring(5));
         if (path.equals("/index.html")) return asset("index.html", "text/html");
         if (path.equals("/icon.png")) return asset("icon.png", "image/png");
       }
@@ -227,6 +230,27 @@ public final class MainActivity extends Activity implements Engine.Screen {
     }
     return new WebResourceResponse(
         "text/plain", "utf-8", 404, "Not found", null, new ByteArrayInputStream(new byte[0]));
+  }
+
+  /** A post's small picture from the site's own file server, kept for next time. */
+  private WebResourceResponse picture(String post) throws IOException {
+    if (!post.matches("[\\w:-]+")) throw new IOException("No picture");
+    File f = new File(getCacheDir(), "pics/" + post.replace(':', '_'));
+    if (!f.exists()) {
+      java.util.concurrent.FutureTask<String> ask = new java.util.concurrent.FutureTask<>(() -> engine.pilot.picture(post));
+      main.post(ask);
+      try {
+        String url = ask.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        if (url.isEmpty()) throw new IOException("No picture");
+        f.getParentFile().mkdirs();
+        File part = File.createTempFile("pic", null, f.getParentFile());
+        Net.download(post.substring(0, post.indexOf(':')), url, engine.agent, part, (a, b) -> {});
+        if (!part.renameTo(f)) throw new IOException("Not kept");
+      } catch (InterruptedException | java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+        throw new IOException(e);
+      }
+    }
+    return new WebResourceResponse("image/jpeg", null, new FileInputStream(f));
   }
 
   private WebResourceResponse asset(String name, String type) throws IOException {
@@ -243,7 +267,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
           drawing = false;
           ui.evaluateJavascript("draw(" + engine.view() + ")", null);
         },
-        60);
+        120);
   }
 
   @Override
@@ -253,6 +277,64 @@ public final class MainActivity extends Activity implements Engine.Screen {
       ui.evaluateJavascript("draw({jobs:" + engine.running() + "})", null);
     } catch (JSONException e) {
       // The next one comes in a moment.
+    }
+  }
+
+  private boolean charging() {
+    Intent b = registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+    return b != null && b.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0;
+  }
+
+  private void run(String script) {
+    ui.evaluateJavascript(script, null);
+  }
+
+  private void showDetail(String entry) throws JSONException {
+    JSONObject d = engine.pilot.detail(entry);
+    if (d != null) run("detail(" + d + ")");
+  }
+
+  private boolean resumed;
+  private String picking = "";
+  private String pickingAbout = "";
+
+  @Override
+  public boolean front() {
+    return resumed;
+  }
+
+  @Override
+  protected void onPause() {
+    super.onPause();
+    resumed = false;
+  }
+
+  /** Without the helper nothing is posted, but the profiles and the backup still go on. */
+  private void beat() {
+    if (!resumed) return;
+    engine.pilot.tick();
+    main.postDelayed(this::beat, 5000);
+  }
+
+  @Override
+  protected void onActivityResult(int code, int result, Intent i) {
+    super.onActivityResult(code, result, i);
+    if (result != RESULT_OK || i == null) return;
+    if (code == 5) {
+      List<Uri> all = new ArrayList<>();
+      if (i.getClipData() != null) for (int n = 0; n < i.getClipData().getItemCount(); n++) all.add(i.getClipData().getItemAt(n).getUri());
+      else if (i.getData() != null) all.add(i.getData());
+      engine.take(all, picking, pickingAbout);
+    }
+    if (code == 6 && i.getData() != null) {
+      String wrong;
+      try (InputStream in = getContentResolver().openInputStream(i.getData())) {
+        wrong = engine.pilot.restore(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+      } catch (IOException | RuntimeException e) {
+        wrong = "This backup could not be read.";
+      }
+      toast(wrong.isEmpty() ? "restored" : wrong);
+      changed();
     }
   }
 
@@ -526,35 +608,117 @@ public final class MainActivity extends Activity implements Engine.Screen {
     public void saveOffice(String json) {
       act(
           () -> {
-            String wrong = engine.sends.save(new JSONObject(json));
+            JSONObject o = new JSONObject(json);
+            String wrong = engine.pilot.save(o);
             changed();
-            if (wrong.isEmpty()) ui.evaluateJavascript("officeSaved()", null);
+            if (wrong.isEmpty()) run("officeSaved(" + JSONObject.quote(o.optString("id")) + "," + o.optBoolean("started") + ")");
             else toast(wrong);
           });
     }
 
+    /** The member said that this account belongs to the office. */
+    @JavascriptInterface
+    public void own(String source) {
+      act(() -> engine.pilot.own(source));
+    }
+
+    @JavascriptInterface
+    public String account(String text, String site) {
+      return Links.account(text, site);
+    }
+
     @JavascriptInterface
     public void dropOffice(String id) {
+      pilot(() -> engine.pilot.dropOffice(id));
+    }
+
+    /** Reads the profiles of an office, to mark what is posted already. */
+    @JavascriptInterface
+    public void profile(String id, boolean read) {
       act(
           () -> {
-            engine.sends.dropOffice(id);
-            changed();
+            JSONArray s = engine.pilot.office(id).optJSONArray("sources");
+            for (int i = 0; read && s != null && i < s.length(); i++) engine.pilot.want(s.optString(i));
+            run("profile(" + engine.pilot.profile(id) + ")");
           });
     }
 
-    /** Puts a video next in the line; `to` is fb or yt. */
+    @JavascriptInterface
+    public void old(String id, String posts, double before) {
+      pilot(() -> engine.pilot.old(id, new JSONArray(posts), (long) before));
+    }
+
+    /** Post now, or not any more; `to` is fb or yt. */
     @JavascriptInterface
     public void post(String entry, String office, String to, boolean again) {
       act(
           () -> {
-            String wrong = engine.sends.add(entry, office, to, again);
+            String wrong = engine.pilot.force(entry, office, to, again);
             changed();
-            if (wrong.equals("again")) ui.evaluateJavascript("twice()", null);
-            else toast(!wrong.isEmpty() ? wrong : Poster.me == null ? "helper" : "lined");
+            showDetail(entry);
+            if (wrong.equals("again")) run("twice()");
+            else toast(wrong.equals("back") ? "back" : !wrong.isEmpty() ? wrong : Poster.me == null ? "helper" : "lined");
           });
     }
 
-    /** Opens the Studio of this account with the video; a member does the rest there. */
+    @JavascriptInterface
+    public void top(String entry, String office) {
+      act(
+          () -> {
+            engine.pilot.top(entry, office);
+            changed();
+            showDetail(entry);
+          });
+    }
+
+    /** skip, old (posted by the team) or open again. */
+    @JavascriptInterface
+    public void mark(String entry, String office, String state) {
+      act(
+          () -> {
+            engine.pilot.mark(engine.store.entry(entry).optString("post"), office, state);
+            changed();
+            showDetail(entry);
+          });
+    }
+
+    @JavascriptInterface
+    public void look(int no, boolean yes) {
+      pilot(() -> engine.pilot.look(no, yes));
+    }
+
+    @JavascriptInterface
+    public void detail(String entry) {
+      act(() -> showDetail(entry));
+    }
+
+    @JavascriptInterface
+    public void words(String entry, String title, String description) {
+      act(
+          () -> {
+            engine.words(entry, title, description);
+            showDetail(entry);
+          });
+    }
+
+    /** Videos from the phone itself, for one office. */
+    @JavascriptInterface
+    public void pick(String office, String about) {
+      act(
+          () -> {
+            picking = office;
+            pickingAbout = about;
+            startActivityForResult(
+                new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/mp4").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 5);
+          });
+    }
+
+    @JavascriptInterface
+    public void restore() {
+      act(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 6));
+    }
+
+    /** Opens the Studio of this office with the video; a member does the rest there. */
     @JavascriptInterface
     public void studio(String entry, String office, String title) {
       act(
@@ -565,8 +729,8 @@ public final class MainActivity extends Activity implements Engine.Screen {
             }
             if (!title.isEmpty()) MainActivity.this.copy(title);
             try {
-              startActivity(engine.share(entry).setPackage(engine.sends.office(office).getString("yt")));
-              engine.sends.opened(entry, office);
+              startActivity(engine.share(entry).setPackage(engine.pilot.office(office).getString("yt")));
+              engine.pilot.opened(entry, office);
               changed();
             } catch (ActivityNotFoundException e) {
               toast("noapp");
@@ -575,10 +739,30 @@ public final class MainActivity extends Activity implements Engine.Screen {
     }
 
     @JavascriptInterface
-    public void release(String office, String to) {
+    public void openApp(String id) {
       act(
           () -> {
-            engine.sends.release(office, to);
+            Intent i = getPackageManager().getLaunchIntentForPackage(id);
+            if (i == null) toast("noapp");
+            else start(i);
+          });
+    }
+
+    @JavascriptInterface
+    public void release(String office, String to) {
+      pilot(() -> engine.pilot.release(office, to));
+    }
+
+    @JavascriptInterface
+    public void releaseAll() {
+      pilot(() -> engine.pilot.releaseAll());
+    }
+
+    private void pilot(Act a) {
+      act(
+          () -> {
+            a.run();
+            engine.pilot.tick();
             changed();
           });
     }
@@ -591,6 +775,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
         r.put("helper", Poster.me != null)
             .put("notes", getSystemService(android.app.NotificationManager.class).areNotificationsEnabled())
             .put("battery", getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()))
+            .put("power", charging())
             .put("lock", !getSystemService(android.app.KeyguardManager.class).isDeviceSecure());
       } catch (JSONException e) {
         android.util.Log.w("MultiFaceSave", "phone", e);
@@ -626,9 +811,13 @@ public final class MainActivity extends Activity implements Engine.Screen {
           });
     }
 
+    /** Stops the post that is running. */
     @JavascriptInterface
-    public void dropSend(int no) {
-      act(() -> engine.sends.drop(no));
+    public void stop() {
+      act(
+          () -> {
+            if (Poster.me != null) Poster.me.stop();
+          });
     }
 
     @JavascriptInterface
@@ -695,6 +884,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
           () -> {
             edit(d -> Store.map(d, "settings").put(name, value));
             if (Poster.me != null) Poster.me.awake();
+            engine.pilot.tick();
           });
     }
 

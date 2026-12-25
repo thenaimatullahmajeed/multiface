@@ -117,7 +117,9 @@ final class Net {
     if (keys.length == 0) return new JSONObject().put("error", "nokey");
     if (Captions.clean(caption).isEmpty()) return new JSONObject().put("error", "nocaption");
     String error = "net";
-    for (String key : keys) {
+    int again = 1;
+    for (int k = 0; k < keys.length; k++) {
+      String key = keys[k];
       if (key.isEmpty()) continue;
       try {
         String model = model(key);
@@ -143,6 +145,11 @@ final class Net {
           if (!title.isEmpty() && titles.length() < 3) titles.put(title);
         }
         if (titles.length() == 0) continue;
+        // One more try when it kept a handle or a shop's words; after that they are cut out.
+        if (Captions.dirty(v.optString("titles") + " " + v.optString("description")) && again-- > 0) {
+          k--;
+          continue;
+        }
         return new JSONObject()
             .put("titles", titles)
             .put("description", Captions.clean(v.optString("description")))
@@ -182,7 +189,7 @@ final class Net {
     c.setConnectTimeout(20000);
     c.setReadTimeout(60000);
     c.setRequestProperty("Authorization", "Bearer " + key);
-    c.setRequestProperty("User-Agent", "MultiFaceSave/1.0");
+    c.setRequestProperty("User-Agent", "MultiFace/2.0");
     try {
       if (body != null) {
         c.setDoOutput(true);

@@ -26,6 +26,20 @@ TOK = "7301234567890123456"
 seen, cut = [], set()
 
 
+def code(days):
+    """An Instagram address says when it was posted; this one says `days` ago."""
+    n, out = (int((time.time() - days * 86400) * 1000) - 1314220021721) << 23, ""
+    for _ in range(11):
+        out, n = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[n % 64] + out, n // 64
+    return out
+
+
+# The office's profile: 8 videos, the newest first; the TikTok one is the same as the first.
+CLIPS = {code(d): n for n, d in enumerate((0.5, 1.5, 4, 6, 9, 12, 15, 18), 1)}
+TWIN = str(int(time.time() - 40000) << 32 | 77)
+dirty = []
+
+
 def run(*a):
     return subprocess.run(a, check=True, capture_output=True, text=True).stdout
 
@@ -49,6 +63,12 @@ def make():
     (W / "photo.jpg").write_bytes(raw[:2] + note + raw[2:])
 
 
+def clips():
+    for n in range(1, 9):
+        run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"mandelbrot=s=540x960:r=30:start_scale={3 / n}:end_pts=9999,trim=duration={3 + n / 2},hue=h={n * 40}", "-f", "lavfi", "-i", f"sine=f={200 * n}:d={3 + n / 2}",
+            "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-b:v", "2M", "-c:a", "aac", "-shortest", "-metadata", "title=SecretTitle", str(W / f"clip{n}.mp4"))
+
+
 def dash():
     rep = lambda kind, codec, size, name: f'<AdaptationSet><Representation mimeType="{kind}" codecs="{codec}" bandwidth="9" {size}><BaseURL>{HOST}:8101/f/{name}</BaseURL></Representation></AdaptationSet>'
     return ('<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011"><Period>'
@@ -56,13 +76,19 @@ def dash():
 
 
 def ig(code):
+    if code in CLIPS:
+        n = CLIPS[code]
+        return {"code": code, "user": {"username": "OfficeBrand"}, "caption": {"text": f"Clip {n} shows warm lights. DM for price @shop.pk"}, "video_versions": [{"width": 540, "height": 960, "url": f"{HOST}:8101/f/clip{n}.mp4"}]}
     video = {"video_versions": [{"width": 480, "height": 854, "url": f"{HOST}:8101/f/small.mp4"}, {"width": 720, "height": 1280, "url": f"{HOST}:8101/f/ready.mp4"}]}
     photo = {"image_versions2": {"candidates": [{"width": 320, "height": 568, "url": f"{HOST}:8101/f/small.jpg"}, {"width": 1080, "height": 1920, "url": f"{HOST}:8101/f/photo.jpg"}]}}
     p = {"code": code, "user": {"username": "OfficeBrand"}, "caption": {"text": CAPTION}}
     return p | ({"carousel_media": [photo, video, photo]} if code == ALBUM else video | {"video_dash_manifest": dash()})
 
 
-def tt():
+def tt(id=TOK):
+    if id == TWIN:
+        v = {"id": TWIN, "desc": "Clip 1 again", "author": {"uniqueId": "officebrand"}, "video": {"playAddr": f"{HOST}:8102/f/clip1.mp4"}}
+        return f'<body><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{json.dumps({"a": v})}</script>'
     u = lambda n: {"UrlList": [f"{HOST}:8102/f/{n}"]}
     v = {"id": TOK, "desc": CAPTION, "author": {"uniqueId": "officebrand"}, "video": {"playAddr": f"{HOST}:8102/f/small.mp4", "bitrateInfo": [
         {"Bitrate": 9, "CodecType": "h264", "PlayAddr": u("ready.mp4") | {"Width": 720, "Height": 1280}},
@@ -115,19 +141,35 @@ class Site(http.server.BaseHTTPRequestHandler):
         if port == 8102:
             if path == "/ZSabc12/":
                 return self.out("", code=302, Location=f"/@officebrand/video/{TOK}")
-            return self.out(tt() if TOK in path else "TikTok")
+            if path == "/@officebrand":
+                return self.out(f'<body><a href="/@officebrand/video/{TWIN}"><img src="{HOST}:8102/f/photo.jpg" width=100 height=180></a><a href="/@another/video/7301234567890999999">not ours</a>')
+            return self.out(tt(TWIN) if TWIN in path else tt() if TOK in path else "TikTok")
         if path == "/accounts/login/":
             return self.out('<h1 id="h">Sign in</h1><button id="in" style="font-size:40px" onclick="document.cookie=\'ds_user_id=5;path=/\';location=\'/\'">Log in</button>')
+        if path == "/officebrand/reels/":
+            tile = lambda c: f'<a href="/officebrand/reel/{c}/" style="display:block;height:500px"><img src="{HOST}:8101/f/photo.jpg" width=100></a>'
+            all_ = [tile(c) for c in CLIPS]
+            return self.out("<body>" + "".join(all_[:5]) + f"<script>onscroll=()=>{{onscroll=null;setTimeout(()=>document.body.insertAdjacentHTML('beforeend',{json.dumps(''.join(all_[5:]))}),700)}}</script>")
         if path.startswith("/api/v1/media/"):
             return self.out("{}", "application/json", 403)
         code = path.split("/")[2] if path.count("/") > 1 else ""
-        if code in (REEL, ALBUM) and "ds_user_id" in cookie:
+        if (code in (REEL, ALBUM) or code in CLIPS) and "ds_user_id" in cookie:
             return self.out(f'<body><h1>Reel</h1><script type="application/json">{json.dumps({"a": [1, {"b": ig(code)}]})}</script>')
         self.out("<body><h1>Instagram</h1>")
 
     def do_POST(self):
         ask = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         assert ask["model"] == "openai/gpt-oss-120b" and "@someone" not in ask["messages"][0]["content"]
+        text = ask["messages"][0]["content"]
+        clip = text.split("Clip ")[1][0] if "Clip " in text else ""
+        if clip:
+            assert "@shop" not in text and "price" not in text.split("Caption:")[1]
+            # The first answer about clip 2 keeps a shop's words; the app has to ask again.
+            bad = clip == "2" and not dirty
+            if bad:
+                dirty.append(1)
+            v = {"titles": [f"Clip {clip} DM for price" if bad else f"Clip {clip} in warm light"], "description": f"About clip {clip}.", "hashtags": ["#lights"]}
+            return self.out(json.dumps({"choices": [{"message": {"content": json.dumps(v)}}]}), "application/json")
         v = {"titles": ["Turkey Scholarship 2027", "Study Free in Turkey", "Apply for Turkey 2027"], "description": "All costs are paid.", "hashtags": ["#scholarship", "turkey"]}
         self.out(json.dumps({"choices": [{"message": {"content": json.dumps(v)}}]}), "application/json")
 
@@ -230,6 +272,7 @@ def same_picture(what, f, source):
 
 
 make()
+clips()
 for port in (8101, 8102, 8103):
     threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", port), Site).serve_forever, daemon=True).start()
 subprocess.run(["adb", "uninstall", APP], capture_output=True)
@@ -269,12 +312,13 @@ while time.time() < end and not ui.js("S.entries.length"):
             shot("4-downloading")
 print(sorted(numbers)[:3])
 check("the download shows live numbers", len(numbers) >= 4 and any("MB of" in n and "left" in n for n in numbers))
-until("Groq's three titles are there", "S.entries[0].ai==='ok'&&S.entries[0].titles.length===3")
+until("Groq's three titles are there", "S.entries[0]?.ai==='ok'")
 files = saved()
 check("one file in the Gallery", len(files) == 1 and files[0].endswith(".mp4"))
 f = gallery_file(files[0], (1080, 1920))
 same_picture("the 1080p picture is untouched", f, W / "full.mp4")
 ui.js("document.querySelector('.tile').click()")
+until("the video's own page shows three titles", "D?.titles?.length===3")
 time.sleep(1.5)
 shot("5-post")
 ui.js("document.querySelector('.copy').click();back()")
@@ -288,7 +332,7 @@ shot("6-reminder")
 ui.js("app.drop(S.jobs[0].no)")
 
 adb("shell", "am", "start", "-W", "-a", "android.intent.action.SEND", "-t", "text/plain", "-n", f"{APP}/.MainActivity", "--es", "android.intent.extra.TEXT", f"https://www.instagram.com/p/{ALBUM}/")
-until("a post shared from Instagram with 3 files is saved", "S.entries.length===2&&S.entries[0].media.length===3", 90)
+until("a post shared from Instagram with 3 files is saved", "S.entries.length===2&&S.entries[0].n===3", 90)
 files = saved()
 check("photos and the video are in the Gallery", len(files) == 4 and sum(x.endswith(".jpg") for x in files) == 2)
 for x in files:
@@ -324,70 +368,116 @@ time.sleep(1)
 shot("8-settings")
 ui.js("back()")
 
-# ---- posting by itself, against a copy of Facebook's screens
+# ---- an office, its backup and its posts, against copies of the sites and of Facebook
 FB, PAGE = "com.facebook.katanb", "Viral V Video"
 def log(tag): return subprocess.run(["adb", "logcat", "-d", "-v", "raw", "-s", f"{tag}:I"], capture_output=True, text=True).stdout
 def shared_(): return log("FaceCopy").count("SHARED")
 def mode(m):
-    subprocess.run(["adb", "shell", "am", "force-stop", FB]); adb("shell", "am", "start", "-W", "-n", f"{FB}/.Post", "--es", "mode", m); time.sleep(1); adb("logcat", "-c")
+    subprocess.run(["adb", "shell", "am", "force-stop", FB]); adb("shell", "am", "start", "-W", "-n", f"{FB}/.Post", "--es", "mode", m); time.sleep(1)
     adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity"); time.sleep(1)
+def register(): return adb("shell", "run-as", APP, "cat", "files/register.log")
+IDS = list(CLIPS)
+have = lambda n: f"S.entries.some(e=>e.title.startsWith('Clip {n} '))"
 adb("install", APK.replace("debug/", "").rsplit("/", 1)[0] + "/face-copy.apk")
-ui.js("tab('board')"); time.sleep(0.7); shot("9-board-empty")
+ui.js("tab('home')"); time.sleep(0.7); shot("9-home-empty")
 ui.js("edit('')"); time.sleep(1)
 check("the Facebook copy is in the list", FB in ui.js("$('d-fb').innerHTML"))
-office = {"name": "Client Ali", "source": "tiktok:officebrand", "yt": "", "fb": FB, "page": PAGE, "kids": "", "auto": False, "fbDay": 1, "ytDay": 3}
-ui.js(f"draft={json.dumps(office)};account()"); time.sleep(0.7); shot("10-account")
+check("a new office posts 2 a day", ui.js("draft.fbDay===2&&draft.ytDay===2"))
+ui.js("source('instagram');$('src').value='https://www.instagram.com/OfficeBrand/';source_('instagram');source('tiktok');$('src').value='@officebrand';source_('tiktok')")
+ui.js(f"Object.assign(draft,{json.dumps({'name': 'Client Ali', 'fb': FB, 'page': PAGE})});account()"); time.sleep(0.7); shot("10-office")
 ui.js("app.saveOffice(JSON.stringify(draft))")
-until("an account is kept and its page closes", "S.offices.length===1&&open===''")
-twin = dict(office, name="Second", auto=False)
+until("it is kept, and its profile is read to mark old posts", "S.offices.length===1&&open==='mark'&&marking.data?.posts.length===9&&!marking.data.reading", 120)
+check("nothing of another profile is in it", "999999" not in ui.js("JSON.stringify(marking.data)"))
+time.sleep(3); check("the pictures are there", ui.js("[...document.querySelectorAll('.marks img')].filter(i=>i.naturalWidth).length>=3")); shot("11-mark")
+check("nothing is fetched before that", ui.js("S.entries.length===3"))
+ui.js(f"mark_('instagram:{IDS[7]}');marking.before=new Date(Date.now()-30*864e5).toISOString().slice(0,10);drawMarks()"); shot("12-marked"); ui.js("marked()")
+until("the backup fills by itself, newest first", have(1), 90)
+until("and goes on to the last one", have(7), 200)
+time.sleep(8)
+titles = ui.js("S.entries.map(e=>e.title).join('|')"); print("     ", titles)
+check("the marked one is not fetched, and not twice what is on TikTok too", "Clip 8" not in titles and titles.count("Clip 1 ") == 1 and "same" in register())
+check("no caption keeps the shop's words", dirty and "price" not in titles)
+order = [CLIPS[p.split("/")[2]] for _, p, _ in seen if p.startswith("/p/") and p.split("/")[2] in CLIPS]
+check(f"in the right order: {order}", order == [1, 2, 3, 4, 5, 6, 7])
+for x in saved(): b = subprocess.run(["adb", "exec-out", "cat", x], capture_output=True).stdout; assert b"Secret" not in b, x
+check("every file is clean", True)
+twin = {"name": "Second", "sources": [], "fb": FB, "page": PAGE, "yt": "", "kids": "", "auto": True}
 ui.js(f"app.saveOffice({json.dumps(json.dumps(twin))})")
-until("the same Facebook app is not given to a second account", "document.querySelector('#toast').textContent.includes('already belongs')&&S.offices.length===1")
-ui.js(f"app.saveOffice({json.dumps(json.dumps(dict(twin, fb='com.facebook.other', page='Other', source='instagram:officebrand')))})")
-until("a second account can be added", "S.offices.length===2")
+until("the same Facebook app is not given to a second office", "document.querySelector('#toast').textContent.includes('already belongs')&&S.offices.length===1")
+
 adb("shell", "settings", "put", "secure", "enabled_accessibility_services", f"{APP}/{APP}.Poster"); adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
 adb("shell", "locksettings", "set-disabled", "true")
 until("the helper is on", "S.helper===true", 40)
-ui.js("tab('phone')"); time.sleep(1); shot("11-phone"); print("     ", ui.js("app.phone()"))
-ui.js("tab('accounts')"); time.sleep(0.7); shot("12-accounts")
-check("nothing was posted while it was off", shared_() == 0)
-def change(**k): ui.js("(()=>{const o=copyOf(S.offices[0].id);Object.assign(o," + json.dumps(k) + ");app.saveOffice(JSON.stringify(o))})()")
-last = "S.sends.filter(s=>s.end).slice(-1)[0]"
-mode("wrongpage"); change(auto=True)
-until("turned on it posts by itself, and a wrong Page stops the account", "!!S.offices[0].fbHold", 120)
+ui.js("tab('phone')"); time.sleep(1); shot("13-phone"); print("     ", ui.js("app.phone()"))
+time.sleep(12); check("autopilot is off: nothing is posted", shared_() == 0 and ui.js("S.line.length===0"))
+mode("wrongpage"); ui.js("tab('home');autopilot()"); time.sleep(0.6); shot("14-ready"); ui.js("fly()")
+until("a wrong Page stops the office's Facebook", "S.offices[0].fbNow.kind==='page'", 120)
 check("nothing went to the wrong Page", shared_() == 0)
-ui.js("tab('board')"); time.sleep(1); shot("13-stopped")
-mode("ok"); ui.js("app.release(S.offices[0].id,'fb')")
-until("after 'go on' it posts without a hand", f"{last}?.state==='shared'", 150)
-o = log("FaceCopy"); check("once, with the title and the video", o.count("SHARED") == 1 and re.search(r"video [1-9]\d{3}", o) and "caption " in o); print("     ", re.findall("caption.*", o)[:1])
-time.sleep(2); shot("14-board")
-check("one in 24 hours was wanted: the next is tomorrow", ui.js("S.plan[S.offices[0].id].fb.next>Date.now()+20*36e5"))
-check("a video that was sent is not offered again", ui.js("S.plan[S.offices[0].id].fb.left===0"))
-change(fbDay=9); ui.js("setIt('gap','5')"); time.sleep(25)
-check("without a new video nothing is posted twice", shared_() == 1)
-ui.js("post=S.entries.find(e=>e.account==='tiktok:officebrand').id;post_(S.offices[0].id,'fb')")
-until("by hand it asks before a second time", "document.querySelector('#ask').open&&document.querySelector('#ask').textContent.includes('already sent')")
-ui.js("ask.close();app.pause(true)"); until("paused", "S.paused===true")
-ui.js("app.post(post,S.offices[0].id,'fb',true)"); time.sleep(20)
-check("paused: it waits", shared_() == 1 and ui.js("S.sends.some(s=>s.state==='waiting')"))
+ui.js("tab('home')"); time.sleep(1); shot("15-stopped")
+adb("logcat", "-c"); mode("ok"); ui.js("app.release(S.offices[0].id,'fb')")
+until("after 'go on' the newest video goes by itself", "S.done[0]?.state==='shared'&&S.done[0].title.startsWith('Clip 1 ')", 150)
+o = log("FaceCopy"); check("once, with its words and the video", o.count("SHARED") == 1 and re.search(r"video [1-9]\d{3}", o) and "Clip 1 in warm light" in o and "#lights" in o)
+gap = ui.js("(S.offices[0].fbNow.next-Date.now())/6e4"); check(f"the next one there in {gap:.0f} minutes", 55 < gap < 121)
+ui.js("tab('line')"); time.sleep(1.2); shot("16-line"); rows = ui.js("JSON.stringify(S.line.map(r=>[r.why,Math.round((r.fb-Date.now())/36e5)]))"); print("     ", rows)
+check("the line has the others with their times", ui.js("S.line.length===6&&S.line.every((r,i)=>!i||r.fb>S.line[i-1].fb)"))
+second = "S.entries.find(e=>e.title.startsWith('Clip 4 ')).id"
+ui.js(f"show('post',{second})"); time.sleep(1); ui.js("post_(S.offices[0].id,'fb')")
+until("'Post now' does not wait for the gap", "S.done[0]?.state==='shared'&&S.done[0].title.startsWith('Clip 4 ')", 120)
+check("2 of 2 today, the next is tomorrow or later", ui.js("S.offices[0].fbNow.done===2&&S.line[0].fb>Date.now()+6e4&&S.line[0].fb>=new Date(new Date().setHours(24,0,0,0)).getTime()")); shot("17-video")
+ui.js("post_(S.offices[0].id,'fb')"); until("a second time it asks first", "document.querySelector('#ask').open&&document.querySelector('#ask').textContent.includes('already sent')"); ui.js("ask.close();back()")
+
+adb("logcat", "-c"); mode("login"); ui.js(f"app.post({second.replace('Clip 4', 'Clip 2')},S.offices[0].id,'fb',false)")
+until("a signed-out Facebook is told as that", "S.offices[0].fbNow.kind==='login'", 90)
+check("and nothing was pressed there", shared_() == 0 and ui.js("S.line.length===0")); ui.js("tab('home')"); time.sleep(0.8); shot("18-login")
+ui.js("app.release(S.offices[0].id,'fb')"); mode("ok")
+ui.js("app.pause(true)"); until("paused", "S.paused===true")
+ui.js(f"app.post({second.replace('Clip 4', 'Clip 2')},S.offices[0].id,'fb',false)"); time.sleep(15)
+check("paused: it waits in the line", shared_() == 0 and ui.js("S.line[0]?.why==='Wanted now'"))
 ui.js("setIt('awake','1')"); time.sleep(1)
 adb("root"); time.sleep(5); adb("wait-for-device")
 adb("shell", "kill", "-9", adb("shell", "pidof", APP).strip()); time.sleep(12)
-start(); ui = Page("app.multiface.local"); until("ended and opened again: still paused, still in line", "typeof S!=='undefined'&&S.paused===true&&S.helper===true&&S.sends.some(s=>s.state==='waiting')", 60)
+start(); ui = Page("app.multiface.local"); until("ended and opened again: still paused, still in line", "typeof S!=='undefined'&&S.paused===true&&S.helper===true&&S.line[0]?.why==='Wanted now'", 60)
 ui.js("app.pause(false)")
-until("resumed: it is posted", "S.sends.every(s=>s.state!=='waiting'&&s.state!=='running')", 150)
-check("exactly one more", shared_() == 2)
+until("resumed: it is posted", "S.done[0]?.state==='shared'&&S.done[0].title.startsWith('Clip 2 ')", 150)
+check("exactly once", shared_() == 1)
 adb("shell", "settings", "put", "system", "screen_off_timeout", "15000"); time.sleep(25)
 check("the screen stays on", "mWakefulness=Awake" in adb("shell", "dumpsys", "power"))
-ui.js("touched=0"); time.sleep(6); check("and goes black", ui.js("night()===true")); shot("15-night"); ui.js("wake()")
-change(auto=False); time.sleep(1)
+ui.js("touched=0"); time.sleep(6); check("and goes black", ui.js("night()===true")); shot("19-night"); ui.js("wake()")
 
+ui.js("setIt('keep','0')")
+until("posted videos leave the phone after their days", f"!{have(1)}&&!{have(2)}&&!{have(4)}&&{have(3)}", 60)
+time.sleep(25); check("and do not come back", ui.js(f"!{have(1)}&&!{have(2)}&&!{have(4)}") and sum(CLIPS.get(p.split("/")[2]) == 1 for _, p, _ in seen if p.startswith("/p/")) == 1)
+check("the register keeps them", all(f"instagram:{IDS[n]}|" in register() and "shared" in register() for n in (0, 1, 3)))
+ui.js("setIt('keep','3')")
+
+# ---- the whole phone goes off with a post still to do
+ui.js("app.pause(true)"); until("paused again", "S.paused===true"); ui.js(f"app.post({second.replace('Clip 4', 'Clip 3')},S.offices[0].id,'fb',false)"); time.sleep(2); ui.js("app.pause(false);app.pause(true)"); time.sleep(1)
+adb("reboot"); time.sleep(20); adb("wait-for-device")
+for _ in range(90):
+    if subprocess.run(["adb", "shell", "getprop", "sys.boot_completed"], capture_output=True, text=True).stdout.strip() == "1": break
+    time.sleep(2)
+time.sleep(35); subprocess.run(["adb", "shell", "wm", "dismiss-keyguard"]); adb("logcat", "-c")
+start(); ui = Page("app.multiface.local"); until("after a restart of the phone the helper is there again", "typeof S!=='undefined'&&S.helper===true&&S.paused===true&&S.line[0]?.why==='Wanted now'", 90)
+ui.js("app.pause(false)"); until("and the post that waited is made", "S.done[0]?.state==='shared'&&S.done[0].title.startsWith('Clip 3 ')", 180)
+check("once", shared_() == 1); shot("20-after")
+ui.js("setIt('autopilot','0')"); time.sleep(1)
+
+n, files = ui.js("S.entries.length"), len(saved())
 ui.js("app.delete(S.entries[0].id,true)")
-until("a post can be deleted", "S.entries.length===2")
-check("also from the Gallery", len(saved()) == 4)
+until("a post can be deleted", f"S.entries.length==={n - 1}")
+check("also from the Gallery", len(saved()) == files - 1)
 ui.js("app.signOut('instagram')")
 until("signing out works", "S.signed.instagram===false", 15)
 data = adb("shell", "run-as", APP, "cat", "files/data.json")
 check("the Groq key is not readable in the app's file", "gsk_check" not in data)
+# ---- an update from version 1.1: the offices stay, and what was sent stays sent
+adb("shell", "am", "force-stop", APP)
+was = {"entries": [{"id": "old1", "post": f"instagram:{REEL}", "at": 1, "ai": "ok", "video": True, "titles": ["Old"], "hashtags": [], "account": "instagram:officebrand", "media": [{"uri": "content://x", "mime": "video/mp4"}]}],
+       "accounts": ["instagram:officebrand"], "history": {f"instagram:{REEL}": 5}, "sent": {"old1|o9|fb": 7}, "offices": [{"id": "o9", "name": "Kept", "source": "instagram:officebrand", "fb": FB, "page": PAGE, "auto": True, "fbDay": 4, "ytDay": 3}]}
+(W / "data.json").write_text(json.dumps(was)); adb("push", str(W / "data.json"), "/data/local/tmp/data.json"); adb("shell", f"chmod 644 /data/local/tmp/data.json; run-as {APP} cp /data/local/tmp/data.json files/data.json; run-as {APP} rm files/register.log")
+start(); ui = Page("app.multiface.local")
+until("the update keeps the office and asks for its old posts", "typeof S!=='undefined'&&S.offices?.[0]?.sources[0]==='instagram:officebrand'&&S.offices[0].fbDay===4&&!S.offices[0].started")
+check("what was sent is in the register", f"instagram:{REEL}|o9|fb\tshared\t7" in register() and f"instagram:{REEL}\tsaved\t5" in register())
 crash = adb("logcat", "-d", "-s", "AndroidRuntime:E")
 check("no crash", "FATAL" not in crash)
 print("PHONE OK")

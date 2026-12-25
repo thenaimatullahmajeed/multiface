@@ -85,6 +85,64 @@ nav .go svg{width:32px;height:32px;stroke-width:2.6}
 .flip i::after{content:"";width:26px;height:26px;border-radius:50%;background:#fff}
 .flip[aria-checked=true] i{background:var(--good);justify-content:flex-end}
 label{display:block;color:var(--soft);font-size:14px;margin:10px 0 4px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:#e4e6ee;border-radius:15px;padding:3px;margin-top:14px}
+.seg button{min-height:44px;border-radius:12px;font-weight:700;font-size:14px}
+.seg button[aria-pressed=true]{background:var(--card)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.stat{background:var(--card);border-radius:20px;padding:14px}
+.stat b{display:flex;align-items:center;gap:8px}
+.stat .to{width:28px;height:28px;border-radius:9px;font-size:12px}
+.stat p{font-size:30px;line-height:1;font-weight:700;margin-top:8px;font-variant-numeric:tabular-nums}
+.stat span:not(.to){font-size:15px;color:var(--soft)}
+.auto{display:flex;align-items:center;gap:12px;border-radius:20px;padding:14px 16px;margin-top:14px;background:#dff2e9;color:#14573b}
+.auto.no{background:#e9ebf1;color:var(--text)}
+.auto div{flex:1}
+.auto b{font-size:18px;display:block}
+.auto small{font-size:14px}
+.ofc{display:block;width:100%;text-align:left;padding:12px 0;border-bottom:1px solid var(--line)}
+.ofc:last-child{border:0}
+.ofc p{display:flex;justify-content:space-between;gap:10px}
+.ofc .nums{margin-top:6px;font-size:14px;color:var(--soft);justify-content:flex-start;align-items:center;gap:14px}
+.ofc time{font-weight:700;font-variant-numeric:tabular-nums}
+.days{display:flex;gap:3px;margin-left:8px}
+.days i{width:7px;height:16px;border-radius:3px;background:#dfe2ea}
+.fbc{color:var(--fb)}.ytc{color:var(--yt)}
+.vid{display:flex;align-items:center;gap:12px;width:100%;text-align:left;min-height:84px;padding:10px 0;border-bottom:1px solid var(--line)}
+.vid:last-child{border:0}
+.vid>div{flex:1;min-width:0}
+.vid b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vid small{font-size:14px;color:var(--soft);display:block}
+.vid .when{flex:none;text-align:right;font-size:14px;font-weight:700;line-height:1.7;font-variant-numeric:tabular-nums}
+.pic{width:48px;height:62px;flex:none;border-radius:11px;background:#d5d8e2;object-fit:cover;display:block}
+.why{display:inline-block;border-radius:7px;padding:1px 7px;font-size:13px;font-weight:700;margin-top:3px;background:#eceef4;color:#3c4056}
+.why.New{background:#dff2e9;color:#14573b}.why.Missed,.why.Wanted{background:#fdebd3;color:#5c3300}
+.chips{display:flex;gap:8px;overflow-x:auto;margin:10px -14px 0;padding:0 14px}
+.chips button{min-height:44px;border-radius:22px;padding:0 16px;background:var(--card);font-weight:700;font-size:14px;flex:none}
+.chips button[aria-pressed=true]{background:var(--text);color:#fff}
+.flow{display:block;width:100%;text-align:left;background:var(--card);border-radius:20px;padding:14px;margin-top:10px}
+.flow p{display:flex;justify-content:space-between;gap:10px;font-weight:700}
+.flow .way{display:flex;align-items:center;gap:10px;margin-top:10px}
+.flow .way>span:first-child{flex:1;min-width:0;background:#f1f2f7;border-radius:12px;padding:9px 12px;font-size:14px;font-weight:700;overflow-wrap:anywhere}
+.flow .to{width:34px;height:34px;font-size:12px}
+.flow em{font-style:normal;border:2px dashed #9a9fb3;border-radius:11px;padding:5px 12px;font-size:14px;color:var(--violet);font-weight:700}
+.info{background:#e9ebf1;border-radius:18px;padding:12px 16px;margin-top:12px}
+.info small{display:block;font-size:14px;color:var(--soft)}
+.marks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;padding-bottom:150px}
+.marks button{position:relative;aspect-ratio:3/4;border-radius:14px;overflow:hidden;background:#d5d8e2}
+.marks img{width:100%;height:100%;object-fit:cover;display:block}
+.marks span{position:absolute;left:7px;bottom:7px;background:rgba(20,22,42,.75);color:#fff;border-radius:7px;padding:1px 7px;font-size:13px;font-weight:700}
+.marks i{display:none;position:absolute;right:7px;top:7px;width:32px;height:32px;border-radius:50%;background:var(--good);color:#fff;place-items:center}
+.marks [aria-pressed=true] img{filter:grayscale(1) brightness(.6)}
+.marks [aria-pressed=true] i{display:grid}
+.foot{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:12px 16px 18px}
+.foot p{display:flex;justify-content:space-between;margin-bottom:10px}
+.step{color:var(--text);font-size:16px;font-weight:700;justify-content:flex-start;gap:10px}
+.step span{width:26px;height:26px;border-radius:50%;background:var(--text);color:#fff;display:grid;place-items:center;font-size:14px}
+.place{padding:12px 14px;margin-bottom:10px}
+.place>p:first-child{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.line p.note{margin:0}
+.wide{width:100%;min-height:54px}
+textarea{width:100%;min-height:96px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:12px 14px;margin-bottom:8px;font:inherit;color:inherit;resize:vertical;-webkit-user-select:text;user-select:text}
 #night{position:fixed;inset:0;background:#000;color:#4a4d5e;z-index:20;display:none;font-size:15px}
 #night.on{display:block}
 #night div{position:absolute}
@@ -137,26 +195,27 @@ dialog h3{font-size:18px;margin-bottom:12px}
 </svg>
 
 <main>
-  <div class="view on" id="v-videos">
-    <header><img src="/icon.png" alt=""><span>MultiFace</span>
-      <button class="icon" aria-label="Type a link" onclick="typeLink()"><svg><use href="#link"/></svg></button>
-      <button class="icon" aria-label="Settings" onclick="show('settings')"><svg><use href="#gear"/></svg></button></header>
-    <div id="jobs"></div>
-    <div id="list"></div>
+  <div class="view on" id="v-home"></div>
+  <div class="view" id="v-line">
+    <div class="headline"><div><h1>Line</h1><p>The top video is always next</p></div>
+      <button class="icon" aria-label="Type a link" onclick="typeLink()"><svg><use href="#link"/></svg></button></div>
+    <div class="seg" id="parts"></div>
+    <div id="next"></div>
+    <div id="saved" hidden><div id="jobs" style="margin-top:12px"></div><div id="list"></div></div>
   </div>
-  <div class="view" id="v-board"></div>
-  <div class="view" id="v-accounts"></div>
+  <div class="view" id="v-offices"></div>
   <div class="view" id="v-phone"></div>
 </main>
 
 <nav>
-  <button class="tab on" id="t-videos" onclick="tab('videos')">Videos</button>
-  <button class="tab" id="t-board" onclick="tab('board')">Board</button>
-  <button class="go" id="go" aria-label="Download the copied link" onclick="tab('videos');app.paste()"><svg><use href="#down"/></svg></button>
-  <button class="tab" id="t-accounts" onclick="tab('accounts')">Accounts</button>
+  <button class="tab on" id="t-home" onclick="tab('home')">Home</button>
+  <button class="tab" id="t-line" onclick="tab('line')">Line</button>
+  <button class="go" id="go" aria-label="Download the copied link" onclick="saved();app.paste()"><svg><use href="#down"/></svg></button>
+  <button class="tab" id="t-offices" onclick="tab('offices')">Offices</button>
   <button class="tab" id="t-phone" onclick="tab('phone')">Phone</button>
 </nav>
 
+<section class="sheet" id="mark"></section>
 <section class="sheet" id="account"></section>
 <section class="sheet" id="post"></section>
 <section class="sheet" id="settings"></section>
@@ -166,9 +225,9 @@ dialog h3{font-size:18px;margin-bottom:12px}
 
 <script>
 const $ = (id) => document.getElementById(id);
-const S = { jobs: [], entries: [], accounts: [], keys: [], settings: {}, signed: {}, offices: [], sends: [], plan: {}, helper: false, paused: false };
+const S = { jobs: [], entries: [], accounts: [], keys: [], settings: {}, signed: {}, offices: [], line: [], done: [], aside: [], stats: [[0, 0], [0, 0], [0, 0]], plan: [0, 0], stopped: {}, space: [0, 0], helper: false, paused: false, auto: false };
 const was = {};
-let open = "", post = "", at = "videos";
+let open = "", post = "", at = "home", part = "next", who = "", span = 0;
 const NAME = { instagram: "Instagram", tiktok: "TikTok" };
 const LANG = ["Same as caption", "English", "Urdu", "Roman Urdu", "Hindi", "Arabic"];
 const SAID = {
@@ -182,9 +241,11 @@ const SAID = {
   net: "No internet. Try again.",
   groq: "Groq did not answer. Try again in a moment.",
   limit: "Groq's limit is used up for now.",
-  lined: "It is posted now, or right after the running one.",
-  helper: "On the board. Turn on the helper in Phone, then it is posted.",
-  busy: "A post is running. Wait for it, or stop it on the board.",
+  lined: "It goes now, or right after the running post.",
+  back: "It waits for its turn again.",
+  helper: "Noted. Turn on the helper in Phone, then it is posted.",
+  busy: "A post is running. Wait for it, or stop it on Home.",
+  restored: "The backup is taken up again.",
 };
 const AI = {
   nokey: "Add a Groq key in Settings to get 3 titles. This one is from the caption.",
@@ -224,10 +285,12 @@ function draw(v) {
   S.jobs.forEach(numbers);
   if (!v.entries) return;
   if (fresh("list", [S.entries.map((e) => e.id), S.jobs.length > 0, S.signed])) list();
-  if (open === "post" && fresh("post", [S.entries.find((e) => e.id === post), S.offices, S.sends])) sheet();
-  if (at !== "videos" && fresh("view", [at, S.offices, S.sends, S.plan, S.helper, S.paused, S.settings])) view();
+  const { jobs, entries, ...rest } = S;
+  if (fresh("view", [at, part, rest, entries.map((e) => e.title)])) view();
   $("t-phone").innerHTML = "Phone" + (S.offices.length && !S.helper ? "<i></i>" : "");
-  $("t-board").innerHTML = "Board" + (S.offices.some((o) => o.fbHold || o.ytHold) ? "<i></i>" : "");
+  $("t-home").innerHTML = "Home" + (issues().length ? "<i></i>" : "");
+  if (open === "post") app.detail(post);
+  if (open === "mark") app.profile(marking.office, false);
   if (open === "settings" && fresh("set", [S.accounts, S.keys, S.signed])) settings();
 }
 
@@ -299,8 +362,8 @@ function numbers(j) {
 function list() {
   if (!S.entries.length) {
     const signed = S.signed.instagram || S.signed.tiktok;
-    $("list").innerHTML = S.jobs.length ? "" : `<div class="empty"><h1>Save your office's posts, clean and ready to upload</h1><ol>
-      ${signed ? "" : "<li><span><strong>Sign in once</strong> with your testing account in Settings.</span></li>"}
+    $("list").innerHTML = S.jobs.length ? "" : `<div class="empty"><h1>Save one post by its link</h1><ol>
+      ${signed ? "" : "<li><span><strong>Sign in once</strong> with your testing account in Phone.</span></li>"}
       <li><span>In Instagram or TikTok, press <strong>Share, then Copy link</strong>.</span></li>
       <li><span>Come back and press <strong>the arrow</strong>. The post is saved to your Gallery with its metadata removed.</span></li></ol></div>`;
     return;
@@ -310,8 +373,8 @@ function list() {
     const d = day(e.at);
     if (d !== last) html += (last ? "</div>" : "") + `<div class="day">${d}</div><div class="grid">`;
     last = d;
-    const n = e.media.length;
-    html += `<button class="tile" onclick="show('post','${e.id}')" aria-label="${esc(e.titles[0] || "Saved post")}">${
+    const n = e.n;
+    html += `<button class="tile" onclick="show('post','${e.id}')" aria-label="${esc(e.title || "Saved post")}">${
       e.thumb ? `<img loading="lazy" alt="" src="/thumb/${e.id}">` : ""
     }${n > 1 ? `<b>${icon("many")}${n}</b>` : e.video ? `<b>${icon("play")}</b>` : ""}</button>`;
   }
@@ -333,9 +396,18 @@ function copyIt(b) {
 // The site kept a smaller copy than the one that was posted.
 const less = (m) => m.posted && m.width * m.height < m.posted[0] * m.posted[1] * 0.95;
 
+let D = null;
+let others = false;
+/** The app answers with one whole video. */
+function detail(d) {
+  if (open !== "post" || d.id !== post || JSON.stringify(d) === JSON.stringify(D)) return;
+  D = d;
+  sheet();
+}
 function sheet() {
-  const e = S.entries.find((x) => x.id === post);
-  if (!e) return back();
+  const e = D;
+  const head = (more) => `<div class="head"><button class="icon" aria-label="Back" onclick="back()">${icon("back")}</button><span></span>${more}</div>`;
+  if (!e || e.id !== post) return ($("post").innerHTML = head("")), app.detail(post);
   const m = e.media[0];
   const all = [e.titles[0], e.description, e.hashtags.join(" ")].filter(Boolean).join("\n\n");
   const shots = e.media
@@ -346,33 +418,58 @@ function sheet() {
       }<em>${v ? `<span>${icon("play")}</span>` : i ? `<span>${i + 1}</span>` : ""}</em></button>`;
     })
     .join("");
-  $("post").innerHTML = `<div class="head"><button class="icon" aria-label="Back" onclick="back()">${icon("back")}</button><span></span>
-    <button class="icon" aria-label="Share" onclick="app.share('${e.id}','','')">${icon("share")}</button>
-    <button class="icon" aria-label="Delete" onclick="del()">${icon("bin")}</button></div>
+  $("post").innerHTML = `${head(`<button class="icon" aria-label="Share" onclick="app.share('${e.id}','','')">${icon("share")}</button>
+    <button class="icon" aria-label="Delete" onclick="del()">${icon("bin")}</button>`)}
     <div class="shots">${shots}</div>
     <div class="facts">${m.width ? `${m.width} × ${m.height}, ` : ""}${size(e.bytes)}. <u>Metadata removed, nothing compressed.</u>${less(m) ? `<br>Posted in ${m.posted[0]} × ${m.posted[1]}. This is the largest copy the site gives now.` : ""}</div>
     ${places(e)}
-    <h2>Title<button onclick="app.write('${e.id}')" ${e.writing ? "disabled" : ""}>${e.writing ? "Writing…" : "New titles"}</button></h2>
+    ${e.gone ? `<div class="info"><b>The file is deleted ${days(e.gone)}</b><small>Every place has it. The app still remembers that it was posted.</small></div>` : ""}
+    <h2>Title<button onclick="words()">Write it myself</button></h2>
     ${!e.writing && AI[e.ai] ? `<p class="note">${AI[e.ai]}</p>` : ""}
-    ${e.titles.map((t) => copyBox(t, "title")).join("") || (e.writing ? "" : '<p class="note">No title yet.</p>')}
+    ${e.titles.map((t) => copyBox(t, "title")).join("") || (e.writing ? "" : '<p class="note">No title yet. It is not posted before it has one.</p>')}
+    <button class="btn" onclick="app.write('${e.id}')" ${e.writing ? "disabled" : ""}>${e.writing ? "Writing…" : "New titles from Groq"}</button>
     ${e.description ? `<h2>Caption</h2>${copyBox(e.description, "caption")}` : ""}
     ${e.hashtags.length ? `<h2>Hashtags</h2>${copyBox(e.hashtags.join(" "), "hashtags")}` : ""}
     ${all ? `<div class="row"><button class="btn" data-t="${esc(all)}" onclick="app.copy(this.dataset.t);said('Title, caption and hashtags copied.')">${icon("copy")}Copy everything</button></div>` : ""}
     ${e.caption ? `<h2>Original caption</h2>${copyBox(e.caption, "original caption")}` : ""}`;
+  ticks();
 }
-/** Where this video can go, and where it has been. */
+const days = (t) => {
+  const n = Math.ceil((t - Date.now()) / 864e5);
+  return n <= 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`;
+};
+/** Where this video goes, and where it has been. */
 function places(e) {
   if (e.media.length !== 1 || !e.video) return '<p class="note" style="margin-top:12px">Photos and albums are not posted by the app. Use the share button above.</p>';
-  const rows = S.offices.flatMap((o) =>
-    ["yt", "fb"].filter((to) => o[to]).map((to) => {
-      const s = S.sends.filter((x) => x.entry === e.id && x.office === o.id && x.to === to).pop();
-      const text = s ? STATE[s.state] || s.text : "Not sent";
-      return `<button class="line" onclick="${to === "yt" ? "way" : "post_"}('${o.id}','${to}')"><span class="to ${to}">${to.toUpperCase()}</span><div><b>${esc(o.name)}</b><small>${esc(text)}</small></div><time style="color:var(--violet)">Post</time></button>`;
-    }),
-  );
-  return rows.length ? `<h2>Send to</h2><div class="group">${rows.join("")}</div>` : `<div class="row"><button class="btn main" onclick="back();tab('accounts')">Add an account to post to</button></div>`;
+  if (!e.places.length) return `<div class="row"><button class="btn main" onclick="back();tab('offices')">Add an office to post to</button></div>`;
+  const own = e.places.filter((p) => p.own);
+  const list = own.length && !others ? own : e.places;
+  const text = (p) =>
+    p.forced ? "Next, right after the running post"
+    : p.state === "shared" ? `Posted, ${date(p.at) === date(Date.now()) ? clock(p.at) : day(p.at)}`
+    : p.state === "look" ? "Probably posted, look under Done"
+    : p.state === "old" ? "The team posted it"
+    : p.state === "skip" ? "Skipped"
+    : p.state === "same" ? "Same as another video of this office"
+    : p.bad ? "Failed twice, set aside"
+    : p.when ? `By itself: <span data-when="${p.when}"></span>`
+    : "Not sent";
+  const rows = list.map((p) => {
+    const a = `'${p.office}','${p.to}'`;
+    return `<div class="line">${badge(p.to)}<div><b>${esc(p.name)}</b><small>${text(p)}</small></div><button class="btn ${p.forced ? "" : "main"}" onclick="${p.to === "yt" && !p.forced ? "way" : "post_"}(${a})">${p.forced ? "Undo" : p.state && p.state !== "skip" ? "Again" : "Post now"}</button></div>`;
+  });
+  const ids = [...new Set(own.map((p) => p.office))];
+  const moves = ids.map((o) => {
+    const mine = own.filter((p) => p.office === o);
+    const name = ids.length > 1 ? `<h2>${esc(named(o))}</h2>` : "";
+    if (mine.some((p) => /old|skip/.test(p.state))) return `${name}<button class="btn wide" style="margin-top:10px" onclick="app.mark('${e.id}','${o}','open')">Put it back in the line</button>`;
+    if (!mine.some((p) => !p.state)) return "";
+    return `${name}<div class="two"><button class="btn" onclick="app.top('${e.id}','${o}')">Move to the top</button><button class="btn" onclick="app.mark('${e.id}','${o}','skip')">Skip this video</button></div>
+      <button class="btn wide" style="margin-top:10px" onclick="app.mark('${e.id}','${o}','old')">The team already posted it</button>`;
+  });
+  const more = own.length && own.length < e.places.length ? `<button onclick="others=!others;sheet()">${others ? "Only its office" : "Other offices"}</button>` : "";
+  return `<h2>Where it goes${more}</h2><div class="group">${rows.join("")}</div>${moves.join("")}`;
 }
-const STATE = { shared: "Posted", look: "Probably posted, have a look", failed: "Did not work", waiting: "Next in line", opened: "Opened in Studio" };
 let asked = [];
 function post_(office, to, again = false) {
   asked = [office, to];
@@ -384,10 +481,16 @@ function way(office, to) {
 }
 function byHand(office) {
   $("ask").close();
-  app.studio(post, office, S.entries.find((x) => x.id === post).titles[0] || "");
+  app.studio(post, office, D.titles[0] || "");
 }
 function twice() {
   box("This video was already sent there", "Post it a second time?", [["No", "ask.close()", "main"], ["Post again", `post_('${asked[0]}','${asked[1]}',true)`]]);
+}
+function words() {
+  const d = $("ask");
+  d.innerHTML = `<h3>Your own words</h3><label for="w-t">Title</label><input id="w-t" maxlength="100" value="${esc(D.titles[0] || "")}"><label for="w-d">Caption</label><textarea id="w-d">${esc(D.description || "")}</textarea>
+    <div class="row"><button class="btn main" onclick="app.words(post,$('w-t').value,$('w-d').value);ask.close()">Save</button><button class="btn" onclick="ask.close()">Cancel</button></div>`;
+  d.showModal();
 }
 function box(head, text, buttons) {
   const d = $("ask");
@@ -395,132 +498,350 @@ function box(head, text, buttons) {
   if (!d.open) d.showModal();
 }
 
-// ------------------------------------------- the board, accounts, the phone
+// ------------------------------------------------ home, line, offices, phone
 const TO = { fb: "Facebook", yt: "YouTube" };
 const clock = (t) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-const when = (t) => (t < 0 ? "" : !t || t <= Date.now() ? "Now" : date(t) === date(Date.now()) ? clock(t) : date(t) === date(Date.now() + 864e5) ? "Tomorrow " + clock(t) : date(t));
-const named = (id) => S.offices.find((o) => o.id === id)?.name || "Removed account";
-const titled = (id) => S.entries.find((e) => e.id === id)?.titles[0] || "Deleted video";
+const named = (id) => S.offices.find((o) => o.id === id)?.name || "Removed office";
 const badge = (to, off) => `<span class="to ${off ? "off" : to}">${to.toUpperCase()}</span>`;
 const many = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const held = (o) => ["fb", "yt"].some((to) => o[to + "Now"]?.hold);
+const saved_ = (id) => S.entries.find((e) => e.id === id);
+const pic = (id) => (saved_(id)?.thumb ? `<img class="pic" loading="lazy" alt="" src="/thumb/${id}">` : '<span class="pic"></span>');
+const gb = (b) => (b / 1e9).toFixed(b < 1e10 ? 1 : 0) + " GB";
+const flip = (on, act, label) => `<button class="flip" role="switch" aria-checked="${!!on}" aria-label="${label}" onclick="${act}"><i></i></button>`;
+
+/** Every time on the screen runs down by itself. */
+function until(t) {
+  const s = Math.round((t - Date.now()) / 1000);
+  if (s <= 0) return "Now";
+  const p = (x) => String(x).padStart(2, "0");
+  if (s < 86400) return `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`;
+  return new Date(t).toLocaleDateString("en-GB", { weekday: "short" }) + " " + clock(t);
+}
+const ticks = () => document.querySelectorAll("[data-when]").forEach((e) => (e.textContent = until(+e.dataset.when)));
+setInterval(() => document.hidden || night() || ticks(), 1000);
 
 function tab(name) {
   at = name;
-  for (const n of ["videos", "board", "accounts", "phone"]) {
+  for (const n of ["home", "line", "offices", "phone"]) {
     $("v-" + n).classList.toggle("on", n === name);
     $("t-" + n).classList.toggle("on", n === name);
   }
   document.querySelector("main").scrollTop = 0;
   view();
 }
+function saved() {
+  part = "saved";
+  tab("line");
+}
 function view() {
-  if (at === "board") board();
-  if (at === "accounts") accounts();
-  if (at === "phone") phone();
+  ({ home, line, offices, phone })[at]();
+  ticks();
 }
 
-function board() {
-  const run = S.sends.find((s) => s.state === "running");
-  const line = S.sends.filter((s) => s.state === "waiting");
-  const next = S.offices
-    .filter((o) => o.auto)
-    .flatMap((o) => ["fb", "yt"].filter((to) => o[to] && !o[to + "Hold"] && (o[to + "Day"] ?? 3) > 0).map((to) => ({ o, to, ...(S.plan[o.id]?.[to] || {}) })))
-    .sort((a, b) => !a.left - !b.left || a.next - b.next);
-  const past = S.sends.filter((s) => s.end && !s.hidden).reverse().slice(0, 30);
-  const today = S.sends.filter((s) => /shared|look|opened/.test(s.state) && s.end > Date.now() - 864e5).length;
-  const held = S.offices.flatMap((o) => ["fb", "yt"].filter((to) => o[to + "Hold"]).map((to) => [o, to]));
-  $("v-board").innerHTML = `<div class="headline"><div><h1>${S.paused ? "Paused" : S.helper ? "Working" : "Helper is off"}</h1><p>${many(today, "post")} in the last 24 hours</p></div>
-    <button class="btn ${S.paused ? "main" : ""}" onclick="app.pause(${!S.paused})">${S.paused ? "Resume" : "Pause"}</button></div>
-    ${S.helper || !S.offices.length ? "" : `<div class="alarm"><b>Nothing is posted yet</b><p>Android has to allow MultiFace to press the buttons.</p><div class="row"><button class="btn" onclick="tab('phone')">Set up the phone</button></div></div>`}
-    ${held.map(([o, to]) => `<div class="alarm"><b>${esc(o.name)} on ${TO[to]} has stopped</b><p>${esc(o[to + "Hold"])}</p><div class="row"><button class="btn" onclick="app.release('${o.id}','${to}')">It is fixed, go on</button><button class="btn" onclick="app.report()">Send the report</button></div></div>`).join("")}
-    ${run ? `<div class="now"><p>Now</p><b>${esc(named(run.office))} on ${TO[run.to]}</b><p>${esc(titled(run.entry))}</p><p style="color:#fff;margin-top:8px">${esc(run.text)}</p><div class="row"><button class="btn" onclick="app.dropSend(${run.no})">Stop this post</button></div></div>` : ""}
-    ${line.length || next.length ? `<h2>Next</h2><div class="group">${line.map((s) => `<div class="line">${badge(s.to)}<div><b>${esc(named(s.office))}</b><small>${esc(titled(s.entry))}</small></div><button class="icon" aria-label="Take off" onclick="app.dropSend(${s.no})">${icon("x")}</button></div>`).join("")}
-    ${next.map((n) => `<div class="line">${badge(n.to, !n.left)}<div><b>${esc(n.o.name)}</b><small>${n.left ? stock(n.left, n.o[n.to + "Day"] ?? 3) : "No new video. Download some for this account."}</small></div><time>${n.left ? when(n.next) : ""}</time></div>`).join("")}</div>` : S.offices.length ? '<p class="note" style="margin-top:18px">Nothing is waiting. Turn on "Post by itself" in Accounts, or open a video and send it.</p>' : `<p class="note" style="margin-top:18px">Add an account first: its Studio, its Facebook app and its Page.</p><button class="btn main" onclick="edit('')">Add an account</button>`}
-    ${past.length ? `<h2>Done</h2><div class="group">${past.map((s) => `<div class="line">${badge(s.to, s.state === "failed")}<div><b>${esc(named(s.office))}</b><small>${esc(titled(s.entry))}</small><small style="color:var(--${{ failed: "bad", look: "warn" }[s.state] || "good"})">${s.state === "shared" || s.state === "opened" ? STATE[s.state] : esc(s.text)}</small></div><time>${date(s.end) === date(Date.now()) ? clock(s.end) : day(s.end)}</time></div>`).join("")}</div>
-    <div class="row"><button class="btn" onclick="app.report()">Send the report of the last post</button></div>` : ""}`;
+/** What needs a hand: head, text, buttons. */
+function issues() {
+  const out = [];
+  const b = (label, act) => `<button class="btn" onclick="${act}">${label}</button>`;
+  if (S.offices.length && !S.helper) out.push(["Nothing is posted yet", "Android has to allow MultiFace to press the buttons.", b("Set up the phone", "tab('phone')")]);
+  for (const [site, why] of Object.entries(S.stopped))
+    out.push([`${NAME[site]} needs you`, `The testing account ${why === "check" ? "has to answer a check" : "has to sign in again"}. Posting goes on from the backup, but no new video comes.`, b("Open " + NAME[site], `app.${why === "check" ? "look" : "signIn"}('${site}')`)]);
+  if (!S.signed.instagram && !S.stopped.instagram && S.offices.some((o) => o.sources.some((x) => x.startsWith("instagram"))))
+    out.push(["Sign in to Instagram", "Use the testing account. Without it no new video comes.", b("Sign in", "app.signIn('instagram')")]);
+  if (S.brake) out.push(["Facebook posting has stopped", "Several Facebook accounts asked for a sign-in within an hour. YouTube goes on. Look at them, then go on.", b("Go on", "app.releaseAll()")]);
+  for (const o of S.offices) {
+    if (!o.started && (o.fb || o.yt) && o.auto) out.push([`${esc(o.name)} waits for you`, "Mark which videos are posted already. It is asked once.", b("Mark them", `marks('${o.id}')`)]);
+    for (const to of ["fb", "yt"]) {
+      const n = o[to + "Now"];
+      if (n?.hold)
+        out.push([`${esc(o.name)} on ${TO[to]} has stopped`, `${esc(n.hold)}. ${n.kind === "soft" ? "It is tried again every 6 hours." : "Everything else goes on."}`, b("Open the app", `app.openApp('${esc(o[to])}')`) + b("It is fixed, go on", `app.release('${o.id}','${to}')`) + b("Send the report", "app.report()")]);
+    }
+  }
+  return out;
 }
-const stock = (n, per) => `${many(n, "video")} left, enough for ${n <= per ? "one day" : many(Math.floor(n / per), "day")}`;
 
-function accounts() {
-  $("v-accounts").innerHTML = `<div class="headline"><h1>Accounts</h1><button class="btn main" onclick="edit('')">Add</button></div>
-    ${S.offices.map((o) => `<h2>${esc(o.name)}<button onclick="edit('${o.id}')">Change</button></h2><div class="group">
-      <div class="line"><div><b>Post by itself</b><small>${o.auto ? "Videos of @" + esc(o.source.split(":")[1]) : "Off, only the team posts"}</small></div>${flip(o.auto, `turn('${o.id}')`, "Post by itself")}</div>
-      ${["yt", "fb"].filter((to) => o[to]).map((to) => `<div class="line">${badge(to)}<div><b>${to === "fb" ? esc(o.page) : esc(o.ytName || "Studio")}</b><small>posts in 24 hours</small></div><div class="many" style="flex:none"><button aria-label="Fewer" onclick="per('${o.id}','${to}',-1)">−</button><output>${o[to + "Day"] ?? 3}</output><button aria-label="More" onclick="per('${o.id}','${to}',1)">+</button></div></div>`).join("")}</div>`).join("") || '<p class="note" style="margin-top:18px">One account is one client or office: whose videos, which Studio, which Facebook app and Page. Add as many as you have.</p>'}`;
+let find = "", only = "";
+function home() {
+  const run = S.now;
+  const bad = issues();
+  const job = S.jobs.find((j) => /opening|downloading|cleaning/.test(j.state));
+  const also = job
+    ? { opening: "Opening a video to download", downloading: "Downloading a video", cleaning: "Removing metadata" }[job.state]
+    : S.reading ? `Looking for new videos of @${esc(S.reading.split(":")[1])}`
+    : S.importing ? `Cleaning ${many(S.importing, "video")} from the phone` : "";
+  const state = S.paused ? ["Paused", "Everything keeps its place"]
+    : !S.online ? ["No internet", "It goes on by itself when it is back"]
+    : S.rest ? ["Resting", `Goes on at ${clock(S.rest)}`]
+    : ["MultiFace", S.offices.length ? `${many(S.offices.length, "office")}, phone ${S.load}% busy` : "Downloads and posts for your offices"];
+  const cover = S.offices.filter((o) => o.auto && o.started && (o.fb || o.yt)).map((o) => o.days);
+  const least = cover.length ? Math.floor(Math.min(...cover)) : 0;
+  const auto = !S.auto ? "Only the team posts. The backup still fills up."
+    : bad.length ? `${many(bad.length, "thing")} below need${bad.length === 1 ? "s" : ""} you, the rest runs`
+    : cover.length ? `No hand needed. Videos for ${least < 1 ? "less than a day" : many(least, "day")}.` : "Add an office, then it starts";
+  const row = (o) => {
+    const num = (to) => (o[to] ? `<span><b class="${to}c">${to.toUpperCase()}</b> ${o[to + "Now"].done} of ${(o[to + "Day"] ?? 2) + o[to + "Now"].owed}</span>` : "");
+    const times = ["fb", "yt"].filter((to) => o[to] && o[to + "Now"].next >= 0 && o[to + "Now"].left).map((to) => o[to + "Now"].next);
+    const n = Math.floor(o.days);
+    const right = run?.office === o.id ? "<time>Posting</time>"
+      : held(o) ? '<time style="color:var(--bad)">Stopped</time>'
+      : !o.auto ? '<time style="color:var(--soft)">Team only</time>'
+      : S.auto && times.length ? `<time data-when="${Math.min(...times)}"></time>` : "";
+    const bars = [0, 1, 2, 3, 4, 5, 6].map((i) => `<i style="background:${i < n ? (n < 3 ? "#d08400" : "var(--good)") : "#dfe2ea"}"></i>`).join("");
+    return `<button class="ofc" onclick="edit('${o.id}')"><p><b>${esc(o.name)}</b>${right}</p>
+      <p class="nums">${num("fb")}${num("yt")}<span style="flex:1"></span>${o.auto ? `<span>${many(n, "day")}</span><span class="days" style="margin:0" aria-hidden="true">${bars}</span>` : ""}</p></button>`;
+  };
+  const list = S.offices.filter((o) => (only === "issue" ? held(o) : only === "low" ? o.auto && o.days < 3 : true) && o.name.toLowerCase().includes(find.toLowerCase()));
+  const search = S.offices.length > 6
+    ? `<input id="find" aria-label="Find an office" placeholder="Find an office" value="${esc(find)}" oninput="search(this.value)">
+      <div class="chips" style="margin:0 -14px 10px">${[["", "All"], ["issue", "With an issue"], ["low", "Few videos"]].map(([k, n]) => `<button aria-pressed="${only === k}" onclick="only='${k}';view()">${n}</button>`).join("")}</div>` : "";
+  $("v-home").innerHTML = `<div class="headline"><div><h1>${state[0]}</h1><p>${state[1]}</p></div>${S.paused ? '<button class="btn main" onclick="app.pause(false)">Resume</button>' : ""}</div>
+    <div class="auto ${S.auto ? "" : "no"}"><div><b>Autopilot ${S.auto ? "on" : "off"}</b><small>${auto}</small></div>${flip(S.auto, "autopilot()", "Autopilot")}</div>
+    ${bad.map(([h, t, b]) => `<div class="alarm"><b>${h}</b><p>${t}</p><div class="row">${b}</div></div>`).join("")}
+    ${run ? `<div class="now"><p>Now</p><b>${esc(named(run.office))} on ${TO[run.to]}</b><p>${esc(run.title)}</p><p style="color:#fff;margin-top:8px">${esc(run.text)}</p><div class="row"><button class="btn" onclick="app.stop()">Stop this post</button></div></div>` : ""}
+    ${also ? `<div class="info"><b>${also}</b></div>` : ""}
+    ${S.offices.length
+      ? `<div class="seg">${["Today", "Yesterday", "7 days"].map((n, i) => `<button aria-pressed="${i === span}" onclick="span=${i};view()">${n}</button>`).join("")}</div>
+    <div class="two">${["fb", "yt"].map((to, i) => `<div class="stat"><b>${badge(to)}${TO[to]}</b><p>${S.stats[span][i]}<span> of ${S.plan[i] * [1, 1, 7][span]}</span></p></div>`).join("")}</div>
+    <h2>Offices</h2>${search}<div class="group">${list.map(row).join("") || '<p class="note" style="padding:12px 0">None.</p>'}</div>`
+      : `<div class="empty" style="padding-top:28px"><h1>Post for all your offices from one phone</h1><ol>
+      <li><span><strong>Sign in</strong> to Instagram or TikTok with the testing account, in Phone.</span></li>
+      <li><span><strong>Add an office:</strong> its own Instagram or TikTok, then its Facebook app and its Studio.</span></li>
+      <li><span>Turn on <strong>Autopilot</strong>.</span></li></ol><div class="row"><button class="btn main" onclick="edit('')">Add an office</button><button class="btn" onclick="tab('phone')">Set up the phone</button></div></div>`}`;
 }
-const flip = (on, act, label) => `<button class="flip" role="switch" aria-checked="${!!on}" aria-label="${label}" onclick="${act}"><i></i></button>`;
-const copyOf = (id) => JSON.parse(JSON.stringify(S.offices.find((o) => o.id === id)));
-function per(id, to, n) {
-  const o = copyOf(id);
-  o[to + "Day"] = Math.min(20, Math.max(0, (o[to + "Day"] ?? 3) + n));
-  app.saveOffice(JSON.stringify(o));
+function search(text) {
+  find = text;
+  view();
+  $("find").focus();
+  $("find").setSelectionRange(99, 99);
 }
-function turn(id) {
-  const o = copyOf(id);
-  if (!o.auto && !o.source) return edit(id), said("Choose whose videos are posted.");
-  o.auto = !o.auto;
-  app.saveOffice(JSON.stringify(o));
+
+/** Before it is left alone, it says what is still missing. */
+function autopilot() {
+  if (S.auto) {
+    S.auto = false;
+    setIt("autopilot", "0");
+    return view();
+  }
+  const p = JSON.parse(app.phone());
+  const miss = [
+    !p.helper && "The helper is off",
+    !p.battery && "Android may put the app to sleep",
+    !p.lock && "The phone has a screen lock",
+    !p.power && "The charger is not connected",
+    S.settings.awake !== "1" && "The screen turns off by itself",
+    !S.offices.some((o) => o.auto && (o.fb || o.yt)) && "No office posts by itself yet",
+    ...S.offices.filter((o) => o.auto && o.started && (o.fb || o.yt) && o.days < 1).map((o) => `${esc(o.name)} has no videos for a day yet`),
+  ].filter(Boolean);
+  if (!miss.length) return box("Ready", "Everything is set. From now on nobody has to do anything.", [["Turn on", "fly()", "main"], ["Cancel", "ask.close()"]]);
+  box("Not everything is ready", miss.join("<br>"), [["Set up the phone", "ask.close();tab('phone')", "main"], ["Turn on anyway", "fly()"], ["Cancel", "ask.close()"]]);
 }
+function fly() {
+  $("ask").close();
+  S.auto = true;
+  setIt("autopilot", "1");
+  view();
+}
+
+function line() {
+  $("parts").innerHTML = [["next", "Next"], ["done", "Done"], ["saved", "Downloads"]].map(([k, n]) => `<button aria-pressed="${part === k}" onclick="part='${k}';view()">${n}</button>`).join("");
+  $("saved").hidden = part !== "saved";
+  $("next").hidden = part === "saved";
+  if (part === "saved") return;
+  const names = S.offices.filter((o) => (part === "next" ? S.line : S.done).some((x) => x.office === o.id));
+  if (!names.some((o) => o.id === who)) who = "";
+  const chips = names.length > 1 ? `<div class="chips"><button aria-pressed="${!who}" onclick="who='';view()">All</button>${names.map((o) => `<button aria-pressed="${who === o.id}" onclick="who='${o.id}';view()">${esc(o.name)}</button>`).join("")}</div>` : "";
+  const mine = (x) => !who || x.office === who;
+  if (part === "next") {
+    const time = (r, to) => (to in r ? `<div><span class="${to}c">${to.toUpperCase()}</span> <span data-when="${r[to]}"></span></div>` : "");
+    const vid = (r, why, when) => `<button class="vid" onclick="show('post','${r.id}')">${pic(r.id)}<div><b>${esc(saved_(r.id)?.title || "No title")}</b><small>${esc(named(r.office))}</small><span class="why ${why}">${r.why}</span></div>${when}</button>`;
+    const rows = S.line.filter(mine).map((r) => vid(r, r.why.split(" ")[0], `<div class="when">${time(r, "fb")}${time(r, "yt")}</div>`));
+    const aside = S.aside.filter(mine).map((r) => vid(r, "Missed", ""));
+    const none = !S.offices.length ? "Add an office first." : !S.auto ? "Autopilot is off, so nothing goes by itself. Open a video under Downloads and press Post now." : "No video is waiting. New ones are fetched while no post is due.";
+    $("next").innerHTML = `${chips}${rows.length ? `<div class="group" style="margin-top:12px">${rows.join("")}</div>` : `<p class="note" style="margin-top:18px">${none}</p>`}
+      ${aside.length ? `<h2>Set aside</h2><div class="group">${aside.join("")}</div>` : ""}`;
+    return;
+  }
+  const ask = S.done.filter((s) => s.state === "look" && mine(s));
+  const past = S.done.filter((s) => s.state !== "look" && mine(s));
+  const row = (s) => {
+    const has = saved_(s.entry);
+    return `<${has ? `button onclick="show('post','${s.entry}')"` : "div"} class="line">${badge(s.to, s.state === "failed")}<div><b>${esc(s.title)}</b><small>${esc(named(s.office))}</small><small style="color:var(--${s.state === "failed" ? "bad" : "good"})">${s.state === "failed" ? esc(s.text) : "Posted"}</small></div><time>${date(s.end) === date(Date.now()) ? clock(s.end) : day(s.end)}</time></${has ? "button" : "div"}>`;
+  };
+  $("next").innerHTML = `${chips}${ask.map((s) => `<div class="alarm"><b>Did this one go out?</b><p>${esc(s.title)}, ${esc(named(s.office))} on ${TO[s.to]}. ${esc(s.text)}</p><div class="row"><button class="btn" onclick="app.look(${s.no},true)">Yes, it is there</button><button class="btn" onclick="app.look(${s.no},false)">No, post it</button></div></div>`).join("")}
+    ${past.length ? `<div class="group" style="margin-top:12px">${past.map(row).join("")}</div><div class="row"><button class="btn" onclick="app.report()">Send the report of the last post</button></div>` : ask.length ? "" : '<p class="note" style="margin-top:18px">Nothing was posted yet.</p>'}`;
+}
+
+const from = (x) => "@" + x.split(":")[1] + (x.startsWith("tiktok") ? ", TikTok" : "");
+function offices() {
+  const state = (o) => (held(o) ? ["Stopped", "bad"] : !o.fb && !o.yt ? ["Waits", "soft"] : !o.auto ? ["Team only", "soft"] : !o.started ? ["Mark old posts", "warn"] : ["On", "good"]);
+  $("v-offices").innerHTML = `<div class="headline"><div><h1>Offices</h1><p>Where videos come from, and where they go</p></div><button class="btn main" onclick="edit('')">Add</button></div>
+    ${S.offices.map((o) => {
+      const [t, c] = state(o);
+      return `<button class="flow" onclick="edit('${o.id}')"><p><span>${esc(o.name)}</span><span style="font-size:14px;color:var(--${c})">${t}</span></p>
+      <span class="way"><span>${esc(o.sources.map(from).join(", ") || "Videos from the phone")}</span><svg aria-hidden="true" style="width:20px;color:var(--soft)" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg>${["fb", "yt"].filter((to) => o[to]).map((to) => badge(to)).join("") || "<em>Add where</em>"}</span></button>`;
+    }).join("") || '<p class="note" style="margin-top:18px">An office is one client: whose Instagram or TikTok, which Facebook app and Page, which Studio. Add the Instagram now and the rest whenever you like.</p>'}`;
+}
+const copyOf = (id) => {
+  const { fbNow, ytNow, days, ...o } = JSON.parse(JSON.stringify(S.offices.find((o) => o.id === id)));
+  return o;
+};
 
 let draft = {};
 function edit(id) {
-  draft = id ? copyOf(id) : { name: "", source: "", yt: "", fb: "", page: "", kids: "", auto: false, fbDay: 3, ytDay: 3 };
-  account();
+  draft = id ? copyOf(id) : { name: "", sources: [], yt: "", fb: "", page: "", kids: "", tail: "", auto: true, fbDay: 2, ytDay: 2 };
   open = "account";
+  account();
   $("account").classList.add("on");
   $("account").scrollTop = 0;
 }
+const step = (n, t) => `<h2 class="step"><span>${n}</span>${t}</h2>`;
 function account() {
   const t = JSON.parse(app.targets());
   const pick = (name, list, none) => `<select id="d-${name}" aria-label="${none}" onchange="keep()"><option value="">${none}</option>${list.map((x) => `<option value="${esc(x.id)}" ${draft[name] === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`;
-  // An app that was chosen before stays in the list even if it is not found right now.
-  for (const to of ["yt", "fb"]) if (draft[to] && !t[to].some((x) => x.id === draft[to])) t[to].push({ id: draft[to], name: draft[to] });
-  const users = S.accounts.map((a) => ({ id: a, name: `@${a.split(":")[1]}, ${NAME[a.split(":")[0]]}` }));
-  if (draft.source && !users.some((u) => u.id === draft.source)) users.push({ id: draft.source, name: "@" + draft.source.split(":")[1] });
-  $("account").innerHTML = `<div class="head"><button class="icon" aria-label="Back" onclick="back()">${icon("back")}</button><span>${draft.id ? esc(draft.name) : "New account"}</span>${draft.id ? `<button class="icon" aria-label="Remove account" onclick="remove_()">${icon("bin")}</button>` : ""}</div>
-    <label for="d-name">Name of the client or office</label><input id="d-name" value="${esc(draft.name)}" onchange="keep()" placeholder="Office 1">
-    <h2>Whose videos</h2>${pick("source", users, "Choose the Instagram or TikTok account")}
-    ${users.length ? "" : '<p class="note">Download one video of the account first, then it is in this list.</p>'}
-    <h2>YouTube</h2>${pick("yt", t.yt, "No YouTube")}
-    ${draft.yt ? `${pick("kids", [{ id: "no", name: "Videos are not made for kids" }, { id: "yes", name: "Videos are made for kids" }], "Made for kids? YouTube asks this")}` : t.yt.length ? "" : '<p class="note">Install Studio 1 to 10 and sign in there. They show up here.</p>'}
-    <h2>Facebook</h2>${pick("fb", t.fb, "No Facebook")}
+  for (const to of ["yt", "fb"]) {
+    const taken = S.offices.filter((o) => o.id !== draft.id).map((o) => o[to]);
+    t[to] = t[to].filter((x) => !taken.includes(x.id));
+    // An app that was chosen before stays in the list even if it is not found right now.
+    if (draft[to] && !t[to].some((x) => x.id === draft[to])) t[to].push({ id: draft[to], name: draft[to] });
+  }
+  const perDay = (to) => `<div class="line" style="min-height:56px"><div><b>Posts a day</b></div><div class="many" style="flex:none"><button aria-label="Fewer on ${TO[to]}" onclick="per('${to}',-1)">−</button><output>${draft[to + "Day"] ?? 2}</output><button aria-label="More on ${TO[to]}" onclick="per('${to}',1)">+</button></div></div>`;
+  const need = 7 * Math.max(draft.fb ? draft.fbDay ?? 2 : 0, draft.yt ? draft.ytDay ?? 2 : 0);
+  $("account").innerHTML = `<div class="head"><button class="icon" aria-label="Back" onclick="back()">${icon("back")}</button><span>${draft.id ? esc(draft.name) : "New office"}</span>${draft.id ? `<button class="icon" aria-label="Remove this office" onclick="remove_()">${icon("bin")}</button>` : ""}</div>
+    <label for="d-name">Name of the office or client</label><input id="d-name" value="${esc(draft.name)}" onchange="keep()" placeholder="Office 1">
+    ${step(1, "Videos come from")}
+    ${draft.sources.map((x, i) => `<div class="item"><div><b>${esc(from(x))}</b></div><button class="icon" aria-label="Remove ${esc(from(x))}" onclick="draft.sources.splice(${i},1);keep()">${icon("x")}</button></div>`).join("")}
+    <div class="row" style="margin-top:0"><button class="btn" onclick="source('instagram')">Add Instagram</button><button class="btn" onclick="source('tiktok')">Add TikTok</button></div>
+    ${draft.id ? `<div class="row">${draft.sources.length ? `<button class="btn" onclick="marks('${draft.id}')">Old posts</button>` : ""}<button class="btn" onclick="fromPhone()">Add videos from the phone</button></div>` : ""}
+    ${step(2, "They go to")}
+    <div class="group place"><p>${badge("fb")}<b>Facebook</b></p>${pick("fb", t.fb, "No Facebook")}
     <input aria-label="Package name" placeholder="Or a package name, com.facebook.katanb" autocapitalize="off" value="${esc(draft.fb)}" onchange="named_(this.value)">
-    ${draft.fb ? `<label for="d-page">Page name, exactly as Facebook writes it</label><input id="d-page" value="${esc(draft.page)}" onchange="keep()"><p class="note">Before every post the app reads this name on Facebook's screen. If another Page is open, nothing is posted.</p>` : ""}
-    <div class="row"><button class="btn main" style="flex:1;min-height:52px" onclick="keep();app.saveOffice(JSON.stringify(draft))">Save</button></div>`;
+    ${draft.fb ? `<label for="d-page">Page name, exactly as Facebook writes it</label><input id="d-page" value="${esc(draft.page)}" onchange="keep()"><p class="note">The app reads this name before every post. If another Page is open, nothing is posted.</p>${perDay("fb")}` : ""}</div>
+    <div class="group place"><p>${badge("yt")}<b>YouTube</b></p>${pick("yt", t.yt, "No YouTube")}
+    ${draft.yt ? pick("kids", [{ id: "no", name: "Videos are not made for kids" }, { id: "yes", name: "Videos are made for kids" }], "Made for kids? YouTube asks this") + perDay("yt") : t.yt.length ? "" : '<p class="note">Install a Studio and sign in there. It shows up here.</p>'}</div>
+    ${step(3, "By itself")}
+    <div class="group"><div class="line"><div><b>Post by itself</b><small>${draft.auto ? "1 to 2 hours between two posts" : "Only the team posts"}</small></div>${flip(draft.auto, "draft.auto=!draft.auto;keep()", "Post by itself")}</div></div>
+    <label for="d-tail">At the end of every caption, if you like</label><input id="d-tail" value="${esc(draft.tail)}" onchange="keep()" placeholder="The office's own number or page">
+    ${draft.auto && need ? `<div class="info"><b>Backup for 7 days: ${need} videos</b><small>Fetched one by one, only while no post is due.</small></div>` : ""}
+    <div class="row"><button class="btn main wide" onclick="keep();app.saveOffice(JSON.stringify(draft))">Save</button></div>
+    ${draft.id ? '<div class="row"><button class="btn wide" onclick="another()">Add another office with these settings</button></div>' : ""}`;
 }
 function keep() {
-  for (const n of ["name", "source", "yt", "fb", "page", "kids"]) if ($("d-" + n)) draft[n] = $("d-" + n).value.trim();
+  for (const n of ["name", "yt", "fb", "page", "kids", "tail"]) if ($("d-" + n)) draft[n] = $("d-" + n).value.trim();
   const y = $("d-yt");
-  draft.ytName = draft.yt ? y.options[y.selectedIndex].text : "";
+  draft.ytName = draft.yt && y ? y.options[y.selectedIndex].text : "";
   account();
+}
+function per(to, n) {
+  draft[to + "Day"] = Math.min(20, Math.max(0, (draft[to + "Day"] ?? 2) + n));
+  keep();
 }
 function named_(v) {
   keep();
   draft.fb = v.trim();
   account();
 }
-function remove_() {
-  box("Remove this account?", "Only from MultiFace. Studio and Facebook stay as they are.", [["Remove", `ask.close();app.dropOffice('${draft.id}');back()`, "bad"], ["Cancel", "ask.close()"]]);
+function another() {
+  const { kids, tail, auto, fbDay, ytDay } = draft;
+  edit("");
+  Object.assign(draft, { kids, tail, auto, fbDay, ytDay });
+  account();
 }
-function officeSaved() {
+function source(site) {
+  const d = $("ask");
+  d.innerHTML = `<h3>${NAME[site]} account</h3><input id="src" placeholder="@office.name" autocapitalize="off"><p class="note">Only your own office's or client's account, whose videos you may post on their other pages.</p>
+    <div class="row"><button class="btn main" onclick="source_('${site}')">It is ours, add it</button><button class="btn" onclick="ask.close()">Cancel</button></div>`;
+  d.showModal();
+}
+function source_(site) {
+  const a = app.account($("src").value, site);
+  if (!a) return said("Write the name as in its profile, for example @office.name");
+  $("ask").close();
+  app.own(a);
+  if (!draft.sources.includes(a)) draft.sources.push(a);
+  keep();
+}
+function fromPhone() {
+  const d = $("ask");
+  d.innerHTML = `<h3>Videos from the phone</h3><p class="note">A client's own files are the best quality there is. A clean copy joins the line, the file itself stays as it is.</p><label for="about">What do they show? Groq writes the title from it.</label><textarea id="about" placeholder="Warm step lights for a modern entrance"></textarea>
+    <div class="row"><button class="btn main" onclick="app.pick(draft.id,$('about').value);ask.close()">Choose videos</button><button class="btn" onclick="ask.close()">Cancel</button></div>`;
+  d.showModal();
+}
+function remove_() {
+  box("Remove this office?", "Only from MultiFace. Studio and Facebook stay as they are.", [["Remove", `ask.close();app.dropOffice('${draft.id}');back()`, "bad"], ["Cancel", "ask.close()"]]);
+}
+function officeSaved(id, started) {
   if (open === "account") back();
+  if (!started) marks(id);
+}
+
+// ------------------------------ which videos are posted already, asked once
+let marking = {};
+function marks(id) {
+  if (open) $(open).classList.remove("on");
+  marking = { office: id, on: new Set(), seen: new Set(), before: "", data: null };
+  open = "mark";
+  $("mark").classList.add("on");
+  $("mark").innerHTML = "";
+  app.profile(id, true);
+}
+function profile(p) {
+  if (open !== "mark" || p.office !== marking.office || JSON.stringify(p) === JSON.stringify(marking.data)) return;
+  if (!marking.data && p.before) marking.before = new Date(p.before - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  marking.data = p;
+  for (const x of p.posts) {
+    if (x.old && !marking.seen.has(x.p)) marking.on.add(x.p);
+    marking.seen.add(x.p);
+  }
+  drawMarks();
+}
+const cutoff = () => (marking.before ? new Date(marking.before + "T00:00").getTime() : 0);
+function drawMarks() {
+  const { data: p, on } = marking;
+  const old = (x) => on.has(x.p) || (x.at && x.at < cutoff());
+  const posts = [...p.posts].sort((a, b) => b.at - a.at);
+  const n = posts.filter(old).length;
+  const why = { login: "Sign in to the testing account first.", check: "The site wants a check first.", slow: "The page took too long.", empty: "No video was found on this profile. Check the name." }[p.error];
+  $("mark").innerHTML = `<div class="head"><button class="icon" aria-label="Back" onclick="back()">${icon("back")}</button><span>Which are posted already?</span></div>
+    <p class="note">Asked once for each office. After that the app remembers by itself.</p>
+    <label for="before">Everything before this day is posted</label><input id="before" type="date" value="${marking.before}" onchange="marking.before=this.value;drawMarks()">
+    ${p.reading ? '<div class="info"><b>Reading the profile…</b><small>This takes up to a minute.</small></div>' : why && !posts.length ? `<div class="alarm"><b>${why}</b><div class="row"><button class="btn" onclick="app.profile('${p.office}',true)">Try again</button></div></div>` : ""}
+    <div class="marks">${posts.map((x) => `<button aria-pressed="${old(x)}" aria-label="Video of ${date(x.at)}" onclick="mark_('${x.p}')"><img loading="lazy" alt="" src="/pic/${x.p}" onerror="this.remove()"><span>${new Date(x.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</span><i>${icon("tick")}</i></button>`).join("")}</div>
+    <div class="foot"><p><span>${n} posted already</span><b>${posts.length - n} to post</b></p><button class="btn main wide" ${posts.length ? "" : "disabled"} onclick="marked()">Start with these</button></div>`;
+}
+function mark_(p) {
+  const x = marking.data.posts.find((y) => y.p === p);
+  if (x.at && x.at < cutoff()) return said("It is before the day above.");
+  marking.on.has(p) ? marking.on.delete(p) : marking.on.add(p);
+  const y = $("mark").scrollTop;
+  drawMarks();
+  $("mark").scrollTop = y;
+}
+function marked() {
+  app.old(marking.office, JSON.stringify([...marking.on]), cutoff());
+  back();
+  said("Good. The rest goes into the line.");
 }
 
 function phone() {
   const p = JSON.parse(app.phone());
   const need = (ok, head, text, what) => `<div class="line"><div><b>${head}</b><small>${text}</small></div>${ok ? '<time style="color:var(--good)">Ready</time>' : `<button class="btn main" onclick="app.allow('${what}')">Allow</button>`}</div>`;
   const v = S.settings;
-  const choose = (name, list, now, label) => `<select aria-label="${label}" onchange="setIt('${name}',this.value)">${list.map(([k, t]) => `<option value="${k}" ${k === now ? "selected" : ""}>${t}</option>`).join("")}</select>`;
-  $("v-phone").innerHTML = `<div class="headline"><h1>Phone</h1></div>
-    <h2>So it works for days by itself</h2><div class="group">
+  const awake = v.awake === "1";
+  const site = (s) => `<div class="line"><div><b>${NAME[s]}</b><small>${S.signed[s] ? "Signed in" : "Not signed in"}</small></div><button class="btn ${S.signed[s] ? "" : "main"}" onclick="app.${S.signed[s] ? "signOut" : "signIn"}('${s}')">${S.signed[s] ? "Sign out" : "Sign in"}</button></div>`;
+  $("v-phone").innerHTML = `<div class="headline"><div><h1>Phone</h1><p>${p.helper && p.battery && p.lock && p.notes && awake ? "Ready to work alone for days" : "A few things to allow, once"}</p></div></div>
+    <div class="group" style="margin-top:14px">
     ${need(p.helper, "The helper", "Presses the buttons in Facebook. Choose MultiFace in the list and turn it on.", "helper")}
-    ${need(p.battery, "No battery limit", "Android does not put the app to sleep.", "battery")}
-    ${need(p.notes, "Notifications", "Tells the team what was posted and what needs a look.", "notes")}
+    ${need(p.battery, "No battery limit", "Android does not stop the app.", "battery")}
     ${need(p.lock, "No screen lock", "Set the lock to None or Swipe. Behind a PIN nothing can be posted.", "lock")}
-    <div class="line"><div><b>Auto launch</b><small>In the app's battery page allow auto launch and background activity. Android does not tell the app if it is on.</small></div><button class="btn" onclick="app.allow('start')">Open</button></div>
-    <div class="line"><div><b>Screen always on</b><small>Leave the charger in. After 2 minutes the display goes black but stays awake.</small></div>${flip(v.awake === "1", `setIt('awake','${v.awake === "1" ? "0" : "1"}');view()`, "Screen always on")}</div></div>
-    <h2>Posting</h2>
-    <label>Rest between two posts on the same Page or channel</label>${choose("gap", [["60", "1 hour"], ["120", "2 hours"], ["150", "2 hours 30 min"], ["180", "3 hours"], ["240", "4 hours"]], v.gap || "150", "Rest")}
-    <label>Before a post goes by itself</label>${choose("tell", [["0", "Post straight away"], ["10", "Tell the team 10 min before"], ["30", "Tell the team 30 min before"]], v.tell || "0", "Tell")}`;
+    ${need(p.notes, "Notifications", "Only when something needs you.", "notes")}
+    <div class="line"><div><b>Screen always on</b><small>Leave the charger in. After 2 minutes the display goes black but stays awake.</small></div>${flip(awake, `setIt('awake','${awake ? "0" : "1"}');view()`, "Screen always on")}</div>
+    <div class="line"><div><b>Auto launch</b><small>Allow auto launch and background activity on the app's battery page.</small></div><button class="btn" onclick="app.allow('start')">Open</button></div></div>
+    <h2>Testing account</h2><p class="note">Posts are read with this sign-in. Never use an office's own account here.</p><div class="group">${site("instagram")}${site("tiktok")}</div>
+    <h2>Space</h2><div class="group" style="padding:14px"><p style="display:flex;justify-content:space-between"><b>Videos ${gb(S.space[0])}</b><span style="color:var(--soft)">${gb(S.space[1])} free</span></p><small style="font-size:14px;color:var(--soft)">Below 5 GB the backup stops, posting goes on.</small></div>
+    <h2>Rules for all offices</h2><div class="group"><div class="line"><div><b>Between two posts</b><small>Same Page or channel</small></div><time>1 to 2 hours</time></div>
+    <div class="line"><div><b>Delete a posted file</b><small>After its last place is certain</small></div><select aria-label="Delete after" style="width:auto;margin:0" onchange="setIt('keep',this.value)">${[2, 3, 4, 7].map((n) => `<option value="${n}" ${String(n) === (v.keep || "3") ? "selected" : ""}>${n} days</option>`).join("")}</select></div></div>
+    <h2>Titles and register</h2><div class="group"><button class="line" onclick="show('settings')"><div><b>Groq and language</b><small>${S.keys.length ? many(S.keys.length, "key") : "Add a key, or titles come from the caption"}</small></div>${icon("gear")}</button>
+    <div class="line"><div><b>Copy of the register</b><small>Lies in Downloads, MultiFace. After a new installation, take it up again here.</small></div><button class="btn" onclick="app.restore()">Restore</button></div></div>`;
 }
 
 // The display is not left bright for days: black, with a small clock that moves.
@@ -541,7 +862,6 @@ setInterval(() => {
   d.style.left = 8 + ((m * 7) % 40) + "%";
   d.style.top = 10 + ((m * 11) % 78) + "%";
 }, 5000);
-setInterval(() => at === "board" && !document.hidden && board(), 3e4);
 function del() {
   const d = $("ask");
   d.innerHTML = `<h3>Delete this post?</h3><p class="note">You will still be reminded if you download it again.</p>
@@ -572,12 +892,8 @@ function typed() {
 // ------------------------------------------------------------- settings
 function settings() {
   const keep = $("key") ? [$("keyname").value, $("key").value] : ["", ""];
-  const site = (s) => `<div class="item"><div>${NAME[s]}<small class="${S.signed[s] ? "y" : ""}">${S.signed[s] ? "Signed in" : "Not signed in"}</small></div>
-    <button class="btn ${S.signed[s] ? "" : "main"}" onclick="app.${S.signed[s] ? "signOut" : "signIn"}('${s}')">${S.signed[s] ? "Sign out" : "Sign in"}</button></div>`;
   const now = S.settings.language || "";
   $("settings").innerHTML = `<div class="head"><button class="icon" aria-label="Back" onclick="back()">${icon("back")}</button><span>Settings</span></div>
-    <h2>Testing account</h2><p class="note">Posts open with this sign-in. Never use the office's main account here.</p>
-    ${site("instagram")}${site("tiktok")}
     <h2>Groq keys for titles</h2>
     ${S.keys.map((k, i) => `<div class="item"><div>${esc(k.name)}<small>ends in ${esc(k.end)}</small></div><button class="icon" aria-label="Delete key" onclick="app.dropKey(${i})">${icon("bin")}</button></div>`).join("")}
     <input id="keyname" placeholder="Name, for example Naimat"><input id="key" type="password" autocomplete="off" placeholder="gsk_…" aria-label="Groq key">
@@ -605,7 +921,11 @@ function addKey() {
 function show(name, id = "") {
   open = name;
   post = id;
-  name === "post" ? sheet() : settings();
+  if (name === "post") {
+    D = null;
+    others = false;
+    sheet();
+  } else settings();
   $(name).classList.add("on");
   $(name).scrollTop = 0;
 }
@@ -619,7 +939,7 @@ function back() {
 /** The phone's back button. */
 function goBack() {
   if (back()) return true;
-  return at !== "videos" && (tab("videos"), true);
+  return at !== "home" && (tab("home"), true);
 }
 </script>
 </body>

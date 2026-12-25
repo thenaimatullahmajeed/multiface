@@ -154,6 +154,49 @@ final class Gallery {
     return new int[] {0, 0};
   }
 
+  /** What the video looks like and how long it is, to know it again on another site; "" if unsure. */
+  static String print(File video, File thumb) {
+    MediaMetadataRetriever m = new MediaMetadataRetriever();
+    try {
+      m.setDataSource(video.getPath());
+      String ms = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+      Bitmap b = BitmapFactory.decodeFile(thumb.getPath());
+      if (ms == null || b == null) return "";
+      Bitmap s = Bitmap.createScaledBitmap(b, 9, 8, true);
+      long hash = 0;
+      int spread = 0;
+      for (int y = 0; y < 8; y++) {
+        for (int x = 0; x < 8; x++) {
+          int d = light(s.getPixel(x, y)) - light(s.getPixel(x + 1, y));
+          spread += Math.abs(d);
+          hash = hash << 1 | (d > 0 ? 1 : 0);
+        }
+      }
+      // A plain first picture looks like every other plain one.
+      return spread < 200 ? "" : ms + ":" + Long.toHexString(hash);
+    } catch (Exception e) {
+      return "";
+    } finally {
+      try {
+        m.release();
+      } catch (IOException e) {
+        // Nothing to give back.
+      }
+    }
+  }
+
+  private static int light(int c) {
+    return (((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255)) / 10;
+  }
+
+  static boolean alike(String a, String b) {
+    String[] x = a.split(":");
+    String[] y = b.split(":");
+    if (x.length != 2 || y.length != 2) return false;
+    return Math.abs(Long.parseLong(x[0]) - Long.parseLong(y[0])) < 700
+        && Long.bitCount(Long.parseUnsignedLong(x[1], 16) ^ Long.parseUnsignedLong(y[1], 16)) <= 7;
+  }
+
   /** A small picture for the list; false when the file cannot be shown. */
   static boolean thumb(File f, boolean video, File to) {
     try {

@@ -21,7 +21,7 @@ final class Steps {
     }
   }
 
-  enum Do { WAIT, PRESS, TYPE, SHARE, DONE, WRONG_PAGE, BOOST_ON }
+  enum Do { WAIT, PRESS, TYPE, SHARE, DONE, WRONG_PAGE, BOOST_ON, SIGNED_OUT }
 
   /** What to do, to which item, and the words for the screen and the report. */
   record Move(Do what, int item, String say) {}
@@ -66,11 +66,23 @@ final class Steps {
     return false;
   }
 
+  /** Facebook asks who this is; pressing on would only make it worse. */
+  private static boolean signedOut(List<Item> all) {
+    if (find(all, "Forgot password?", "Forgotten password?", "Create new account", "Log into another account") >= 0) return true;
+    for (Item i : all) {
+      String t = low(i.text.isEmpty() ? i.desc : i.text);
+      if (t.length() < 160 && t.matches("(?:.* )?(?:confirm (?:it's you|your identity|you're human)|your account (?:has been |is |was )?(?:locked|suspended|disabled|restricted)|we (?:suspended|locked|disabled) your account|session expired|please log in again).*")) return true;
+    }
+    return false;
+  }
+
   Move next(List<Item> all) {
     if (shared) return after(all);
     if (find(all, "Reel Settings", "Post settings", "Share now") >= 0) return settings(all);
     if (find(all, "Add text") >= 0 && edit(all) >= 0) return text(all);
     if (find(all, "New post", "Create post") >= 0) return compose(all);
+    // Asked last: a caption may well speak of such things.
+    if (signedOut(all)) return new Move(Do.SIGNED_OUT, -1, "Facebook asks to sign in or to confirm the account");
     return new Move(Do.WAIT, -1, "");
   }
 

@@ -26,6 +26,9 @@ final class Store {
   private final AtomicFile file;
   /** entries, accounts, history, keys, settings, pause. Guarded by `this`. */
   private JSONObject data;
+  final Register register;
+  /** Goes up with every change. */
+  int version;
 
   Store(Context c) {
     file = new AtomicFile(new File(c.getFilesDir(), "data.json"));
@@ -34,6 +37,20 @@ final class Store {
     } catch (Exception e) {
       data = new JSONObject();
     }
+    register = new Register(new File(c.getFilesDir(), "register.log"));
+    JSONObject old = data.optJSONObject("history");
+    if (old != null) {
+      for (java.util.Iterator<String> i = old.keys(); i.hasNext(); ) {
+        String post = i.next();
+        if (register.get(post) == null) register.put(post, Register.SAVED, old.optLong(post));
+      }
+      data.remove("history");
+    }
+  }
+
+  /** The data itself, for the main thread, which alone changes it. */
+  JSONObject live() {
+    return data;
   }
 
   interface Edit {
@@ -41,6 +58,7 @@ final class Store {
   }
 
   synchronized void edit(Edit e) {
+    version++;
     try {
       e.on(data);
       byte[] b = data.toString().getBytes(StandardCharsets.UTF_8);
@@ -94,8 +112,8 @@ final class Store {
 
   /** When this post was saved before, 0 if never; stays after a delete. */
   synchronized long savedAt(String id) {
-    JSONObject h = data.optJSONObject("history");
-    return h == null || id.isEmpty() ? 0 : h.optLong(id);
+    Register.Mark m = id.isEmpty() ? null : register.get(id);
+    return m == null ? 0 : m.at();
   }
 
   synchronized long pausedUntil(String site) {
