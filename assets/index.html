@@ -598,7 +598,7 @@ function home() {
   const search = S.offices.length > 6
     ? `<input id="find" aria-label="Find an office" placeholder="Find an office" value="${esc(find)}" oninput="search(this.value)">
       <div class="chips" style="margin:0 -14px 10px">${[["", "All"], ["issue", "With an issue"], ["low", "Few videos"]].map(([k, n]) => `<button aria-pressed="${only === k}" onclick="only='${k}';view()">${n}</button>`).join("")}</div>` : "";
-  $("v-home").innerHTML = `<div class="headline"><div><h1>${state[0]}</h1><p>${state[1]}</p></div>${S.paused ? '<button class="btn main" onclick="app.pause(false)">Resume</button>' : ""}</div>
+  $("v-home").innerHTML = `<div class="headline"><div><h1>${state[0]}</h1><p>${state[1]}</p></div>${S.offices.length ? `<button class="btn ${S.paused ? "main" : ""}" id="pause" onclick="app.pause(${!S.paused})">${S.paused ? "Resume" : "Pause"}</button>` : ""}</div>
     <div class="auto ${S.auto ? "" : "no"}"><div><b>Autopilot ${S.auto ? "on" : "off"}</b><small>${auto}</small></div>${flip(S.auto, "autopilot()", "Autopilot")}</div>
     ${bad.map(([h, t, b]) => `<div class="alarm"><b>${h}</b><p>${t}</p><div class="row">${b}</div></div>`).join("")}
     ${run ? `<div class="now"><p>Now</p><b>${esc(named(run.office))} on ${TO[run.to]}</b><p>${esc(run.title)}</p><p style="color:#fff;margin-top:8px">${esc(run.text)}</p><div class="row"><button class="btn" onclick="app.stop()">Stop this post</button></div></div>` : ""}

@@ -464,7 +464,7 @@ adb("logcat", "-c"); mode("login"); ui.js(f"app.post({second.replace('Clip 4', '
 until("a signed-out Facebook is told as that", "S.offices[0].fbNow.kind==='login'", 90)
 check("and nothing was pressed there", shared_() == 0 and ui.js("S.line.length===0")); ui.js("tab('home')"); time.sleep(0.8); shot("18-login")
 ui.js("app.release(S.offices[0].id,'fb')"); mode("ok")
-ui.js("app.pause(true)"); until("paused", "S.paused===true")
+ui.js("tab('home');$('pause').click()"); until("the Pause button on Home pauses", "S.paused===true&&$('pause').textContent==='Resume'")
 ui.js(f"app.post({second.replace('Clip 4', 'Clip 2')},S.offices[0].id,'fb',false)"); time.sleep(15)
 check("paused: it waits in the line", shared_() == 0 and ui.js("S.line[0]?.why==='Wanted now'"))
 ui.js("setIt('awake','1')"); time.sleep(1)
