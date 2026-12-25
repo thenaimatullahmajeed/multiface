@@ -14,6 +14,7 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -186,6 +187,9 @@ public final class SetupActivity extends Activity {
   }
 
   private void test() {
+    // The answer stands below, where the keyboard would cover it.
+    box.clearFocus();
+    getSystemService(InputMethodManager.class).hideSoftInputFromWindow(box.getWindowToken(), 0);
     Proxy p = Proxy.read(box.getText().toString());
     tested = null;
     draw();

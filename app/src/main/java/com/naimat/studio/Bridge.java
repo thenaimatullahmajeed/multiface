@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ProtocolException;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -130,7 +131,8 @@ final class Bridge {
     try {
       return dial(host, port, first);
     } catch (IOException e) {
-      if (through.get() > 0) throw e;
+      // It speaks HTTP and refused the password: SOCKS would only take longer.
+      if (through.get() > 0 || e instanceof ProtocolException) throw e;
       Socket s = dial(host, port, !first);
       socks = !first;
       return s;
@@ -162,7 +164,10 @@ final class Bridge {
                 + "\r\n";
     s.getOutputStream().write(("CONNECT " + to + " HTTP/1.1\r\nHost: " + to + "\r\n" + auth + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
     String[] a = head(s.getInputStream()).split(" ", 3);
-    if (a.length < 2 || !a[0].startsWith("HTTP/") || !a[1].equals("200")) throw new IOException("Proxy said no");
+    if (a.length < 2 || !a[0].startsWith("HTTP/") || !a[1].equals("200")) {
+      if (a.length > 1 && a[1].equals("407")) throw new ProtocolException("Wrong password");
+      throw new IOException("Proxy said no");
+    }
   }
 
   private void socks(Socket s, String host, int port) throws IOException {

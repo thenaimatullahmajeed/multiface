@@ -64,7 +64,7 @@ def shot(n): (SHOTS / f"{n}.png").write_bytes(subprocess.run(["adb", "exec-out",
 def check(what, good):
     print("ok  " if good else "FAIL", what, flush=True)
     if not good:
-        shot("failed"); print(adb("logcat", "-d", "-s", "Studio:*", "AndroidRuntime:E", "GeckoConsole:*")[-6000:]); raise SystemExit(1)
+        shot("failed"); print(re.findall(r'text="([^"]+)"', words())); print(adb("logcat", "-d", "-s", "Studio:*", "AndroidRuntime:E", "GeckoConsole:*")[-6000:]); raise SystemExit(1)
 
 
 def wait(n, secs=60):
@@ -77,7 +77,7 @@ def tap(text, secs=25):
     end = time.time() + secs
     while time.time() < end:
         adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", ok=False)
-        m = re.search(r'text="[^"]*%s[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(text), adb("shell", "cat", "/sdcard/ui.xml", ok=False))
+        m = re.search(r'text="[^"]*%s[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(text), adb("shell", "cat", "/sdcard/ui.xml", ok=False))
         if m:
             x1, y1, x2, y2 = map(int, m.groups()); adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(1); return True
         time.sleep(1)
@@ -185,11 +185,12 @@ def leaks():
 def fill(line):
     m = re.search(r'text="host:port:user:password"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', words()) or re.search(r'text="[^"]*10.0.2.2[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', words())
     a, b, c, d = map(int, m.groups()); adb("shell", "input", "tap", str((a + c) // 2), str((b + d) // 2)); time.sleep(1)
-    adb("shell", "input keyevent KEYCODE_MOVE_END; input keyevent " + " ".join(["67"] * 60)); adb("shell", "input", "text", line); time.sleep(1); adb("shell", "input", "keyevent", "111"); time.sleep(1)
+    adb("shell", "input keyevent KEYCODE_MOVE_END; input keyevent " + " ".join(["67"] * 60)); adb("shell", "input", "text", line); time.sleep(1)
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"): adb("shell", "input", "keyevent", "4"); time.sleep(2)
 adb("shell", "am", "start", "-W", "-n", f"{APP}3/com.naimat.studio.MainActivity"); see("Which internet"); tap("Proxy only")
 check("no sign-in before a test", see("Test the proxy first"))
-fill("10.0.2.2:8888:client:wrong"); tap("Test the proxy"); check("a wrong password is told", see("does not work", 60))
-fill("10.0.2.2:8888:client:p+a:ss"); tap("Test the proxy"); check("the right one works and names its country", see(", works", 60)); print("     ", re.findall(r'text="([^"]*, works)"', words()))
+fill("10.0.2.2:8888:client:wrong"); tap('Test the proxy"'); check("a wrong password is told", see("does not work", 60))
+fill("10.0.2.2:8888:client:p+a:ss"); tap('Test the proxy"'); check("the right one works and names its country", see(", works", 60)); print("     ", re.findall(r'text="([^"]*, works)"', words()))
 seen.clear(); tap("Continue"); check("Google's sign-in opens", see("Sign in", 120))
 time.sleep(8); print("     ", sorted(set(seen)))
 check("it came through the proxy", any("google" in h or "youtube" in h for h in seen)); check(f"nothing went around the proxy: {leaks()} packets", leaks() == 0)
@@ -200,6 +201,6 @@ adb("shell", "am", "start", "-W", "-n", f"{APP}3/com.naimat.studio.MainActivity"
 check("a shared video does not open a way out", leaks() == 0 and "Sign in" not in words())
 up = True; tap("Try again"); check("proxy back: it opens again", see("Sign in", 120) and leaks() == 0)
 adb("shell", "pm", "clear", APP + "3"); adb("shell", "am", "start", "-W", "-n", f"{APP}3/com.naimat.studio.MainActivity"); see("Which internet"); tap("Proxy only"); time.sleep(1)
-fill("10.0.2.2:8889:client:p+a:ss"); tap("Test the proxy"); check("a SOCKS5 proxy works too", see(", works", 60)); tap("Continue"); check("and opens Google's sign-in", see("Sign in", 120) and leaks() == 0)
+fill("10.0.2.2:8889:client:p+a:ss"); tap('Test the proxy"'); check("a SOCKS5 proxy works too", see(", works", 60)); tap("Continue"); check("and opens Google's sign-in", see("Sign in", 120) and leaks() == 0)
 log = adb("logcat", "-d", "-s", "AndroidRuntime:E"); check("no crash", "Process: com.naimat" not in log)
 print("PHONE OK")
