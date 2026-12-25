@@ -389,11 +389,13 @@ IDS = list(CLIPS)
 have = lambda n: f"S.entries.some(e=>e.title.startsWith('Clip {n} '))"
 # Opening the site by hand ends the rest that followed the refusal above.
 ui.js("app.look('instagram')"); time.sleep(4)
-for _ in range(6):
-    subprocess.run(["adb", "shell", "uiautomator dump /sdcard/ui.xml"], capture_output=True)
-    m = re.search(r'text="Done"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', adb("shell", "cat", "/sdcard/ui.xml"))
-    if not m: break
-    x1, y1, x2, y2 = map(int, m.groups()); adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(3)
+for _ in range(15):
+    subprocess.run(["adb", "shell", "rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml"], capture_output=True)
+    m = re.search(r'text="Done"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', subprocess.run(["adb", "shell", "cat", "/sdcard/ui.xml"], capture_output=True, text=True).stdout)
+    if m:
+        x1, y1, x2, y2 = map(int, m.groups()); adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(3)
+    if not ui.js("document.hidden"): break
+    time.sleep(1)
 adb("install", APK.replace("debug/", "").rsplit("/", 1)[0] + "/face-copy.apk")
 ui.js("tab('home')"); time.sleep(0.7); shot("9-home-empty")
 ui.js("edit('')"); time.sleep(1)
@@ -476,7 +478,7 @@ if adb("shell", "getprop", "ro.build.version.sdk").strip() == "31":
     time.sleep(35); subprocess.run(["adb", "shell", "wm", "dismiss-keyguard"]); adb("logcat", "-G", "8M"); adb("logcat", "-c")
     start(); ui = Page("app.multiface.local"); until("after a restart of the phone the helper is there again", "typeof S!=='undefined'&&S.helper===true&&S.paused===true&&S.line[0]?.why==='Wanted now'", 90)
     ui.js("app.pause(false)"); until("and the post that waited is made", "S.done[0]?.state==='shared'&&S.done[0].title.startsWith('Clip 3 ')", 180)
-    print("     ", [x for x in log("FaceCopy").splitlines() if "opened" in x or "SHARED" in x])
+    print("     ", [x for x in (log("FaceCopy") + log("MultiFacePost")).splitlines() if any(w in x for w in ("opened", "SHARED", "Pressed", "Touched", "Stuck", "Result"))])
     check("once", shared_() == 1); shot("20-after")
 ui.js("setIt('autopilot','0')"); time.sleep(1)
 

@@ -363,6 +363,7 @@ public final class Poster extends AccessibilityService {
     }
     tries++;
     steps = new Steps(job.page(), job.caption());
+    refused = "";
     screen = "";
     pressed = 0;
     moved = SystemClock.uptimeMillis();
@@ -486,27 +487,61 @@ public final class Poster extends AccessibilityService {
     press(n, m.say());
   }
 
+  private String refused = "";
+
+  /**
+   * Presses a button through Android, not by its place. A slow phone may press and still answer
+   * "no", so a finger's touch follows only when the button was refused before and is, looked at
+   * anew, still the same one at the same place. Share now is never pressed a second time.
+   */
   private void press(AccessibilityNodeInfo n, String why) {
-    AccessibilityNodeInfo p = n;
-    for (int i = 0; p != null && i < 6; i++, p = p.getParent()) {
-      if (p.isClickable() && p.isEnabled()) {
+    boolean share = steps != null && steps.shared;
+    Rect was = new Rect();
+    n.getBoundsInScreen(was);
+    String name = text(n.getText()) + text(n.getContentDescription());
+    boolean asked = false;
+    if (!refused.equals(why)) {
+      AccessibilityNodeInfo p = n;
+      for (int i = 0; p != null && i < 6; i++, p = p.getParent()) {
+        if (!p.isClickable() || !p.isEnabled()) continue;
+        asked = true;
         boolean ok = p.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         Report.line("Pressed: " + why + ", " + ok);
         if (ok) return;
+        break;
       }
     }
-    Rect r = new Rect();
-    n.getBoundsInScreen(r);
+    if (asked) {
+      refused = why;
+      return;
+    }
+    refused = "";
+    Rect now = new Rect();
+    if (!n.refresh() || !n.isVisibleToUser() || !name.equals(text(n.getText()) + text(n.getContentDescription()))) return;
+    n.getBoundsInScreen(now);
+    if (!now.equals(was) || !share && atShare(now)) return;
     Path at = new Path();
-    at.moveTo(Math.max(1, r.exactCenterX()), Math.max(1, r.exactCenterY()));
+    at.moveTo(Math.max(1, now.exactCenterX()), Math.max(1, now.exactCenterY()));
     dispatchGesture(
         new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(at, 0, 60)).build(), null, null);
     Report.line("Touched: " + why);
   }
 
+  /** Whether "Share now" lies there on the screen of this very moment. */
+  private boolean atShare(Rect r) {
+    for (Steps.Item i : read()) if (i.is("Share now") && i.bottom() > r.top && i.top() < r.bottom) return true;
+    return false;
+  }
+
   /** An unknown screen: the app is closed and opened again, never after Share now. */
   private void again() {
     picture("stuck-" + tries);
+    if (steps.lastPage && !Steps.lastPage(read())) {
+      // It was at Share now, and that page went away: it may have been posted, so it is not opened again.
+      pilot().pressed(job.no());
+      end("Look at the Page", "Facebook closed its last page by itself. It may be posted.");
+      return;
+    }
     Report.line("Stuck at: " + said);
     if (tries >= 2) {
       end("Did not work", "Stopped twice at: " + said + ". Nothing was posted.");

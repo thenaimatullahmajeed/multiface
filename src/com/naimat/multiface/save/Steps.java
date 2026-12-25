@@ -33,6 +33,8 @@ final class Steps {
   private final String caption;
   boolean pageSeen;
   boolean shared;
+  /** The page with Share now was reached. */
+  boolean lastPage;
   private int pageMisses;
 
   Steps(String page, String caption) {
@@ -78,12 +80,19 @@ final class Steps {
 
   Move next(List<Item> all) {
     if (shared) return after(all);
-    if (find(all, "Reel Settings", "Post settings", "Share now") >= 0) return settings(all);
+    if (lastPage(all)) {
+      lastPage = true;
+      return settings(all);
+    }
     if (find(all, "Add text") >= 0 && edit(all) >= 0) return text(all);
     if (find(all, "New post", "Create post") >= 0) return compose(all);
     // Asked last: a caption may well speak of such things.
     if (signedOut(all)) return new Move(Do.SIGNED_OUT, -1, "Facebook asks to sign in or to confirm the account");
     return new Move(Do.WAIT, -1, "");
+  }
+
+  static boolean lastPage(List<Item> all) {
+    return find(all, "Reel Settings", "Post settings", "Share now") >= 0;
   }
 
   private Move compose(List<Item> all) {
