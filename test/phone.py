@@ -223,6 +223,13 @@ def check(what, ok):
         shot("failed")
         print(adb("logcat", "-d", "-s", "MultiFaceSave:*", "AndroidRuntime:*", "chromium:*")[-6000:])
         print(ui.js("JSON.stringify(S)"), seen[-15:])
+        print("TOAST", ui.js("$('toast').textContent"), "HIDDEN", ui.js("document.hidden"), "OPEN", ui.js("open"), "PAUSE", re.findall(r'"(?:pause|refusals|stopped)":\{[^}]*\}', subprocess.run(["adb", "shell", "run-as", APP, "cat", "files/data.json"], capture_output=True, text=True).stdout), "FEED", subprocess.run(["adb", "shell", "run-as", APP, "cat", "files/feed.json"], capture_output=True, text=True).stdout[:600])
+        sh = lambda c: subprocess.run(["adb", "shell", c], capture_output=True, text=True).stdout
+        subprocess.run(["adb", "root"], capture_output=True); time.sleep(4)
+        sh(f"kill -3 $(pidof {APP})"); time.sleep(3)
+        t = sh("cat $(ls -t /data/anr/* | head -1)")
+        i = t.find('"main" prio')
+        print("MAIN", t[i:i + 3500], "PROCS", sh(f"pidof {APP}"), sh("dumpsys activity top | grep -i 'ACTIVITY.*multiface'"))
         raise SystemExit(1)
 
 
@@ -334,7 +341,8 @@ ui.js(f"app.copy('Dekho https://www.instagram.com/p/{REEL}/')")
 time.sleep(9)
 adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity"); time.sleep(1)
 print("     ", [x.strip() for x in adb("shell", "dumpsys", "window").splitlines() if "mCurrentFocus" in x])
-ui.js("app.paste()")
+ui.js("app.paste()"); time.sleep(5)
+if not ui.js(state("duplicate")): print("     ", ui.js("$('toast').textContent")); ui.js(f"app.copy('Dekho https://www.instagram.com/p/{REEL}/')"); time.sleep(9); ui.js("app.paste()")
 until("the arrow takes the copied link and reminds of the first download", state("duplicate"))
 time.sleep(0.5)
 shot("6-reminder")
