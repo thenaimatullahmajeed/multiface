@@ -3,7 +3,7 @@ plugins { id "com.android.application" version "9.1.0" }
 android {
   namespace "com.naimat.studio"
   compileSdk 37
-  defaultConfig { minSdk 26; targetSdk 34; versionCode 3; versionName "0.3" }
+  defaultConfig { minSdk 26; targetSdk 34; versionCode 4; versionName "0.4" }
   flavorDimensions = ["office", "phone"]
   // One app, installed once for every office: its own icon, its own sign-in.
   productFlavors {

@@ -1,7 +1,7 @@
 """The app on a real Android: Google's sign-in opens, a shared video goes into
 the page without a touch, and so does one chosen by hand. The page here is a
 small copy of Studio's upload window that sends back the file it was given."""
-import base64, hashlib, http.server, re, socket, subprocess, threading, time
+import base64, json, hashlib, http.server, re, socket, subprocess, threading, time
 from pathlib import Path
 
 SHOTS = Path("shots"); SHOTS.mkdir(exist_ok=True)
@@ -19,16 +19,41 @@ setTimeout(() => {
 }, 2500);
 </script>"""
 got = []
+done = []
+# The parts and names of Studio's upload window that the app relies on.
+FORM = """<style>.hide{display:none}#textbox{min-height:30px;border:1px solid;white-space:pre-wrap}</style><h1>Studio copy</h1><script>
+const mode = location.pathname.split("-")[1].split("/")[0];
+setTimeout(() => { document.body.insertAdjacentHTML("beforeend", '<ytcp-uploads-file-picker style="display:block;position:fixed;left:30px;top:60px;right:30px;height:900px;background:#eee"><input type=file hidden><button id=select-files-button style="position:absolute;top:420px;left:40%;padding:12px 20px">Select files</button></ytcp-uploads-file-picker>');
+  const p = document.querySelector("ytcp-uploads-file-picker"), i = p.querySelector("input"); p.querySelector("button").onclick = () => i.click();
+  i.onchange = () => { p.remove(); form(i.files[0].name); }; }, 2000);
+function form(name) {
+  document.body.insertAdjacentHTML("beforeend", `<ytcp-uploads-dialog style="display:block"><div class="error-short"></div>
+  <div id=one><div id=title-textarea><div id=textbox contenteditable>${name}</div></div><div id=description-textarea><div id=textbox contenteditable></div></div>
+  <tp-yt-paper-radio-button name=VIDEO_MADE_FOR_KIDS_MFK role=radio>Yes</tp-yt-paper-radio-button><tp-yt-paper-radio-button name=VIDEO_MADE_FOR_KIDS_NOT_MFK role=radio>No</tp-yt-paper-radio-button></div>
+  <div id=three class=hide><tp-yt-paper-radio-button name=PRIVATE role=radio>Private</tp-yt-paper-radio-button><tp-yt-paper-radio-button name=PUBLIC role=radio>Public</tp-yt-paper-radio-button></div>
+  <ytcp-video-upload-progress style="display:block"><span class="progress-label">Uploading 5%</span></ytcp-video-upload-progress><ytcp-button id=next-button>Next</ytcp-button><ytcp-button id=done-button class=hide>Publish</ytcp-button></ytcp-uploads-dialog>`);
+  const q = (s) => document.querySelector(s), kids = () => q("#one [aria-checked=true]"); let n = 0;
+  document.querySelectorAll("tp-yt-paper-radio-button").forEach((x) => (x.onclick = () => { x.parentNode.querySelectorAll("tp-yt-paper-radio-button").forEach((y) => y.setAttribute("aria-checked", y === x)); }));
+  q("#next-button").onclick = () => { if (!kids()) return; if (++n >= 3) { for (const s of ["#one", "#next-button"]) q(s).className = "hide"; for (const s of ["#three", "#done-button"]) q(s).className = ""; } };
+  const say = ["Uploading 40% ... 1 minute left", "Upload complete ... Processing will begin shortly", "Running checks. 2 minutes left", mode === "copyright" ? "Checks complete. Copyright claim found." : "Checks complete. No issues found."];
+  if (mode === "limit") setTimeout(() => (q(".error-short").textContent = "Daily upload limit reached"), 3000);
+  else say.forEach((s, k) => setTimeout(() => (q(".progress-label").textContent = s), 6000 * (k + 1)));
+  q("#done-button").onclick = () => { fetch("/done", { method: "POST", body: JSON.stringify({ title: q("#title-textarea #textbox").textContent, description: q("#description-textarea #textbox").textContent, kids: kids().getAttribute("name").split("KIDS_")[1], seen: q("#three [aria-checked=true]")?.getAttribute("name"), at: q(".progress-label").textContent }) });
+    q("ytcp-uploads-dialog").remove(); document.body.insertAdjacentHTML("beforeend", "<ytcp-video-share-dialog style='display:block'><b>Video published</b></ytcp-video-share-dialog>"); };
+}
+</script>"""
 
 
 class Site(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
     def do_GET(self):
-        self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(PAGE)
+        self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(("<!doctype html><title>Studio</title><body>" + FORM).encode() if "studio-" in self.path else PAGE)
 
     def do_POST(self):
-        b = self.rfile.read(int(self.headers["Content-Length"])); got.append((self.path, len(b), hashlib.sha256(b).hexdigest()))
+        b = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/done": done.append(json.loads(b))
+        else: got.append((self.path, len(b), hashlib.sha256(b).hexdigest()))
         self.send_response(200); self.end_headers()
 
 
@@ -81,7 +106,8 @@ adb("push", "Office clip.mp4", "/sdcard/Movies/Office clip.mp4")
 adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary", ok=False); time.sleep(4)
 row = adb("shell", "content", "query", "--uri", "content://media/external/video/media", "--projection", "_id:_display_name"); print(row)
 uri = "content://media/external/video/media/" + re.search(r"_id=(\d+), _display_name=Office clip", row)[1]
-send = ("shell", "am", "start", "-W", "-n", f"{APP}1/com.naimat.studio.MainActivity", "-a", "android.intent.action.SEND", "-t", "video/mp4", "--eu", "android.intent.extra.STREAM", uri)
+grant = ("-d", uri, "--grant-read-uri-permission")
+send = ("shell", "am", "start", "-W", "-n", f"{APP}1/com.naimat.studio.MainActivity", "-a", "android.intent.action.SEND", *grant, "-t", "video/mp4", "--eu", "android.intent.extra.STREAM", uri)
 
 adb("shell", "am", "force-stop", APP + "1")
 adb(*send, "--es", "check", "http://10.0.2.2:8000")
@@ -97,6 +123,23 @@ check("no video shared: nothing is pressed", len(got) == 2); shot("byhand")
 check("the page's own button is there", tap("Select files"))
 check("the phone's file list opens", tap("Office clip"))
 check("a video chosen by hand goes in", wait(3) and got[2][2] == want); shot("chosen")
+
+# ---- filled in and published by itself, in a copy of Studio's upload pages
+def order(mode, wait_for, secs=90):
+    adb("shell", "am", "force-stop", APP + "1"); adb("logcat", "-c")
+    adb("shell", " ".join(["am start -W -n", f"{APP}1/com.naimat.studio.MainActivity", "-a android.intent.action.SEND -d", uri, "--grant-read-uri-permission -t video/mp4 --eu android.intent.extra.STREAM", uri,
+        "--es check http://10.0.2.2:8000/studio-" + mode, "--es title 'Entrance lighting ideas'", "--es description 'Warm step lights #lighting'"]))
+    end = time.time() + secs
+    while time.time() < end:
+        o = adb("logcat", "-d", "-v", "raw", "-s", "Studio:I"); m = re.search(r"(shared|look|failed): .*", o)
+        if m: return m[0], o
+        time.sleep(1)
+    return "nothing", adb("logcat", "-d", "-v", "raw", "-s", "Studio:I")
+r, o = order("ok", 1); print(o); d = done[-1] if done else {}
+check(f"published by itself: {r}", r.startswith("shared") and len(done) == 1)
+check(f"title, description, kids and Public are right: {d}", d.get("title") == "Entrance lighting ideas" and d.get("description") == "Warm step lights #lighting" and d.get("kids") == "NOT_MFK" and d.get("seen") == "PUBLIC" and d.get("at") == "Checks complete. No issues found."); shot("published")
+r, o = order("copyright", 1); check(f"a copyright problem is not published: {r}", r.startswith("failed") and "opyright" in r and len(done) == 1)
+r, o = order("limit", 1); check(f"the daily limit is told: {r}", r.startswith("failed") and "limit" in r and len(done) == 1)
 
 # ---- the proxy, on the build that the office gets
 wanted, seen, up = "Basic " + base64.b64encode(b"client:p+a:ss").decode(), [], True
@@ -153,7 +196,7 @@ check("it came through the proxy", any("google" in h or "youtube" in h for h in 
 up = False
 adb("shell", "am", "force-stop", APP + "3"); adb("shell", "am", "start", "-W", "-n", f"{APP}3/com.naimat.studio.MainActivity")
 check("proxy down: the account is offline", see("this account is offline", 90)); check(f"still nothing around it: {leaks()} packets", leaks() == 0)
-adb("shell", "am", "start", "-W", "-n", f"{APP}3/com.naimat.studio.MainActivity", "-a", "android.intent.action.SEND", "-t", "video/mp4", "--eu", "android.intent.extra.STREAM", uri); time.sleep(15)
+adb("shell", "am", "start", "-W", "-n", f"{APP}3/com.naimat.studio.MainActivity", "-a", "android.intent.action.SEND", *grant, "-t", "video/mp4", "--eu", "android.intent.extra.STREAM", uri); time.sleep(15)
 check("a shared video does not open a way out", leaks() == 0 and "Sign in" not in words())
 up = True; tap("Try again"); check("proxy back: it opens again", see("Sign in", 120) and leaks() == 0)
 adb("shell", "pm", "clear", APP + "3"); adb("shell", "am", "start", "-W", "-n", f"{APP}3/com.naimat.studio.MainActivity"); see("Which internet"); tap("Proxy only"); time.sleep(1)

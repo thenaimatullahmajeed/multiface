@@ -2,9 +2,11 @@ package com.naimat.studio;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -20,6 +22,7 @@ import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
@@ -87,6 +90,11 @@ public final class MainActivity extends Activity {
   /** That video, copied to where the page may read it; null until then. */
   private File video;
   private WebExtension.Port port;
+  /** What MultiFace wants done with the shared video; null when a member does the rest. */
+  private JSONObject auto;
+  private PendingIntent reply;
+  /** The upload window is being filled in; the page must not be opened again now. */
+  private boolean filling;
   private long pressed;
   private final Handler main = new Handler(Looper.getMainLooper());
   private final ExecutorService work = Executors.newSingleThreadExecutor();
@@ -305,12 +313,27 @@ public final class MainActivity extends Activity {
     if (session != null && take(i) && ready()) go(UPLOAD);
   }
 
-  /** A video shared from MultiFace Save or the Gallery. */
+  /** A video shared from MultiFace or the Gallery. */
   private boolean take(Intent i) {
+    if ("com.naimat.studio.STOP".equals(i.getAction())) {
+      if (auto != null) {
+        ended();
+        waiting = false;
+        look(false);
+        say("Stopped. The video may be a draft under Videos.");
+      }
+      return false;
+    }
     if (!Intent.ACTION_SEND.equals(i.getAction())) return false;
     Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
     if (u == null) return false;
     int mine = ++turn;
+    ended();
+    auto = orders(i);
+    if (auto != null) {
+      getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+      main.postDelayed(slow, 6 * 60_000);
+    }
     waiting = true;
     video = null;
     say("Getting the video ready for " + office() + "...");
@@ -320,6 +343,7 @@ public final class MainActivity extends Activity {
           if (mine != turn) return;
           if (f == null) {
             waiting = false;
+            tell("failed", "The video could not be read");
             say("This video could not be read. Share it again.");
             return;
           }
@@ -389,6 +413,72 @@ public final class MainActivity extends Activity {
     look(false);
     say("The video is in. Keep this app open until the upload is finished.");
     a.complete(p.confirm(this, Uri.fromFile(f)));
+    if (auto == null) return;
+    main.removeCallbacks(slow);
+    filling = true;
+    fill();
+  }
+
+  // ------------------------------------------------ publishing by itself
+
+  private final Runnable slow = () -> tell("failed", "Studio did not take the video. Is this Studio signed in?");
+
+  /** Only MultiFace itself, known by its signature, can ask for this. */
+  private JSONObject orders(Intent i) {
+    PendingIntent p = i.getParcelableExtra("reply");
+    boolean ours = p != null && "com.naimat.multiface.save".equals(p.getCreatorPackage())
+        && getPackageManager().checkSignatures(getPackageName(), p.getCreatorPackage()) == PackageManager.SIGNATURE_MATCH;
+    if (!ours && !(BuildConfig.DEBUG && i.hasExtra("title"))) return null;
+    reply = p;
+    try {
+      // Studio takes 100 letters in a title, 5000 in a description, and no < or >.
+      String title = cut(String.valueOf(i.getStringExtra("title")).replaceAll("[<>\\s]+", " ").trim(), 100);
+      String more = cut(String.valueOf(i.getStringExtra("description")).replaceAll("[<>]", "").trim(), 4900);
+      return new JSONObject().put("title", title).put("description", more).put("kids", i.getBooleanExtra("kids", false));
+    } catch (JSONException e) {
+      return null;
+    }
+  }
+
+  private static String cut(String s, int most) {
+    if (s.length() <= most) return s;
+    int at = s.lastIndexOf(' ', most);
+    return s.substring(0, at > most / 2 ? at : Character.isHighSurrogate(s.charAt(most - 1)) ? most - 1 : most).trim();
+  }
+
+  private void fill() {
+    if (port == null || auto == null) return;
+    try {
+      port.postMessage(new JSONObject().put("publish", auto));
+    } catch (JSONException e) {
+      Log.w("Studio", "fill", e);
+    }
+  }
+
+  /** Tells MultiFace how far it is, or how it ended. */
+  private void tell(String state, String text) {
+    if (auto == null) return;
+    Log.i("Studio", state + ": " + text);
+    say(text);
+    if (reply != null) {
+      try {
+        reply.send(this, 0, new Intent().putExtra("state", state).putExtra("text", text));
+      } catch (PendingIntent.CanceledException e) {
+        Log.w("Studio", "reply", e);
+      }
+    }
+    if (state.matches("shared|look|failed")) {
+      waiting = false;
+      ended();
+    }
+  }
+
+  private void ended() {
+    main.removeCallbacks(slow);
+    auto = null;
+    reply = null;
+    filling = false;
+    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   }
 
   /** Asks the page where its "Select files" button is, or to stop looking. */
@@ -424,11 +514,15 @@ public final class MainActivity extends Activity {
       port = p;
       p.setDelegate(this);
       if (waiting && video != null) look(true);
+      // The page was loaded anew in the middle: what it did last is not known.
+      else if (filling) tell("look", "Studio opened its page again during the upload");
     }
 
     @Override
     public void onPortMessage(Object m, WebExtension.Port p) {
-      if (p == port && m instanceof JSONObject o) press((float) o.optDouble("x", -1), (float) o.optDouble("y", -1));
+      if (p != port || !(m instanceof JSONObject o)) return;
+      if (o.has("state")) tell(o.optString("state"), o.optString("text"));
+      else press((float) o.optDouble("x", -1), (float) o.optDouble("y", -1));
     }
 
     @Override
