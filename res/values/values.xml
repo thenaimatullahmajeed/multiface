@@ -10,4 +10,5 @@
     <item name="android:windowLightNavigationBar">true</item>
     <item name="android:colorAccent">#4B32C9</item>
   </style>
+  <string name="why">Fills in the caption and presses the buttons in the Facebook app that you chose, only while a post is running.</string>
 </resources>
