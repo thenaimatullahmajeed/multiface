@@ -178,6 +178,7 @@ class Page:
     """One of the app's two web pages, through Chrome's own debugging."""
 
     def __init__(self, part):
+        self.part = part
         for _ in range(60):
             try:
                 pid = adb("shell", "pidof", APP).strip()
@@ -195,8 +196,13 @@ class Page:
         try:
             return self.ask(code)
         except (websocket.WebSocketException, OSError) as e:
-            # The app is gone: the phone's log says who ended it.
+            # A fresh phone may draw the app anew once; if the app is still there, it is asked again.
             time.sleep(2)
+            if "FATAL" not in adb("logcat", "-d", "-s", "AndroidRuntime:E") and not getattr(self, "again", 0) and subprocess.run(["adb", "shell", "pidof", APP], capture_output=True).stdout.strip():
+                self.__init__(self.part)
+                self.again = 1
+                time.sleep(2)
+                return self.js(code)
             log = adb("logcat", "-d", "-b", "main,system,crash", "-t", "4000").splitlines()
             print("\n".join(x for x in log if APP in x or any(w in x for w in ("FATAL", "AndroidRuntime", "Process ", "Killing", "DEBUG  ", "lowmemory", "providers.media")))[-9000:])
             raise SystemExit(f"FAIL the app went away at {code}: {e}")
@@ -379,9 +385,12 @@ def register(): return adb("shell", "run-as", APP, "cat", "files/register.log")
 IDS = list(CLIPS)
 have = lambda n: f"S.entries.some(e=>e.title.startsWith('Clip {n} '))"
 # Opening the site by hand ends the rest that followed the refusal above.
-ui.js("app.look('instagram')"); time.sleep(4); adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
-x1, y1, x2, y2 = map(int, re.search(r'text="Done"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', adb("shell", "cat", "/sdcard/ui.xml")).groups())
-adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(2)
+ui.js("app.look('instagram')"); time.sleep(4)
+for _ in range(6):
+    subprocess.run(["adb", "shell", "uiautomator dump /sdcard/ui.xml"], capture_output=True)
+    m = re.search(r'text="Done"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', adb("shell", "cat", "/sdcard/ui.xml"))
+    if not m: break
+    x1, y1, x2, y2 = map(int, m.groups()); adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(3)
 adb("install", APK.replace("debug/", "").rsplit("/", 1)[0] + "/face-copy.apk")
 ui.js("tab('home')"); time.sleep(0.7); shot("9-home-empty")
 ui.js("edit('')"); time.sleep(1)
