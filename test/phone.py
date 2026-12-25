@@ -398,12 +398,8 @@ have = lambda n: f"S.entries.some(e=>e.title.startsWith('Clip {n} '))"
 # Opening the site by hand ends the rest that followed the refusal above.
 ui.js("app.look('instagram')"); time.sleep(4)
 for _ in range(15):
-    subprocess.run(["adb", "shell", "rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml"], capture_output=True)
-    m = re.search(r'text="Done"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', subprocess.run(["adb", "shell", "cat", "/sdcard/ui.xml"], capture_output=True, text=True).stdout)
-    if m:
-        x1, y1, x2, y2 = map(int, m.groups()); adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(3)
-    if not ui.js("document.hidden"): break
-    time.sleep(1)
+    if not re.search(r'"pause":\{"instagram"', adb("shell", "run-as", APP, "cat", "files/data.json")): break
+    adb("shell", "input", "keyevent", "4"); time.sleep(2)
 adb("install", APK.replace("debug/", "").rsplit("/", 1)[0] + "/face-copy.apk")
 ui.js("tab('home')"); time.sleep(0.7); shot("9-home-empty")
 ui.js("edit('')"); time.sleep(1)
