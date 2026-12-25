@@ -534,6 +534,8 @@ was = {"entries": [old(4, "instagram:officetwo"), old(5, "instagram:officebrand"
 adb("shell", "settings", "put", "secure", "accessibility_enabled", "0"); time.sleep(2)
 start(); ui = Page("app.multiface.local")
 until("nothing of it is in the line before it was checked", "typeof S!=='undefined'&&S.offices?.length===2&&S.aside.length===2&&!S.line.some(r=>/^v/.test(r.id))")
+if not ui.js("S.signed.instagram"):
+    ui.js("app.signIn('instagram')"); until("signed in again", "S.signed.instagram", 60); time.sleep(3)
 until("then each video is with its own office", "S.line.some(r=>r.id==='v4'&&r.office==='a')&&S.line.some(r=>r.id==='v5'&&r.office==='a')&&!S.aside.length", 120)
 crash = adb("logcat", "-d", "-s", "AndroidRuntime:E")
 check("no crash", "FATAL" not in crash)
