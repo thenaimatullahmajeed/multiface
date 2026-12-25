@@ -807,6 +807,11 @@ public final class MainActivity extends Activity {
 
     @Override
     public GeckoResult<PromptResponse> onBeforeUnloadPrompt(GeckoSession s, BeforeUnloadPrompt p) {
+      if (auto != null) {
+        // Another upload is still running here: it is not cut off, this video comes later.
+        tell("failed", "Another upload is still running in this Studio");
+        return GeckoResult.fromValue(p.confirm(AllowOrDeny.DENY));
+      }
       GeckoResult<PromptResponse> r = new GeckoResult<>();
       new AlertDialog.Builder(MainActivity.this)
           .setMessage("Leave this page? An upload that is still running stops.")
