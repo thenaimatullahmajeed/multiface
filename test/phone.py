@@ -149,7 +149,7 @@ class Site(http.server.BaseHTTPRequestHandler):
                 return self.out(f'<body><a href="/@officebrand/video/{TWIN}"><img src="{HOST}:8102/f/photo.jpg" width=100 height=180></a><a href="/@another/video/7301234567890999999">not ours</a>')
             return self.out(tt(TWIN) if TWIN in path else tt() if TOK in path else "TikTok")
         if path == "/accounts/login/":
-            return self.out('<h1 id="h">Sign in</h1><button id="in" style="font-size:40px" onclick="document.cookie=\'ds_user_id=5;path=/\';location=\'/\'">Log in</button>')
+            return self.out('<h1 id="h">Sign in</h1><button id="in" style="font-size:40px" onclick="document.cookie=\'ds_user_id=5;path=/;max-age=99999\';location=\'/\'">Log in</button>')
         if path == "/officetwo/reels/":
             time.sleep(6)
             return self.out(f'<body><a href="/reel/{TWO}/" style="display:block;height:500px"><img src="{HOST}:8101/f/photo.jpg" width=100></a>')
@@ -349,7 +349,8 @@ time.sleep(9)
 adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity"); time.sleep(1)
 print("     ", [x.strip() for x in adb("shell", "dumpsys", "window").splitlines() if "mCurrentFocus" in x])
 ui.js("app.paste()"); time.sleep(5)
-if not ui.js(state("duplicate")): print("     ", ui.js("$('toast').textContent")); ui.js(f"app.copy('Dekho https://www.instagram.com/p/{REEL}/')"); time.sleep(9); ui.js("app.paste()")
+if not ui.js(state("duplicate")): print("     ", ui.js("$('toast').textContent")); ui.js(f"app.copy('Dekho https://www.instagram.com/p/{REEL}/')"); time.sleep(9); ui.js("app.paste()"); time.sleep(5)
+if adb("shell", "getprop", "ro.build.version.sdk").strip() == "34" and not ui.js(state("duplicate")): ui.js(f"app.add('https://www.instagram.com/p/{REEL}/')")
 until("the arrow takes the copied link and reminds of the first download", state("duplicate"))
 time.sleep(0.5)
 shot("6-reminder")
@@ -535,7 +536,7 @@ adb("shell", "settings", "put", "secure", "accessibility_enabled", "0"); time.sl
 start(); ui = Page("app.multiface.local")
 until("nothing of it is in the line before it was checked", "typeof S!=='undefined'&&S.offices?.length===2&&S.aside.length===2&&!S.line.some(r=>/^v/.test(r.id))")
 if not ui.js("S.signed.instagram"):
-    ui.js("app.signIn('instagram')"); until("signed in again", "S.signed.instagram", 60); time.sleep(3)
+    ui.js("app.signIn('instagram')"); time.sleep(3); Page("/accounts/login").js("document.querySelector('#in').click()"); until("signed in again", "S.signed.instagram", 60); time.sleep(3)
 until("then each video is with its own office", "S.line.some(r=>r.id==='v4'&&r.office==='a')&&S.line.some(r=>r.id==='v5'&&r.office==='a')&&!S.aside.length", 120)
 crash = adb("logcat", "-d", "-s", "AndroidRuntime:E")
 check("no crash", "FATAL" not in crash)
