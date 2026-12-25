@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 W=$(mktemp -d)
 P=src/com/naimat/multiface/save
-javac -d "$W/c" $P/Links.java $P/Captions.java $P/Mp4Cleaner.java $P/ImageCleaner.java $P/Joiner.java test/CoreTest.java
+javac -d "$W/c" $P/Links.java $P/Captions.java $P/Plan.java $P/Mp4Cleaner.java $P/ImageCleaner.java $P/Joiner.java test/CoreTest.java
 run() { java -cp "$W/c" CoreTest "$@"; }
 run text
 

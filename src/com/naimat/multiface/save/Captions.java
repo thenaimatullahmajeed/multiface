@@ -43,7 +43,10 @@ public final class Captions {
     StringBuilder out = new StringBuilder();
     for (String line : (caption == null ? "" : caption).split("\\r?\\n")) {
       StringBuilder kept = new StringBuilder();
-      for (String part : line.split("(?<=[.!?\u061f\u06d4])\\s+")) if (!PROMO.matcher(part).find()) kept.append(part).append(' ');
+      for (String part : line.split("(?<=[.!?\u061f\u06d4])\\s+")) {
+        if (!PROMO.matcher(part).find()) kept.append(part).append(' ');
+        else for (String w : part.split("\\s+")) if (w.startsWith("#")) kept.append(w).append(' ');
+      }
       String s = REACH.matcher(WITH.matcher(kept).replaceAll(" ")).replaceAll(" ");
       s = s.replaceAll("(?<![\\p{L}\\p{N}_.])@[\\p{L}\\p{N}_.]+", " ");
       s = SOURCE_WORDS.matcher(s).replaceAll(" ");

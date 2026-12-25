@@ -1,4 +1,5 @@
 import com.naimat.multiface.save.Captions;
+import com.naimat.multiface.save.Plan;
 import com.naimat.multiface.save.ImageCleaner;
 import com.naimat.multiface.save.Joiner;
 import com.naimat.multiface.save.Links;
@@ -54,7 +55,27 @@ public class CoreTest {
     String c = "Fully funded scholarship in Turkey 2027! @someone\n\nApply now, link in bio #Turkey #fyp #turkey #study";
     is("title", Captions.title(c, 90), "Fully funded scholarship in Turkey 2027!");
     is("hashtags", Captions.hashtags(c), List.of("#Turkey", "#study"));
-    is("description", Captions.description(c), "Fully funded scholarship in Turkey 2027!\n\nApply now,");
+    is("description", Captions.description(c), "Fully funded scholarship in Turkey 2027!");
+    String promo = "Warm lights for your stairs. DM for price! In collab with @lightco & @brand.pk\nFollow us for more #homedecor\nCall +92 300 1234567 www.shop.com";
+    is("no shop, no handle, no number", Captions.clean(promo), "Warm lights for your stairs.\n#homedecor");
+    is("it was dirty", Captions.dirty(promo) && !Captions.dirty(Captions.clean(promo)), true);
+    is("a date is no phone number", Captions.dirty("Apply before 20 February 2027, 100 seats"), false);
+    is("paid stays paid", Captions.paid("New lamp #ad") && !Captions.paid("#adventure"), true);
+    long now = 1798200000000L;
+    is("an address tells the day", new java.util.Date(Plan.posted("tiktok:7301234567890123456")).getTime() / 86400000, 19675L);
+    java.util.List<Plan.Place> all = new java.util.ArrayList<>();
+    for (int i = 0; i < 60; i++) all.add(new Plan.Place("p" + i, java.util.Collections.nCopies(14, "v"), 2, 0, 0, 0, false, i % 2 == 0 ? 240000 : 660000));
+    long end = 0;
+    int first = 0;
+    java.util.Map<String, Long> last = new java.util.HashMap<>();
+    for (Plan.Slot s : Plan.forecast(all, now, 900)) {
+      if (s.at() < end || last.containsKey(s.key()) && s.at() - last.get(s.key()) < Plan.REST) throw new AssertionError("posts too close");
+      end = s.at() + 240000;
+      last.put(s.key(), s.at());
+      if (s.at() < Plan.tomorrow(now)) first++;
+    }
+    is("60 places, 14 videos each: all find a time", last.size(), 60);
+    is("missed: at most one more day", Plan.owed(2, 0, 0, 5, false) + Plan.owed(2, 0, 1, 1, false) * 10 + Plan.owed(2, 2, 2, 1, true) * 100, 12);
     is("urdu tag", Captions.tags(List.of("#اسکالرشپ", "a b!"), 5), List.of("#اسکالرشپ", "#ab"));
     is("cut at a word", Captions.title("one two three four five", 12), "one two");
     is("empty", Captions.title("", 90), "");
