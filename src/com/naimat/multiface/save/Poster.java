@@ -80,6 +80,7 @@ public final class Poster extends AccessibilityService {
     m.createNotificationChannel(new NotificationChannel(CHANNEL, "Posts", NotificationManager.IMPORTANCE_HIGH));
     getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(net, main);
     carryOn();
+    Engine.get(this).changed();
   }
 
   /** After the phone or the app started again: goes on with the post that was open. */
@@ -214,6 +215,7 @@ public final class Poster extends AccessibilityService {
     me = null;
     clocks.removeCallbacksAndMessages(null);
     getSystemService(ConnectivityManager.class).unregisterNetworkCallback(net);
+    Engine.get(this).changed();
     super.onDestroy();
   }
 
