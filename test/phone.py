@@ -308,6 +308,8 @@ subprocess.run(["adb", "uninstall", APP], capture_output=True)
 # Play services updates itself on a fresh phone, and Android then ends every
 # app whose web page used its fonts.
 adb("shell", "pm", "disable-user", "--user", "0", "com.google.android.gms")
+# A slow phone's own "not responding" boxes would cover the app.
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
 adb("install", "-g", APK)
 adb("logcat", "-c")
 start()
@@ -540,7 +542,8 @@ time.sleep(3); check("also out of the Gallery", saved() == [])
 file = lambda f: adb("shell", "run-as", APP, "cat", "files/" + f)
 d = json.loads(file("data.json"))
 check("and leaves nothing else but what was posted", ali not in json.dumps({k: v for k, v in d.items() if k != "past"}) and "officebrand" not in file("feed.json") + json.dumps({k: v for k, v in d.items() if k != "past"}) and adb("shell", "run-as", APP, "ls", "files/thumbs").split() == [])
-back_again(); time.sleep(0.6); shot("23-again"); check(f"with the number of its posts, {posted}", ui.js(f"$('ask').textContent.includes('{posted} on Facebook')"))
+back_again(); time.sleep(0.6); shot("23-again"); words = ui.js("$('ask').textContent"); print("     ", words)
+check(f"with the number of its posts, {posted}", posted > 2 and sum(int(x) for x in re.findall(r"(\d+) on Facebook", words)) == posted)
 at = len(seen); press("Continue")
 until("it goes on without asking for old posts", "S.offices.length===2&&S.offices[1].started&&open!=='mark'", 20)
 until("what was not posted comes again", have(7), 200); time.sleep(12)
