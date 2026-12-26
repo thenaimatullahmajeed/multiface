@@ -419,6 +419,10 @@ have = lambda n: f"S.entries.some(e=>e.title.startsWith('Clip {n} '))"
 ui.js("app.look('instagram')"); time.sleep(4)
 for _ in range(15):
     if not re.search(r'"pause":\{"instagram"', adb("shell", "run-as", APP, "cat", "files/data.json")): break
+    if "Not Responding" in adb("shell", "dumpsys", "window"):
+        # The emulator's own launcher hangs and its box takes every key.
+        adb("shell", "am", "force-stop", "com.google.android.apps.nexuslauncher"); time.sleep(2)
+        adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity"); time.sleep(2)
     adb("shell", "input", "keyevent", "4"); time.sleep(2)
 adb("install", APK.replace("debug/", "").rsplit("/", 1)[0] + "/face-copy.apk")
 ui.js("tab('home')"); time.sleep(0.7); shot("9-home-empty")
