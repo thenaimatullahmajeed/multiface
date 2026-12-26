@@ -422,6 +422,7 @@ final class Engine {
             main.post(
                 () -> {
                   if (jobs.contains(j)) done(e, j);
+                  else wipe(e);
                   jobs.remove(j);
                   finish(j, "", "");
                 });
@@ -569,11 +570,18 @@ final class Engine {
     writing.add(id);
     changed();
     String caption = e.optString("caption");
+    JSONObject first = e.optJSONArray("media") == null ? null : e.optJSONArray("media").optJSONObject(0);
+    String film = first != null && first.optString("mime").startsWith("video") ? first.optString("uri") : "";
     writer.execute(
         () -> {
           JSONObject v = null;
           try {
-            v = Net.captions(store.keys(), caption, store.setting("language"), store.setting("style"));
+            if (Captions.wordless(caption)) {
+              // The caption's own emojis, else some that fit the video.
+              String own = Captions.emojis(Captions.clean(caption), 5);
+              if (own.isEmpty()) own = Net.emojis(store.keys(), film.isEmpty() ? null : Gallery.scenes(app, film));
+              v = new JSONObject().put("titles", new JSONArray().put(own)).put("description", "").put("hashtags", new JSONArray()).put("ai", "emoji");
+            } else v = Net.captions(store.keys(), caption, store.setting("language"), store.setting("style"));
           } catch (Exception x) {
             android.util.Log.w("MultiFaceSave", "titles failed", x);
           }
@@ -592,7 +600,7 @@ final class Engine {
             x.put("ai", r == null ? "groq" : r.getString("error"));
             return;
           }
-          x.put("ai", "ok");
+          x.put("ai", r.optString("ai", "ok"));
           if (x.optBoolean("own")) return;
           x.put("titles", r.get("titles"));
           if (!r.getString("description").isEmpty()) x.put("description", r.get("description"));
@@ -695,8 +703,25 @@ final class Engine {
   void delete(String id, boolean gallery) {
     JSONObject e = store.entry(id);
     if (e == null) return;
+    if (gallery) wipe(e);
+    else new File(thumbs(), id + ".jpg").delete();
+    forget(java.util.Set.of(id));
+  }
+
+  /** Several videos with their files. */
+  void deleteAll(List<JSONObject> all) {
+    java.util.Set<String> ids = new java.util.HashSet<>();
+    for (JSONObject e : all) {
+      wipe(e);
+      ids.add(e.optString("id"));
+    }
+    if (!ids.isEmpty()) forget(ids);
+  }
+
+  /** The files of a video: from the Gallery, and its small picture. */
+  private void wipe(JSONObject e) {
     JSONArray media = e.optJSONArray("media");
-    for (int i = 0; gallery && media != null && i < media.length(); i++) {
+    for (int i = 0; media != null && i < media.length(); i++) {
       try {
         Uri at = Uri.parse(media.getJSONObject(i).getString("uri"));
         app.getContentResolver().delete(at, null, null);
@@ -704,17 +729,25 @@ final class Engine {
         android.util.Log.w("MultiFaceSave", "not deleted", x);
       }
     }
-    new File(thumbs(), id + ".jpg").delete();
+    new File(thumbs(), e.optString("id") + ".jpg").delete();
+  }
+
+  private void forget(java.util.Set<String> ids) {
     store.edit(
         d -> {
           JSONArray list = new JSONArray();
           JSONArray old = Store.list(d, "entries");
           for (int i = 0; i < old.length(); i++) {
-            if (!old.getJSONObject(i).optString("id").equals(id)) list.put(old.get(i));
+            if (!ids.contains(old.getJSONObject(i).optString("id"))) list.put(old.get(i));
           }
           d.put("entries", list);
         });
     changed();
+  }
+
+  /** What is on its way from this profile is not wanted any more. */
+  void dropFrom(String source) {
+    for (Job j : new ArrayList<>(jobs)) if (j.source.equals(source)) drop(j.no);
   }
 
   Intent view(String id, int n) throws JSONException {
@@ -782,8 +815,9 @@ final class Engine {
       v.put("keys", keys);
       v.put("settings", Store.map(d, "settings"));
       v.put("signed", new JSONObject().put(Links.IG, signedIn(Links.IG)).put(Links.TT, signedIn(Links.TT)));
+      v.put("version", app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName);
       pilot.view(v);
-    } catch (JSONException e) {
+    } catch (JSONException | android.content.pm.PackageManager.NameNotFoundException e) {
       android.util.Log.w("MultiFaceSave", "view", e);
     }
     return v;

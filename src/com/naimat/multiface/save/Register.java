@@ -95,6 +95,32 @@ final class Register {
     return get(key) != null;
   }
 
+  /** What an office did with every post: `to` of the place, then the mark. */
+  synchronized Map<String, Map<String, Mark>> of(String office) {
+    Map<String, Map<String, Mark>> out = new HashMap<>();
+    marks.forEach((k, m) -> {
+      String[] p = k.split("\\|");
+      if (p.length == 3 && p[1].equals(office) && !m.state.equals(OPEN)) out.computeIfAbsent(p[0], x -> new HashMap<>()).put(p[2], m);
+    });
+    return out;
+  }
+
+  /** Many at once, written in one go. */
+  synchronized void putAll(Map<String, Mark> all) {
+    if (all.isEmpty()) return;
+    StringBuilder b = new StringBuilder(cut ? "\n" : "");
+    all.forEach((k, m) -> b.append(k).append('\t').append(m.state).append('\t').append(m.at).append('\n'));
+    marks.putAll(all);
+    changes++;
+    try (FileOutputStream o = new FileOutputStream(file, true)) {
+      o.write(b.toString().getBytes(StandardCharsets.UTF_8));
+      o.getFD().sync();
+      cut = false;
+    } catch (IOException e) {
+      android.util.Log.e("MultiFaceSave", "register", e);
+    }
+  }
+
   synchronized String text() {
     StringBuilder b = new StringBuilder();
     marks.forEach((k, m) -> b.append(k).append('\t').append(m.state).append('\t').append(m.at).append('\n'));

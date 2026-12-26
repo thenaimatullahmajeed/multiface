@@ -249,11 +249,11 @@ const SAID = {
 };
 const AI = {
   nokey: "Add a Groq key in Settings to get 3 titles. This one is from the caption.",
-  nocaption: "The post has no caption, so Groq has nothing to write from.",
-  limit: "Groq's limit is used up for now. Press New titles later, or add one more key.",
+  emoji: "The post has no caption, so it goes with emojis.",
+  limit: "Groq's limit is used up for now. The app asks again by itself.",
   badkey: "Groq did not accept the key. Check it in Settings.",
-  net: "No internet while writing titles. Press New titles.",
-  groq: "Groq did not answer. Press New titles.",
+  net: "No internet while writing titles. The app asks again by itself.",
+  groq: "Groq did not answer. The app asks again by itself.",
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -598,7 +598,7 @@ function home() {
   const search = S.offices.length > 6
     ? `<input id="find" aria-label="Find an office" placeholder="Find an office" value="${esc(find)}" oninput="search(this.value)">
       <div class="chips" style="margin:0 -14px 10px">${[["", "All"], ["issue", "With an issue"], ["low", "Few videos"]].map(([k, n]) => `<button aria-pressed="${only === k}" onclick="only='${k}';view()">${n}</button>`).join("")}</div>` : "";
-  $("v-home").innerHTML = `<div class="headline"><div><h1>${state[0]}</h1><p>${state[1]}</p></div>${S.offices.length ? `<button class="btn ${S.paused ? "main" : ""}" id="pause" onclick="app.pause(${!S.paused})">${S.paused ? "Resume" : "Pause"}</button>` : ""}</div>
+  $("v-home").innerHTML = `<div class="headline"><div><h1>${state[0]}</h1><p>${state[1]}</p><p id="version">Version ${esc(S.version)}</p></div>${S.offices.length ? `<button class="btn ${S.paused ? "main" : ""}" id="pause" onclick="app.pause(${!S.paused})">${S.paused ? "Resume" : "Pause"}</button>` : ""}</div>
     <div class="auto ${S.auto ? "" : "no"}"><div><b>Autopilot ${S.auto ? "on" : "off"}</b><small>${auto}</small></div>${flip(S.auto, "autopilot()", "Autopilot")}</div>
     ${bad.map(([h, t, b]) => `<div class="alarm"><b>${h}</b><p>${t}</p><div class="row">${b}</div></div>`).join("")}
     ${run ? `<div class="now"><p>Now</p><b>${esc(named(run.office))} on ${TO[run.to]}</b><p>${esc(run.title)}</p><p style="color:#fff;margin-top:8px">${esc(run.text)}</p><div class="row"><button class="btn" onclick="app.stop()">Stop this post</button></div></div>` : ""}
@@ -713,7 +713,7 @@ function account() {
   $("account").innerHTML = `<div class="head"><button class="icon" aria-label="Back" onclick="back()">${icon("back")}</button><span>${draft.id ? esc(draft.name) : "New office"}</span>${draft.id ? `<button class="icon" aria-label="Remove this office" onclick="remove_()">${icon("bin")}</button>` : ""}</div>
     <label for="d-name">Name of the office or client</label><input id="d-name" value="${esc(draft.name)}" onchange="keep()" placeholder="Office 1">
     ${step(1, "Videos come from")}
-    ${draft.sources.map((x, i) => `<div class="item"><div><b>${esc(from(x))}</b></div><button class="icon" aria-label="Remove ${esc(from(x))}" onclick="draft.sources.splice(${i},1);keep()">${icon("x")}</button></div>`).join("")}
+    ${draft.sources.map((x, i) => `<div class="item"><div><b>${esc(from(x))}</b></div><button class="icon" aria-label="Remove ${esc(from(x))}" onclick="unsource(${i})">${icon("x")}</button></div>`).join("")}
     <div class="row" style="margin-top:0"><button class="btn" onclick="source('instagram')">Add Instagram</button><button class="btn" onclick="source('tiktok')">Add TikTok</button></div>
     ${draft.id ? `<div class="row">${draft.sources.length ? `<button class="btn" onclick="marks('${draft.id}')">Old posts</button>` : ""}<button class="btn" onclick="fromPhone()">Add videos from the phone</button></div>` : ""}
     ${step(2, "They go to")}
@@ -723,7 +723,7 @@ function account() {
     <div class="group place"><p>${badge("yt")}<b>YouTube</b></p>${pick("yt", t.yt, "No YouTube")}
     ${draft.yt ? pick("kids", [{ id: "no", name: "Videos are not made for kids" }, { id: "yes", name: "Videos are made for kids" }], "Made for kids? YouTube asks this") + perDay("yt") : t.yt.length ? "" : '<p class="note">Install a Studio and sign in there. It shows up here.</p>'}</div>
     ${step(3, "By itself")}
-    <div class="group"><div class="line"><div><b>Post by itself</b><small>${draft.auto ? "1 to 2 hours between two posts" : "Only the team posts"}</small></div>${flip(draft.auto, "draft.auto=!draft.auto;keep()", "Post by itself")}</div></div>
+    <div class="group"><div class="line"><div><b>Post by itself</b><small>${draft.auto ? "3 hours between two posts" : "Only the team posts"}</small></div>${flip(draft.auto, "draft.auto=!draft.auto;keep()", "Post by itself")}</div></div>
     <label for="d-tail">At the end of every caption, if you like</label><input id="d-tail" value="${esc(draft.tail)}" onchange="keep()" placeholder="The office's own number or page">
     ${draft.auto && need ? `<div class="info"><b>Backup for 7 days: ${need} videos</b><small>Fetched one by one, only while no post is due.</small></div>` : ""}
     <div class="row"><button class="btn main wide" onclick="keep();app.saveOffice(JSON.stringify(draft))">Save</button></div>
@@ -736,7 +736,7 @@ function keep() {
   account();
 }
 function per(to, n) {
-  draft[to + "Day"] = Math.min(20, Math.max(0, (draft[to + "Day"] ?? 2) + n));
+  draft[to + "Day"] = Math.min(8, Math.max(0, (draft[to + "Day"] ?? 2) + n));
   keep();
 }
 function named_(v) {
@@ -771,7 +771,24 @@ function fromPhone() {
   d.showModal();
 }
 function remove_() {
-  box("Remove this office?", "Only from MultiFace. Studio and Facebook stay as they are.", [["Remove", `ask.close();app.dropOffice('${draft.id}');back()`, "bad"], ["Cancel", "ask.close()"]]);
+  box("Remove this office?", "Its videos leave the app and the Gallery, with its line, its numbers and its issues. The app only remembers what was posted, and asks when you add the same account again. Studio and Facebook stay signed in.", [["Remove", `ask.close();app.dropOffice('${draft.id}');back()`, "bad"], ["Cancel", "ask.close()"]]);
+}
+function unsource(i) {
+  const go = `ask.close();draft.sources.splice(${i},1);keep()`;
+  if (!draft.id || !S.offices.find((o) => o.id === draft.id)?.sources.includes(draft.sources[i])) return draft.sources.splice(i, 1), keep();
+  box(`Remove ${esc(from(draft.sources[i]))}?`, "When you press Save, its videos leave the app and the Gallery. The app only remembers what was posted.", [["Remove", go, "bad"], ["Cancel", "ask.close()"]]);
+}
+/** An account that was here before: go on, or all of it once more. */
+function known(list) {
+  const text = list.map((k) => `<b>${esc(from(k.source))}</b>: ${k.fb} on Facebook, ${k.yt} on YouTube`).join("<br>");
+  box("This account was here before", `Posted from it already:<br>${text}`, [["Continue, skip the posted ones", "again('go')", "main"], ["Start from the beginning", "sure_()"], ["Cancel", "ask.close()"]]);
+}
+function sure_() {
+  box("Post everything once more?", "Videos that were posted before are posted again. Choose this only for a new Page or a new channel.", [["Continue, skip the posted ones", "again('go')", "main"], ["Yes, from the beginning", "again('fresh')", "bad"], ["Cancel", "ask.close()"]]);
+}
+function again(how) {
+  $("ask").close();
+  app.saveOffice(JSON.stringify({ ...draft, again: how }));
 }
 function officeSaved(id, started) {
   if (open === "account") back();
@@ -842,7 +859,7 @@ function phone() {
     <div class="line"><div><b>Auto launch</b><small>Allow auto launch and background activity on the app's battery page.</small></div><button class="btn" onclick="app.allow('start')">Open</button></div></div>
     <h2>Testing account</h2><p class="note">Posts are read with this sign-in. Never use an office's own account here.</p><div class="group">${site("instagram")}${site("tiktok")}</div>
     <h2>Space</h2><div class="group" style="padding:14px"><p style="display:flex;justify-content:space-between"><b>Videos ${gb(S.space[0])}</b><span style="color:var(--soft)">${gb(S.space[1])} free</span></p><small style="font-size:14px;color:var(--soft)">Below 5 GB the backup stops, posting goes on.</small></div>
-    <h2>Rules for all offices</h2><div class="group"><div class="line"><div><b>Between two posts</b><small>Same Page or channel</small></div><time>1 to 2 hours</time></div>
+    <h2>Rules for all offices</h2><div class="group"><div class="line"><div><b>Between two posts</b><small>Same Page or channel</small></div><time>3 hours</time></div>
     <div class="line"><div><b>Delete a posted file</b><small>After its last place is certain</small></div><select aria-label="Delete after" style="width:auto;margin:0" onchange="setIt('keep',this.value)">${[2, 3, 4, 7].map((n) => `<option value="${n}" ${String(n) === (v.keep || "3") ? "selected" : ""}>${n} days</option>`).join("")}</select></div></div>
     <h2>Titles and register</h2><div class="group"><button class="line" onclick="show('settings')"><div><b>Groq and language</b><small>${S.keys.length ? many(S.keys.length, "key") : "Add a key, or titles come from the caption"}</small></div>${icon("gear")}</button>
     <div class="line"><div><b>Copy of the register</b><small>Lies in Downloads, MultiFace. After a new installation, take it up again here.</small></div><button class="btn" onclick="app.restore()">Restore</button></div></div>`;

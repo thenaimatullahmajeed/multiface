@@ -115,7 +115,6 @@ final class Net {
   static JSONObject captions(String[] keys, String caption, String language, String style)
       throws Exception {
     if (keys.length == 0) return new JSONObject().put("error", "nokey");
-    if (Captions.clean(caption).isEmpty()) return new JSONObject().put("error", "nocaption");
     String error = "net";
     int again = 1;
     for (int k = 0; k < keys.length; k++) {
@@ -168,17 +167,47 @@ final class Net {
     return new JSONObject().put("error", error);
   }
 
+  /** A few emojis for a video without words, from a look at its scenes; two fires if nobody can tell. */
+  static String emojis(String[] keys, byte[] scenes) {
+    for (String key : scenes == null ? new String[0] : keys) {
+      if (key.isEmpty()) continue;
+      try {
+        String eyes = model(key, "(?i).*(vision|-vl|scout|maverick|qwen3\\.\\d+-\\d+b|muse-spark).*");
+        if (eyes.isEmpty()) continue;
+        JSONArray parts =
+            new JSONArray()
+                .put(new JSONObject().put("type", "text").put("text", "Three scenes of one short video, side by side. Answer with 2 or 3 emojis that fit what it shows. Only emojis, no words."))
+                .put(new JSONObject().put("type", "image_url").put("image_url", new JSONObject().put("url", "data:image/jpeg;base64," + android.util.Base64.encodeToString(scenes, android.util.Base64.NO_WRAP))));
+        JSONObject ask = new JSONObject().put("model", eyes).put("messages", new JSONArray().put(new JSONObject().put("role", "user").put("content", parts)));
+        String said = new JSONObject(json(key, "/chat/completions", ask.toString())).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content");
+        // Some models think aloud first; only what follows is the answer.
+        String e = Captions.emojis(said.substring(said.lastIndexOf("</think>") + 1), 3);
+        if (!e.isEmpty()) return e;
+      } catch (Exception x) {
+        android.util.Log.w("MultiFaceSave", "emojis", x);
+      }
+    }
+    return "\uD83D\uDD25\uD83D\uDD25";
+  }
+
   static String model(String key) throws Exception {
+    String m = model(key, ".*gpt-oss-120b.*", ".*llama.*70b.*", ".*");
+    if (m.isEmpty()) throw new Refused(404);
+    return m;
+  }
+
+  /** The first model of this key that is wanted, "" if there is none. */
+  private static String model(String key, String... wanted) throws Exception {
     JSONArray all = new JSONObject(json(key, "/models", null)).getJSONArray("data");
     List<String> ids = new ArrayList<>();
     for (int i = 0; i < all.length(); i++) {
       String id = all.getJSONObject(i).optString("id");
       if (!id.matches("(?i).*(whisper|tts|guard|orpheus).*")) ids.add(id);
     }
-    for (String want : new String[] {".*gpt-oss-120b.*", ".*llama.*70b.*", ".*"}) {
+    for (String want : wanted) {
       for (String id : ids) if (id.matches(want)) return id;
     }
-    throw new Refused(404);
+    return "";
   }
 
   private static List<String> strings(JSONArray a) {

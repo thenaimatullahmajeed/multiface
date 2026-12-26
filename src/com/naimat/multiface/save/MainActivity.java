@@ -614,6 +614,10 @@ public final class MainActivity extends Activity implements Engine.Screen {
             JSONObject o = new JSONObject(json);
             String wrong = engine.pilot.save(o);
             changed();
+            if (wrong.equals("past")) {
+              run("known(" + engine.pilot.known(o) + ")");
+              return;
+            }
             if (wrong.isEmpty()) run("officeSaved(" + JSONObject.quote(o.optString("id")) + "," + o.optBoolean("started") + ")");
             else toast(wrong);
           });

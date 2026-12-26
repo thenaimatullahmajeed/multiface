@@ -43,6 +43,8 @@ final class Pilot {
   private long sweptAt;
   private long homeAt;
   private long copiedAt;
+  private long wroteAt;
+  private final Map<String, Long> asked = new HashMap<>();
   private int copied = -1;
   /** Accounts whose old posts are being marked; they are read first. */
   private final Set<String> wanted = new java.util.LinkedHashSet<>();
@@ -91,6 +93,11 @@ final class Pilot {
       }
       engine.feed.clear();
       d.put("made", 201);
+    }
+    if (d.optInt("made") < 210) {
+      // Videos without a caption waited for a title; now they get emojis.
+      for (int i = 0; i < entries.length(); i++) if (entries.getJSONObject(i).optString("ai").equals("nocaption")) entries.getJSONObject(i).put("ai", "");
+      d.put("made", 210);
     }
     JSONArray sends = Store.list(d, "sends");
     for (int i = sends.length() - 1; i >= 0; i--) if (!sends.getJSONObject(i).has("post")) sends.remove(i);
@@ -293,6 +300,7 @@ final class Pilot {
     sweep(now);
     keepCopy(now);
     if (!online()) return;
+    rewrite(now);
     if (p != null && p.free() && !engine.opening()) {
       JSONArray force = list(d(), "force");
       if (force.length() > 0) {
@@ -311,6 +319,24 @@ final class Pilot {
       }
     }
     pull(places, now);
+  }
+
+  /** Groq was full or away when a title was due: asked again later, one video at a time, while it is not posted yet. */
+  private void rewrite(long now) {
+    if (now - wroteAt < (testing() ? 5000 : 10 * MINUTE)) return;
+    wroteAt = now;
+    if (list(d(), "keys").length() == 0) return;
+    String best = "";
+    for (JSONObject e : entries()) {
+      if (e.optBoolean("own") || !e.optString("ai").matches("limit|net|groq|nokey") || engine.writing(e.optString("id"))) continue;
+      boolean open = false;
+      for (JSONObject o : offices()) for (String to : PLACES) open |= has(o, e.optString("account")) && !o.optString(to).isEmpty() && !done(o, to, e.optString("post"));
+      String id = e.optString("id");
+      if (open && (best.isEmpty() || asked.getOrDefault(id, 0L) < asked.getOrDefault(best, 0L))) best = id;
+    }
+    if (best.isEmpty()) return;
+    asked.put(best, now);
+    engine.write(best);
   }
 
   private void start(Poster p, String entry, String office, String to, boolean auto) throws JSONException {
@@ -379,9 +405,8 @@ final class Pilot {
     if (s.optString("post").isEmpty()) return;
     if (went) {
       register.put(mark, state.equals("shared") ? Register.SHARED : Register.LOOK);
-      long rest = HOUR + (long) (Math.random() * HOUR);
       place(k, p -> {
-        p.put("done", p.optInt("done") + 1).put("next", now + rest).put("fails", 0).put("front", "");
+        p.put("done", p.optInt("done") + 1).put("next", now + Plan.REST).put("fails", 0).put("front", "");
         if (state.equals("shared")) p.put("kind", "").put("hold", "");
       });
       long took = now - s.optLong("at");
@@ -721,7 +746,7 @@ final class Pilot {
   JSONObject copy() throws JSONException {
     JSONObject s = new JSONObject();
     for (String k : new String[] {"language", "style", "keep", "awake"}) s.put(k, store.setting(k));
-    return new JSONObject().put("multiface", 1).put("offices", list(d(), "offices")).put("accounts", list(d(), "accounts")).put("settings", s).put("register", register.text());
+    return new JSONObject().put("multiface", 1).put("offices", list(d(), "offices")).put("accounts", list(d(), "accounts")).put("past", past()).put("settings", s).put("register", register.text());
   }
 
   /** Lies in Downloads, outside the app, so a new installation can take it up again. */
@@ -780,6 +805,11 @@ final class Pilot {
         for (int i = 0; i < a.length(); i++) known.add(a.optString(i));
         JSONArray b = list(c, "accounts");
         for (int i = 0; i < b.length(); i++) if (known.add(b.optString(i))) a.put(b.optString(i));
+        JSONObject old = c.optJSONObject("past");
+        for (java.util.Iterator<String> i = old == null ? java.util.Collections.emptyIterator() : old.keys(); i.hasNext(); ) {
+          String k = i.next();
+          if (!Store.map(d, "past").has(k)) Store.map(d, "past").put(k, old.get(k));
+        }
         JSONObject s = c.optJSONObject("settings");
         for (String k : new String[] {"language", "style", "keep", "awake"}) if (s != null && !s.optString(k).isEmpty()) Store.map(d, "settings").put(k, s.optString(k));
       });
@@ -791,7 +821,7 @@ final class Pilot {
 
   // ------------------------------------------------------ what a member decides
 
-  /** Keeps an office; the answer is "" or what is missing. One app belongs to one office only. */
+  /** Keeps an office; the answer is "", "past" or what is missing. One app belongs to one office only. */
   String save(JSONObject o) throws JSONException {
     if (o.optString("name").isEmpty()) return "Write a name.";
     if (!o.optString("fb").isEmpty() && o.optString("page").isEmpty()) return "Write the Page name, exactly as Facebook writes it.";
@@ -801,12 +831,19 @@ final class Pilot {
       for (String to : PLACES) if (!o.optString(to).isEmpty() && x.optString(to).equals(o.optString(to))) return "This app already belongs to " + x.optString("name") + ".";
     }
     JSONObject was = office(o.optString("id"));
+    List<String> fresh = new ArrayList<>();
+    List<String> known = new ArrayList<>();
+    for (String s : strings(o, "sources")) if (was == null || !has(was, s)) (past().has(s) ? known : fresh).add(s);
+    String again = o.optString("again");
+    if (!known.isEmpty() && again.isEmpty()) return "past";
+    o.remove("again");
     if (was == null) o.put("id", "o" + Long.toString(System.currentTimeMillis(), 36));
-    else {
-      for (String k : new String[] {"started", "before", "full"}) if (was.has(k)) o.put(k, was.get(k));
-      if (!was.optString("sources").equals(list(o, "sources").toString())) o.put("started", false);
-    }
-    if (list(o, "sources").length() == 0) o.put("started", true);
+    else for (String k : new String[] {"before", "full"}) if (was.has(k)) o.put(k, was.get(k));
+    o.put("started", fresh.isEmpty() && (was == null || was.optBoolean("started") || list(o, "sources").length() == 0));
+    if (was == null && list(o, "sources").length() == 0) o.put("started", true);
+    takeUp(o, was == null, known, again.equals("go"));
+    List<String> left = was == null ? new ArrayList<>() : strings(was, "sources");
+    left.removeAll(strings(o, "sources"));
     store.edit(d -> {
       JSONArray list = Store.list(d, "offices");
       for (int i = 0; i < list.length(); i++) {
@@ -821,20 +858,172 @@ final class Pilot {
       // Another app in this place: its trouble went with the old one, its line stays.
       if (was != null && !was.optString(to).equals(o.optString(to))) release(o.optString("id"), to);
     }
+    if (!left.isEmpty()) clear(was, left);
     return "";
+  }
+
+  private static List<String> strings(JSONObject in, String name) {
+    List<String> out = new ArrayList<>();
+    JSONArray a = list(in, name);
+    for (int i = 0; i < a.length(); i++) out.add(a.optString(i));
+    return out;
+  }
+
+  // ------------------------------------------- profiles that were here before
+
+  /** What was posted from a profile that was removed: by profile, its posts and where they went. */
+  private JSONObject past() {
+    JSONObject p = d().optJSONObject("past");
+    return p == null ? new JSONObject() : p;
+  }
+
+  /** The profiles of this office that were here before, with how much was posted from them. */
+  JSONArray known(JSONObject o) throws JSONException {
+    JSONArray out = new JSONArray();
+    JSONObject was = office(o.optString("id"));
+    for (String s : strings(o, "sources")) {
+      JSONObject p = past().optJSONObject(s);
+      if (p == null || was != null && has(was, s)) continue;
+      int[] n = new int[2];
+      JSONArray marks = list(p, "marks");
+      for (int i = 0; i < marks.length(); i++) {
+        JSONArray m = marks.getJSONArray(i);
+        if (m.getString(2).matches("shared|look")) n[m.getString(1).equals("fb") ? 0 : 1]++;
+      }
+      out.put(new JSONObject().put("source", s).put("fb", n[0]).put("yt", n[1]));
+    }
+    return out;
+  }
+
+  /** A profile is back: it goes on where it was, or everything of it counts as not posted. */
+  private void takeUp(JSONObject o, boolean fresh, List<String> known, boolean goOn) throws JSONException {
+    Map<String, Register.Mark> marks = new HashMap<>();
+    for (String s : known) {
+      JSONObject p = past().getJSONObject(s);
+      if (goOn && fresh) o.put("before", Math.max(o.optLong("before"), p.optLong("before")));
+      JSONArray a = list(p, "marks");
+      for (int i = 0; i < a.length(); i++) {
+        JSONArray m = a.getJSONArray(i);
+        String k = Register.key(m.getString(0), o.getString("id"), m.getString(1));
+        if (goOn && !register.has(k)) marks.put(k, new Register.Mark(m.getString(2), fresh ? m.getLong(3) : System.currentTimeMillis()));
+        if (!goOn && register.has(k)) marks.put(k, new Register.Mark(Register.OPEN, System.currentTimeMillis()));
+      }
+    }
+    if (!goOn && known.size() == list(o, "sources").length()) o.remove("before");
+    register.putAll(marks);
+    store.edit(d -> {
+      for (String s : known) Store.map(d, "past").remove(s);
+    });
+  }
+
+  /** Everything of these profiles leaves the phone, unless another office has them; what was posted is noted. */
+  private void clear(JSONObject o, List<String> sources) throws JSONException {
+    String id = o.optString("id");
+    boolean whole = office(id) == null;
+    Map<String, Map<String, Register.Mark>> did = register.of(id);
+    Map<String, Set<String>> posts = new HashMap<>();
+    Set<String> sure = new HashSet<>();
+    for (String s : strings(o, "sources")) {
+      Set<String> own = new HashSet<>();
+      for (JSONObject x : all(engine.feed.of(s), "items")) own.add(x.optString("p"));
+      for (JSONObject e : entries()) if (e.optString("account").equals(s)) own.add(e.optString("post"));
+      for (JSONObject x : all(d(), "prints")) if (x.optString("a").equals(s)) own.add(x.optString("p"));
+      posts.put(s, own);
+      sure.addAll(own);
+    }
+    store.edit(d -> {
+      JSONObject past = Store.map(d, "past");
+      for (String s : sources) {
+        JSONObject p = Store.map(past, s);
+        JSONArray marks = Store.list(p, "marks");
+        Set<String> noted = new HashSet<>();
+        for (int i = 0; i < marks.length(); i++) noted.add(marks.getJSONArray(i).getString(0) + "|" + marks.getJSONArray(i).getString(1));
+        for (String post : did.keySet()) {
+          // A post whose profile is not known any more counts for each one of that site.
+          if (!posts.get(s).contains(post) && (sure.contains(post) || !post.startsWith(Feed.site(s) + ":"))) continue;
+          for (String to : did.get(post).keySet()) {
+            Register.Mark m = did.get(post).get(to);
+            if (noted.add(post + "|" + to)) marks.put(new JSONArray().put(post).put(to).put(m.state()).put(m.at()));
+          }
+        }
+        p.put("before", Math.max(p.optLong("before"), o.optLong("before")));
+        boolean any = p.optLong("before") > 0;
+        for (int i = 0; i < marks.length(); i++) any |= !marks.getJSONArray(i).getString(2).equals(Register.SAME);
+        if (!any) past.remove(s);
+      }
+    });
+
+    Set<String> gone = new HashSet<>();
+    for (String s : sources) {
+      boolean used = false;
+      for (JSONObject x : offices()) used |= has(x, s);
+      if (!used) gone.add(s);
+    }
+    if (whole) gone.add("phone:" + id);
+    List<JSONObject> videos = new ArrayList<>();
+    Set<String> ids = new HashSet<>();
+    for (JSONObject e : entries()) {
+      if (!gone.contains(e.optString("account"))) continue;
+      videos.add(e);
+      ids.add(e.optString("id"));
+    }
+    for (JSONObject s : all(d(), "sends")) {
+      if (!s.optString("state").equals("running") || !(whole && s.optString("office").equals(id)) && !ids.contains(s.optString("entry"))) continue;
+      String mark = Register.key(s.optString("post"), s.optString("office"), s.optString("to"));
+      boolean open = !register.has(mark);
+      if (Poster.me != null) Poster.me.stop();
+      if (open && register.has(mark)) register.put(mark, Register.OPEN);
+    }
+    Map<String, Register.Mark> free = new HashMap<>();
+    for (String s : gone) {
+      engine.dropFrom(s);
+      wanted.remove(s);
+      if (!s.startsWith("phone:")) engine.feed.forget(s);
+      for (String post : posts.getOrDefault(s, Set.of())) if (register.has(post)) free.put(post, new Register.Mark(Register.OPEN, System.currentTimeMillis()));
+    }
+    // A post that is fetched once more later must not count as downloaded already.
+    for (String post : whole ? did.keySet() : Set.<String>of()) {
+      if (register.has(post) && !sure.contains(post) && gone.containsAll(sources)) free.put(post, new Register.Mark(Register.OPEN, System.currentTimeMillis()));
+    }
+    register.putAll(free);
+    engine.deleteAll(videos);
+    store.edit(d -> {
+      JSONArray force = Store.list(d, "force");
+      for (int i = force.length() - 1; i >= 0; i--) {
+        JSONObject f = force.getJSONObject(i);
+        if (whole && f.optString("office").equals(id) || ids.contains(f.optString("entry"))) force.remove(i);
+      }
+      JSONArray prints = Store.list(d, "prints");
+      for (int i = prints.length() - 1; i >= 0; i--) if (gone.contains(prints.getJSONObject(i).optString("a"))) prints.remove(i);
+      JSONArray accounts = Store.list(d, "accounts");
+      for (int i = accounts.length() - 1; i >= 0; i--) if (gone.contains(accounts.optString(i))) accounts.remove(i);
+      if (!whole) return;
+      for (String k : new String[] {"places", "bad", "top"}) {
+        JSONObject m = Store.map(d, k);
+        for (java.util.Iterator<String> i = m.keys(); i.hasNext(); ) if (("|" + i.next() + "|").contains("|" + id + "|")) i.remove();
+      }
+      JSONArray sends = Store.list(d, "sends");
+      for (int i = sends.length() - 1; i >= 0; i--) if (sends.getJSONObject(i).optString("office").equals(id)) sends.remove(i);
+      JSONArray log = Store.list(d, "log");
+      for (int i = log.length() - 1; i >= 0; i--) if (log.getJSONArray(i).optString(1).equals(id)) log.remove(i);
+      JSONArray row = Store.list(d, "row");
+      for (int i = row.length() - 1; i >= 0; i--) if (row.optString(i).startsWith(id + "|")) row.remove(i);
+    });
+    if (whole && Poster.me != null) for (String t : new String[] {key(id, "fb"), key(id, "yt"), "stock" + id}) Poster.me.untell(t);
   }
 
   void own(String source) {
     if (!store.hasAccount(source)) store.edit(d -> Store.list(d, "accounts").put(source));
   }
 
-  void dropOffice(String id) {
+  void dropOffice(String id) throws JSONException {
+    JSONObject o = office(id);
+    if (o == null) return;
     store.edit(d -> {
       JSONArray list = Store.list(d, "offices");
       for (int i = list.length() - 1; i >= 0; i--) if (list.getJSONObject(i).optString("id").equals(id)) list.remove(i);
-      JSONArray force = Store.list(d, "force");
-      for (int i = force.length() - 1; i >= 0; i--) if (force.getJSONObject(i).optString("office").equals(id)) force.remove(i);
     });
+    clear(o, strings(o, "sources"));
   }
 
   /** The member wants to mark the old posts: the profile is read next. */

@@ -4,7 +4,7 @@ Usage: python3 test/phone.py <debug apk> <screenshot folder>
 Needs adb with one device, ffmpeg, ffprobe and `pip install websocket-client`.
 """
 
-import re, http.server
+import re, http.server, base64
 import json
 import subprocess
 import sys
@@ -37,7 +37,7 @@ def code(days):
 # The office's profile: 8 videos, the newest first; the TikTok one is the same as the first.
 CLIPS = {code(d): n for n, d in enumerate((0.5, 1.5, 4, 6, 9, 12, 15, 18), 1)}
 TWIN = str(int(time.time() - 40000) << 32 | 77)
-dirty = []
+dirty, full = [], []
 # A second office: its page comes slowly, while the first one's still stands there.
 TWO = code(2)
 
@@ -82,7 +82,7 @@ def ig(code):
         return {"code": code, "user": {"username": "officetwo"}, "caption": {"text": "Clip 8 of the second office"}, "video_versions": [{"width": 540, "height": 960, "url": f"{HOST}:8101/f/clip8.mp4"}]}
     if code in CLIPS:
         n = CLIPS[code]
-        return {"code": code, "user": {"username": "OfficeBrand"}, "caption": {"text": f"Clip {n} shows warm lights. DM for price @shop.pk"}, "video_versions": [{"width": 540, "height": 960, "url": f"{HOST}:8101/f/clip{n}.mp4"}]}
+        return {"code": code, "user": {"username": "OfficeBrand"}, "caption": {"text": "DM for price @shop.pk" if n == 6 else f"Clip {n} shows warm lights. DM for price @shop.pk"}, "video_versions": [{"width": 540, "height": 960, "url": f"{HOST}:8101/f/clip{n}.mp4"}]}
     video = {"video_versions": [{"width": 480, "height": 854, "url": f"{HOST}:8101/f/small.mp4"}, {"width": 720, "height": 1280, "url": f"{HOST}:8101/f/ready.mp4"}]}
     photo = {"image_versions2": {"candidates": [{"width": 320, "height": 568, "url": f"{HOST}:8101/f/small.jpg"}, {"width": 1080, "height": 1920, "url": f"{HOST}:8101/f/photo.jpg"}]}}
     p = {"code": code, "user": {"username": "OfficeBrand"}, "caption": {"text": CAPTION}}
@@ -141,7 +141,7 @@ class Site(http.server.BaseHTTPRequestHandler):
         if port == 8103:
             if self.headers["Authorization"] != "Bearer gsk_check_1234":
                 return self.out("{}", code=401)
-            return self.out(json.dumps({"data": [{"id": "whisper-large-v3"}, {"id": "openai/gpt-oss-120b"}]}), "application/json")
+            return self.out(json.dumps({"data": [{"id": "whisper-large-v3"}, {"id": "openai/gpt-oss-120b"}, {"id": "qwen/qwen3.8-27b"}]}), "application/json")
         if port == 8102:
             if path == "/ZSabc12/":
                 return self.out("", code=302, Location=f"/@officebrand/video/{TOK}")
@@ -166,9 +166,18 @@ class Site(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         ask = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if isinstance(ask["messages"][0]["content"], list):
+            # The video without words: a picture of its scenes comes, emojis go back.
+            pic = base64.b64decode(ask["messages"][0]["content"][1]["image_url"]["url"].split(",")[1])
+            assert ask["model"] == "qwen/qwen3.8-27b" and pic[:2] == b"\xff\xd8"
+            SHOTS.mkdir(parents=True, exist_ok=True); (SHOTS / "scenes.jpg").write_bytes(pic)
+            return self.out(json.dumps({"choices": [{"message": {"content": "<think>\U0001F914 fish?</think>\U0001F420\U0001F30A"}}]}), "application/json")
         assert ask["model"] == "openai/gpt-oss-120b" and "@someone" not in ask["messages"][0]["content"]
         text = ask["messages"][0]["content"]
         clip = text.split("Clip ")[1][0] if "Clip " in text else ""
+        if clip == "7" and not full:
+            full.append(1)
+            return self.out("{}", "application/json", 429)
         if clip:
             assert "@shop" not in text and "price" not in text.split("Caption:")[1]
             # The first answer about clip 2 keeps a shop's words; the app has to ask again.
@@ -303,6 +312,7 @@ adb("install", "-g", APK)
 adb("logcat", "-c")
 start()
 ui = Page("app.multiface.local")
+until("the version is on Home", f"$('version').textContent==='Version {Path('VERSION').read_text().strip()}'")
 until("the first screen is there", "document.querySelector('.empty h1')?.offsetHeight>0")
 time.sleep(1)
 shot("1-first")
@@ -426,6 +436,8 @@ until("and goes on to the last one", have(7), 200)
 time.sleep(8)
 titles = ui.js("S.entries.map(e=>e.title).join('|')"); print("     ", titles)
 check("the marked one is not fetched, and not twice what is on TikTok too", "Clip 8" not in titles and titles.count("Clip 1 ") == 1 and "same" in register())
+check("a video without words has emojis that fit", "\U0001F420\U0001F30A" in titles.split("|"))
+until("Groq was full once: the title comes later by itself", "S.entries.some(e=>e.title==='Clip 7 in warm light')", 60)
 check("no caption keeps the shop's words", dirty and "price" not in titles and "Clip 2 in warm light" in titles)
 order = [CLIPS[p.split("/")[2]] for _, p, _ in seen if p.startswith("/p/") and p.split("/")[2] in CLIPS]
 check(f"in the right order: {order}", order == [1, 2, 3, 4, 5, 6, 7])
@@ -447,7 +459,7 @@ ui.js("tab('home')"); time.sleep(1); shot("15-stopped")
 adb("logcat", "-c"); mode("ok"); ui.js("app.release(S.offices[0].id,'fb')")
 until("after 'go on' the newest video goes by itself", "S.done[0]?.state==='shared'&&S.done[0].title.startsWith('Clip 1 ')", 150)
 o = log("FaceCopy"); check("once, with its words and the video", o.count("SHARED") == 1 and re.search(r"video [1-9]\d{3}", o) and "Clip 1 in warm light" in o and "#lights" in o)
-gap = ui.js("(S.offices[0].fbNow.next-Date.now())/6e4"); check(f"the next one there in {gap:.0f} minutes", 55 < gap < 121)
+gap = ui.js("(S.offices[0].fbNow.next-Date.now())/6e4"); check(f"the next one there in {gap:.0f} minutes", 175 < gap < 181)
 ui.js("$('t-line').click()"); time.sleep(1.2)
 for k, name in ((1, "done"), (2, "saved"), (0, "next")):
     ui.js(f"document.querySelectorAll('#parts button')[{k}].click()"); time.sleep(0.4)
@@ -514,6 +526,31 @@ n, files = ui.js("S.entries.length"), len(saved())
 ui.js("app.delete(S.entries[0].id,true)")
 until("a post can be deleted", f"S.entries.length==={n - 1}")
 check("also from the Gallery", len(saved()) == files - 1)
+
+# ---- an office is removed with all it had; its account comes back, first going on, then from the beginning
+def back_again():
+    ui.js("edit('');draft.sources.push('instagram:officebrand','tiktok:officebrand')")
+    ui.js(f"Object.assign(draft,{json.dumps({'name': 'Client Ali', 'fb': FB, 'page': PAGE})});account();app.saveOffice(JSON.stringify(draft))")
+    until("the account was here before: it asks", "$('ask').open&&$('ask').textContent.includes('was here before')", 20)
+press = lambda t: ui.js(f"[...document.querySelectorAll('#ask button')].find(b=>b.textContent.startsWith('{t}')).click()")
+ali = ui.js("S.offices[0].id"); posted = shown = ui.js("S.done.filter(x=>x.state==='shared'&&x.office===S.offices[0].id).length")
+ui.js("edit(S.offices[0].id);remove_()"); time.sleep(0.6); shot("22-remove"); press("Remove")
+until("a removed office takes its videos along", "S.offices.length===1&&S.entries.length===0&&!S.done.length&&!S.line.length&&!S.aside.length", 30)
+time.sleep(3); check("also out of the Gallery", saved() == [])
+file = lambda f: adb("shell", "run-as", APP, "cat", "files/" + f)
+d = json.loads(file("data.json"))
+check("and leaves nothing else but what was posted", ali not in json.dumps({k: v for k, v in d.items() if k != "past"}) and "officebrand" not in file("feed.json") + json.dumps({k: v for k, v in d.items() if k != "past"}) and adb("shell", "run-as", APP, "ls", "files/thumbs").split() == [])
+back_again(); time.sleep(0.6); shot("23-again"); check(f"with the number of its posts, {posted}", ui.js(f"$('ask').textContent.includes('{posted} on Facebook')"))
+at = len(seen); press("Continue")
+until("it goes on without asking for old posts", "S.offices.length===2&&S.offices[1].started&&open!=='mark'", 20)
+until("what was not posted comes again", have(7), 200); time.sleep(12)
+got = [CLIPS[p.split("/")[2]] for _, p, _ in seen[at:] if p.startswith("/p/") and p.split("/")[2] in CLIPS]
+check(f"and only that: {got}", {5, 6, 7} <= set(got) and not {1, 2, 4, 8} & set(got) and len(got) == len(set(got)))
+ui.js("app.dropOffice(S.offices[1].id)"); until("removed once more", "S.offices.length===1&&!S.entries.length", 30)
+back_again(); press("Start from"); time.sleep(0.6); shot("24-sure"); check("it asks a second time", ui.js("$('ask').textContent.includes('posted again')")); at = len(seen); press("Yes")
+until("from the beginning: the first one comes again", have(1), 120); check("no question about old posts", ui.js("S.offices[1].started&&open!=='mark'"))
+ui.js("app.dropOffice(S.offices[1].id)"); until("nothing was posted from it since: gone without a trace", "S.offices.length===1", 30); time.sleep(3)
+check("nothing is remembered", "officebrand" not in file("data.json"))
 ui.js("app.signOut('instagram')")
 until("signing out works", "S.signed.instagram===false", 15)
 data = adb("shell", "run-as", APP, "cat", "files/data.json")

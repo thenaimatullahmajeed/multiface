@@ -54,6 +54,15 @@ final class Feed {
     save();
   }
 
+  /** Nobody posts from this profile any more. */
+  void forget(String source) {
+    if (reading.equals(source)) {
+      reading = "";
+      engine.next();
+    }
+    if (data.remove(source) != null) save();
+  }
+
   boolean has(String source, String post) {
     JSONArray a = items(source);
     for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i).optString("p").equals(post)) return true;

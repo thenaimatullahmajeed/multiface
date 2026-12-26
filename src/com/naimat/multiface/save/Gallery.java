@@ -185,6 +185,38 @@ final class Gallery {
     }
   }
 
+  /** Three scenes of a video side by side in one small picture; null if it cannot be read. */
+  static byte[] scenes(Context c, String uri) {
+    MediaMetadataRetriever m = new MediaMetadataRetriever();
+    try {
+      m.setDataSource(c, android.net.Uri.parse(uri));
+      long ms = Long.parseLong(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+      Bitmap all = Bitmap.createBitmap(3 * 270, 480, Bitmap.Config.ARGB_8888);
+      android.graphics.Canvas on = new android.graphics.Canvas(all);
+      for (int i = 0; i < 3; i++) {
+        Bitmap b = m.getFrameAtTime(ms * (1 + 3 * i) * 100, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+        if (b == null) return null;
+        float s = Math.min(270f / b.getWidth(), 480f / b.getHeight());
+        float w = b.getWidth() * s;
+        float h = b.getHeight() * s;
+        float x = i * 270 + (270 - w) / 2;
+        on.drawBitmap(b, null, new android.graphics.RectF(x, (480 - h) / 2, x + w, (480 + h) / 2), new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+      }
+      java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+      all.compress(Bitmap.CompressFormat.JPEG, 80, o);
+      return o.toByteArray();
+    } catch (Exception e) {
+      android.util.Log.w("MultiFaceSave", "scenes", e);
+      return null;
+    } finally {
+      try {
+        m.release();
+      } catch (IOException e) {
+        // Nothing to give back.
+      }
+    }
+  }
+
   private static int light(int c) {
     return (((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255)) / 10;
   }

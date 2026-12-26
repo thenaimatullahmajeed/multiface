@@ -13,8 +13,8 @@ import java.util.List;
  */
 public final class Plan {
   private static final long MINUTE = 60_000L;
-  /** The middle of the 1 to 2 hours between two posts of one place. */
-  public static final long REST = 90 * MINUTE;
+  /** Between two posts of one place. */
+  public static final long REST = 180 * MINUTE;
 
   private Plan() {}
 

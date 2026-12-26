@@ -78,6 +78,8 @@ public class CoreTest {
     is("missed: at most one more day", Plan.owed(2, 0, 0, 5, false) + Plan.owed(2, 0, 1, 1, false) * 10 + Plan.owed(2, 2, 2, 1, true) * 100, 12);
     is("urdu tag", Captions.tags(List.of("#اسکالرشپ", "a b!"), 5), List.of("#اسکالرشپ", "#ab"));
     is("cut at a word", Captions.title("one two three four five", 12), "one two");
+    is("no caption, or only pictures or a shop's words", Captions.wordless("") && Captions.wordless("\uD83D\uDD25\u2764\uFE0F") && Captions.wordless("DM for price @shop.pk") && !Captions.wordless("Lamp"), true);
+    is("only the emojis", Captions.emojis("Sure: \uD83D\uDC20, 2 \uD83C\uDF0A!\uD83D\uDD25\uD83D\uDD25", 3), "\uD83D\uDC20\uD83C\uDF0A\uD83D\uDD25");
     is("empty", Captions.title("", 90), "");
     is("not an mp4", Links.find(null).size(), 0);
   }

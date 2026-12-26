@@ -57,6 +57,27 @@ public final class Captions {
     return out.toString().trim();
   }
 
+  /** Nothing to write from: no caption, or only pictures in it. */
+  public static boolean wordless(String caption) {
+    return clean(caption).codePoints().noneMatch(Character::isLetterOrDigit);
+  }
+
+  /** The first emojis of a text, as they are drawn: a flag or a face with its colour stays one. */
+  public static String emojis(String text, int max) {
+    StringBuilder out = new StringBuilder();
+    java.text.BreakIterator cut = java.text.BreakIterator.getCharacterInstance(Locale.ROOT);
+    cut.setText(text);
+    int n = 0;
+    for (int a = 0, b = cut.next(); b != java.text.BreakIterator.DONE && n < max; a = b, b = cut.next()) {
+      String one = text.substring(a, b);
+      int c = one.codePointAt(0);
+      if (c < 0x1F000 && !(c >= 0x2600 && c < 0x27C0) && c != 0x2B50 && c != 0x2B55 || c >= 0x1F3FB && c <= 0x1F3FF) continue;
+      out.append(one);
+      n++;
+    }
+    return out.toString();
+  }
+
   public static List<String> hashtags(String caption) {
     List<String> out = new ArrayList<>();
     for (String w : clean(caption).split("\\s+")) if (w.startsWith("#")) out.add(w);
