@@ -153,7 +153,7 @@ def js(code):
     while (m := json.loads(ws.recv())).get("id") != 1: pass
     ws.close(); return m["result"]["result"].get("value")
 adb("root"); time.sleep(4); adb("wait-for-device"); adb("shell", "pm", "clear", APP)
-uid = re.search(r"userId=(\d+)", adb("shell", "dumpsys", "package", APP))[1]
+uid = re.search(r"(?:userId|appId)=(\d+)", adb("shell", "dumpsys", "package", APP))[1]
 for t, own in ("iptables", ["!", "-d", "10.0.2.2/32"]), ("ip6tables", []):
     adb("shell", t, "-I", "OUTPUT", "-m", "owner", "--uid-owner", uid, *own, "!", "-o", "lo", "-m", "comment", "--comment", "leak")
 def leaks():
@@ -166,7 +166,7 @@ seen.clear(); tap("Continue"); check("TikTok opens through it", until(lambda: an
 check(f"nothing went around the proxy: {leaks()} packets", leaks() == 0)
 print("     the page:", js("[location.href, navigator.language, navigator.languages.join(), Intl.DateTimeFormat().resolvedOptions().timeZone].join(' ')"))
 check("no way for a direct call", js("typeof RTCPeerConnection + typeof webkitRTCPeerConnection") == "undefinedundefined"); check("the English of the proxy's country", re.match(r"en-[A-Z]{2}$", js("navigator.language")))
-js("location.href='https://accounts.google.com/o/oauth2/v2/auth'"); check("Google's button: the way that works is shown", see("Google's button does not work", 30)); shot("google"); tap("QR code"); check("and opens", until(lambda: "/login/qrcode" in js("location.href"), 40)); time.sleep(6); shot("qr")
+js("location.href='https://accounts.google.com/o/oauth2/v2/auth'"); check("Google's button: the way that works is shown", see("Google's button does not work", 30)); shot("google"); tap("QR CODE"); check("and opens", until(lambda: "/login/qrcode" in js("location.href"), 40)); time.sleep(6); shot("qr")
 up = False; start(); check("proxy down: the account is offline", see("this account is offline", 90)); shot("offline"); check(f"still nothing around it: {leaks()} packets", leaks() == 0)
 start(*send, "--es", "description", "words"); end = ended(60); check(f"an order says why it waits: {end}", end.startswith("failed The proxy is down")); check("a shared video does not open a way out", leaks() == 0)
 up = True; tap("Try again"); check("proxy back: it opens again", until(lambda: "tiktok" in (js("location.href") if see("Stats", 5) else ""), 120)); check(f"and only through it: {leaks()} packets", leaks() == 0)

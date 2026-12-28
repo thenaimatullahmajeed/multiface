@@ -203,7 +203,6 @@ public final class SetupActivity extends Activity {
     new Thread(
             () -> {
               String c = "";
-              String z = "";
               String ip = "";
               long from = android.os.SystemClock.elapsedRealtime();
               long took = 0;
@@ -214,14 +213,12 @@ public final class SetupActivity extends Activity {
                 took = android.os.SystemClock.elapsedRealtime() - from;
                 c = a[0];
                 ip = a[1];
-                z = Proxy.zone(b.port(), c);
               } catch (Exception e) {
                 c = "";
               } finally {
                 if (b != null) b.close();
               }
               String got = c;
-              String clock = z;
               String seen = (ip.isEmpty() ? "" : "\nSites see " + ip) + "\nAnswers in " + Math.max(1, took / 100) / 10f + " seconds" + (took > 6000 ? ", slow: videos will take long" : "");
               runOnUiThread(
                   () -> {
@@ -230,8 +227,7 @@ public final class SetupActivity extends Activity {
                     else {
                       tested = p;
                       country = got;
-                      zone = clock;
-                      show(Proxy.name(got) + ", works" + (clock.isEmpty() ? "" : "\nTime zone " + clock.replace('_', ' ') + ", language en-" + got) + seen, "#DFF2E9");
+                      show(Proxy.name(got) + ", works" + "\nLanguage en-" + got + ", the clock stays this phone's" + seen, "#DFF2E9");
                     }
                     draw();
                   });
