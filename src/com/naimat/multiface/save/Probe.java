@@ -8,6 +8,9 @@ import org.mozilla.geckoview.WebExtension;
 
 /** Test builds only: opens a page in a room and says what a site would see. */
 final class Probe {
+  /** Held here, or Android would clear them away in the middle. */
+  private static final java.util.List<Object> held = new java.util.ArrayList<>();
+
   private Probe() {}
 
   static void run(Rooms r, Intent i) {
@@ -45,7 +48,8 @@ final class Probe {
         }
       });
       s.open(r.runtime);
-      new Stage(s);
+      held.add(s);
+      held.add(new Stage(s));
       s.setActive(true);
       s.loadUri(url);
     });

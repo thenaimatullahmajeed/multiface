@@ -41,6 +41,8 @@ final class Rooms {
     String country = "";
     String zone = "";
     boolean proxy;
+    /** Test builds only: where the copies of the sites are. */
+    String test = "";
     Bridge bridge;
     /** The proxy answered from the right country at this time. */
     long proved;
@@ -210,6 +212,7 @@ final class Rooms {
       Room r = rooms.computeIfAbsent(id, Room::new);
       r.name = o.optString("name");
       r.face = o.optString("face");
+      r.test = debug ? o.optString("test") : "";
       r.country = o.optString("country");
       r.zone = o.optString("zone");
       boolean proxy = o.optString("net").equals("proxy");
@@ -234,6 +237,7 @@ final class Rooms {
         if (proxy && r.bridge == null) continue;
         JSONObject rule = new JSONObject().put("port", proxy ? r.bridge.port() : 0).put("zone", r.zone);
         if (!r.country.isEmpty()) rule.put("lang", "en-" + r.country);
+        if (!r.test.isEmpty()) rule.put("test", android.net.Uri.parse(r.test).getHost());
         rules.put(jar(id), rule);
       } catch (JSONException e) {
         Log.w("Office", "rule", e);
@@ -291,6 +295,12 @@ final class Rooms {
                 }
               });
         });
+  }
+
+  /** The address of a site for this office; only a test room has another one. */
+  String base(String id, String to) {
+    Room r = rooms.get(id);
+    return r == null || r.test.isEmpty() ? Sites.base(to) : r.test;
   }
 
   GeckoSession session(String id) {

@@ -331,7 +331,6 @@ final class Rounds {
     b.putString("page", o.optString("page"));
     b.putBoolean("kids", o.optString("kids").equals("yes"));
     b.putString("video", Pilot.file(e));
-    if (Net.check) b.putString("test", test);
     write();
     ask(Web.POST, b);
     pilot.changed();
@@ -619,7 +618,7 @@ final class Rounds {
       for (JSONObject o : pilot.offices()) {
         JSONObject r = room(o);
         if (r == null) continue;
-        all.put(new JSONObject().put("id", o.optString("id")).put("name", o.optString("name")).put("net", r.optString("net")).put("proxy", r.optString("proxy")).put("country", r.optString("country")).put("zone", r.optString("zone")).put("face", pilot.face(o)));
+        all.put(new JSONObject().put("id", o.optString("id")).put("name", o.optString("name")).put("net", r.optString("net")).put("proxy", r.optString("proxy")).put("country", r.optString("country")).put("zone", r.optString("zone")).put("face", pilot.face(o)).put("test", test));
       }
     } catch (JSONException e) {
       return;

@@ -1,0 +1,21 @@
+<!doctype html><title>Studio</title><body><style>.hide{display:none}#textbox{min-height:30px;border:1px solid;white-space:pre-wrap}</style><h1>Studio copy</h1><script>
+const mode = (new URLSearchParams(location.search).get("m")||"good");
+setTimeout(() => { document.body.insertAdjacentHTML("beforeend", '<ytcp-uploads-file-picker style="display:block;position:fixed;left:30px;top:60px;right:30px;height:900px;background:#eee"><input type=file hidden><button id=select-files-button style="position:absolute;top:420px;left:40%;padding:12px 20px">Select files</button></ytcp-uploads-file-picker>');
+  const p = document.querySelector("ytcp-uploads-file-picker"), i = p.querySelector("input"); p.querySelector("button").onclick = () => i.click();
+  i.onchange = () => { p.remove(); form(i.files[0].name); }; }, 2000);
+function form(name) {
+  document.body.insertAdjacentHTML("beforeend", `<ytcp-uploads-dialog style="display:block"><div class="error-short"></div>
+  <div id=one><div id=title-textarea><div id=textbox contenteditable>${name}</div></div><div id=description-textarea><div id=textbox contenteditable></div></div>
+  <tp-yt-paper-radio-button name=VIDEO_MADE_FOR_KIDS_MFK role=radio>Yes</tp-yt-paper-radio-button><tp-yt-paper-radio-button name=VIDEO_MADE_FOR_KIDS_NOT_MFK role=radio>No</tp-yt-paper-radio-button></div>
+  <div id=three class=hide><tp-yt-paper-radio-button name=PRIVATE role=radio>Private</tp-yt-paper-radio-button><tp-yt-paper-radio-button name=PUBLIC role=radio>Public</tp-yt-paper-radio-button></div>
+  <ytcp-video-upload-progress style="display:block"><span class="progress-label">Uploading 5%</span></ytcp-video-upload-progress><ytcp-button id=next-button>Next</ytcp-button><ytcp-button id=done-button class=hide>Publish</ytcp-button></ytcp-uploads-dialog>`);
+  const q = (s) => document.querySelector(s), kids = () => q("#one [aria-checked=true]"); let n = 0;
+  document.querySelectorAll("tp-yt-paper-radio-button").forEach((x) => (x.onclick = () => { x.parentNode.querySelectorAll("tp-yt-paper-radio-button").forEach((y) => y.setAttribute("aria-checked", y === x)); }));
+  q("#next-button").onclick = () => { if (!kids()) return; if (++n >= 3) { for (const s of ["#one", "#next-button"]) q(s).className = "hide"; for (const s of ["#three", "#done-button"]) q(s).className = ""; } };
+  const say = ["Uploading 40% ... 1 minute left", "Upload complete ... Processing will begin shortly", "Running checks. 2 minutes left", mode === "copyright" ? "Checks complete. Copyright claim found." : "Checks complete. No issues found."];
+  if (mode === "limit") setTimeout(() => (q(".error-short").textContent = "Daily upload limit reached"), 3000);
+  else say.forEach((s, k) => setTimeout(() => (q(".progress-label").textContent = s), 6000 * (k + 1)));
+  q("#done-button").onclick = () => { fetch("/done", { method: "POST", body: JSON.stringify({ title: q("#title-textarea #textbox").textContent, description: q("#description-textarea #textbox").textContent, kids: kids().getAttribute("name").split("KIDS_")[1], seen: q("#three [aria-checked=true]")?.getAttribute("name"), at: q(".progress-label").textContent }) });
+    q("ytcp-uploads-dialog").remove(); document.body.insertAdjacentHTML("beforeend", "<ytcp-video-share-dialog style='display:block'><b>Video published</b></ytcp-video-share-dialog>"); };
+}
+</script>

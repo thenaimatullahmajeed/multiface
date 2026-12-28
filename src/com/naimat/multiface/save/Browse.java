@@ -472,13 +472,17 @@ public final class Browse extends Activity {
     if (cover != null && cover.getParent() != null) middle.removeView(cover);
     fit(urls.getOrDefault(to, ""));
     if (!path.isEmpty()) s.loadUri(full(path));
-    else if (fresh) s.loadUri(Sites.door(to));
+    else if (fresh) s.loadUri(door());
+  }
+
+  private String door() {
+    return Sites.door(to).replace(Sites.base(to), rooms.base(office, to));
   }
 
   private String full(String path) {
-    if (!to.equals("yt")) return Sites.base(to) + path;
+    if (!to.equals("yt")) return rooms.base(office, to) + path;
     String channel = getSharedPreferences("web", 0).getString("channel" + office, "");
-    return channel.isEmpty() ? Sites.door(to) : Sites.base(to) + "/channel/" + channel + path;
+    return channel.isEmpty() ? door() : Sites.base(to) + "/channel/" + channel + path;
   }
 
   private final class Content implements GeckoSession.ContentDelegate {

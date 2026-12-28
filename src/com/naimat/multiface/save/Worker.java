@@ -146,8 +146,8 @@ final class Worker {
     session.setActive(true);
     session.setFocused(true);
     rooms.ask("mute", x -> {}, Rooms.jar(office));
-    String test = order.getString("test", "");
-    if (!test.isEmpty() && rooms.debug) session.loadUri(test + (to.equals("yt") ? "/yt" : Sites.upload(to)));
+    String test = rooms.rooms.get(office).test;
+    if (!test.isEmpty()) session.loadUri(test + (to.equals("yt") ? "/yt" : Sites.upload(to)));
     else if (to.equals("yt")) session.loadUri(channel().isEmpty() ? Sites.door(to) : Sites.base(to) + "/channel/" + channel() + Sites.upload(to));
     else session.loadUri(Sites.base(to) + Sites.upload(to));
     beat();
@@ -219,7 +219,7 @@ final class Worker {
         end("failed", "The page opened anew during the upload");
         return;
       }
-      if (to.equals("yt") && !url.contains("d=ud") && !channel().isEmpty() && order.getString("test", "").isEmpty()) return;
+      if (to.equals("yt") && !url.contains("d=ud") && !channel().isEmpty() && rooms.rooms.get(office).test.isEmpty()) return;
       try {
         post(new JSONObject().put("look", true));
       } catch (JSONException e) {

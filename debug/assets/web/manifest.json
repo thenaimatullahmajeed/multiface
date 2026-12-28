@@ -38,7 +38,8 @@
  "content_scripts": [
   {
    "matches": [
-    "https://studio.youtube.com/*"
+    "https://studio.youtube.com/*",
+    "http://10.0.2.2/yt*"
    ],
    "js": [
     "kit.js",
@@ -48,7 +49,8 @@
   },
   {
    "matches": [
-    "https://www.tiktok.com/*"
+    "https://www.tiktok.com/*",
+    "http://10.0.2.2/tiktokstudio/upload*"
    ],
    "js": [
     "kit.js",
@@ -59,7 +61,8 @@
   {
    "matches": [
     "https://www.facebook.com/*",
-    "https://business.facebook.com/*"
+    "https://business.facebook.com/*",
+    "http://10.0.2.2/reels/create/*"
    ],
    "js": [
     "kit.js",
@@ -70,8 +73,7 @@
   {
    "matches": [
     "https://example.com/*",
-    "https://example.org/*",
-    "http://10.0.2.2/*"
+    "https://example.org/*"
    ],
    "js": [
     "probe.js"

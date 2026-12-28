@@ -58,6 +58,10 @@ function jar(office) {
   const out = [];
   for (const c of Services.cookies.cookies) {
     if (c.originAttributes.geckoViewSessionContextId !== office) continue;
+    if (rules[office]?.test === c.host) {
+      out.push(c);
+      continue;
+    }
     if (!HOSTS.some((h) => c.host === h || c.host.endsWith("." + h))) continue;
     out.push(c);
   }
@@ -93,7 +97,7 @@ this.office = class extends ExtensionAPI {
         /** Only whether the site's own mark of a sign-in is there. */
         async signed(office) {
           const now = Date.now() / 1000;
-          const has = (host, name) => jar(office).some((c) => c.name === name && c.value && (c.host === host || c.host.endsWith("." + host)) && (c.isSession || (c.expiry > 1e11 ? c.expiry / 1000 : c.expiry) > now));
+          const has = (host, name) => jar(office).some((c) => c.name === name && c.value && (c.host === rules[office]?.test || c.host === host || c.host.endsWith("." + host)) && (c.isSession || (c.expiry > 1e11 ? c.expiry / 1000 : c.expiry) > now));
           return { fb: has("facebook.com", "c_user"), yt: has("youtube.com", "SAPISID") || has("google.com", "SAPISID"), tt: has("tiktok.com", "sessionid") };
         },
         /** What works behind the screen makes no sound. */

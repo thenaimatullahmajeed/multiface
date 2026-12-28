@@ -214,6 +214,8 @@ dialog h3{font-size:18px;margin-bottom:12px}
 #toast{position:fixed;left:16px;right:16px;bottom:104px;background:var(--text);color:#fff;border-radius:14px;padding:12px 16px;font-weight:600;opacity:0;transform:translateY(12px);transition:.2s;pointer-events:none;z-index:9}
 #toast.on{opacity:1;transform:none}
 /* offices inside */
+.pill.now,.way .now{border-radius:8px;margin:0}.way .now{padding:0;background:none;border-radius:0}
+.rows .face{border:2px solid #8f7ff0}.two .btn{padding:0 8px;line-height:1.2;font-size:15px}.btn{white-space:nowrap}.row .btn,.two .btn{white-space:normal}
 .face{position:relative;flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;font-size:18px;background:var(--f,#4b32c9)}
 .face img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
 .face em{position:absolute;right:-5px;bottom:-4px;font-style:normal;font-size:10px;font-weight:800;border-radius:7px;padding:1px 4px;border:2px solid var(--card);color:#fff}
@@ -303,7 +305,7 @@ dialog h3{font-size:18px;margin-bottom:12px}
 <section class="sheet" id="room"></section>
 <section class="sheet" id="care"></section>
 <section class="sheet" id="warm"></section>
-<section class="sheet" id="talk"></section>
+<section class="sheet" id="comments"></section>
 <section class="sheet" id="readers"></section>
 <section class="sheet" id="boot"></section>
 <section class="sheet" id="vault"></section>
@@ -767,7 +769,7 @@ SHEETS.brand = () => {
       <div class="track" aria-hidden="true">${awake ? windows.filter((w) => when & w[1]).map((w) => `<u style="left:${w[2] / 0.24}%;width:${(w[3] - w[2]) / 0.24}%"></u>`).join("") : '<u style="left:0;width:100%"></u>'}${(d.tomorrow || []).map((t) => `<i style="left:${mins(t) / 14.4}%"></i>`).join("")}</div>
       <div class="hours" aria-hidden="true"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span></div>
       <p style="display:block;margin-top:10px"><b>${d.tomorrow?.length ? "Tomorrow a video starts at " : "No video tomorrow"}</b>${(d.tomorrow || []).map((t) => timeIn(t, z)).join(", ")}</p><small style="font-size:14px;color:var(--soft)">${z ? esc(z.split("/").pop().replace(/_/g, " ")) + " time. " : ""}Never less than ${num("gap", 2)} hours between two videos.</small></div>
-    <div class="group" style="margin-top:12px">${line_(markIcon("shield"), "Account care", "No spam, no repeats, stops at a warning", "show('care')")}${line_(markIcon("talk"), "Comments", "Answered by your team", "show('talk')")}${line_(markIcon("down"), "Add videos from the phone", "A client's own files, best quality", `edit('${o.id}');fromPhone()`)}</div>
+    <div class="group" style="margin-top:12px">${line_(markIcon("shield"), "Account care", "No spam, no repeats, stops at a warning", "show('care')")}${line_(markIcon("talk"), "Comments", "Answered by your team", "show('comments')")}${line_(markIcon("down"), "Add videos from the phone", "A client's own files, best quality", `edit('${o.id}');fromPhone()`)}</div>
     <div class="two"><button class="btn" onclick="check('${o.id}')">Check again</button><button class="btn bad" onclick="draft=copyOf('${o.id}');remove_()">Delete office</button></div>`);
 };
 let starting = "";
@@ -910,7 +912,7 @@ SHEETS.care = () => {
     <div class="line">${markIcon("shield")}<div><b>Most videos a day</b><small>For one office</small></div>${step_(num("most", 4), "mostBy", "videos a day")}</div></div>
     <h2>No spam</h2><div class="group">${ok("One video, one time", "Never twice on the same account")}${ok("Own words for each site", "When Groq wrote several titles, each site gets another one")}${ok("One job at a time", "Never two at work in one office")}${ok("The file is cleaned before the upload", "Source, place, phone, date and hidden words are gone. Picture and sound stay as they are.")}</div>
     <h2>At the first warning</h2><div class="box" style="margin-top:0"><b>The account stops and you are called</b><div style="color:var(--soft);font-size:14px">A code, a check or a sign-in is only for a person. The app never answers it and never tries again by itself.</div></div>
-    <h2>Real activity</h2><div class="box" style="margin-top:0"><b>Only people like, follow and comment</b><div style="color:var(--soft);font-size:14px">The app opens the right account. It never pretends to be a person.</div><div class="two"><button class="btn" onclick="show('talk')">Comments</button><button class="btn" onclick="show('all')">All accounts</button></div></div>`);
+    <h2>Real activity</h2><div class="box" style="margin-top:0"><b>Only people like, follow and comment</b><div style="color:var(--soft);font-size:14px">The app opens the right account. It never pretends to be a person.</div><div class="two"><button class="btn" onclick="show('comments')">Comments</button><button class="btn" onclick="show('all')">All accounts</button></div></div>`);
 };
 function gapBy(n) { setIt("gap", String(Math.min(12, Math.max(1, num("gap", 2) + n)))); SHEETS.care(); }
 function mostBy(n) { setIt("most", String(Math.min(12, Math.max(1, num("most", 4) + n)))); SHEETS.care(); }
@@ -927,10 +929,10 @@ SHEETS.warm = () => {
     <div class="pair" style="grid-template-columns:repeat(3,1fr)">${ALL.map((to) => `<button class="btn main" onclick="app.patch('${o.id}',JSON.stringify({warmed:'${today}'}));app.browse('${o.id}','${to}','${to === "yt" ? "" : to === "tt" ? "/foryou" : "/"}')">${TO[to]}</button>`).join("")}</div>
     <p class="note" style="margin-top:8px">It opens the right account with its own internet. The app does not scroll, like, follow or comment for you.</p>`);
 };
-SHEETS.talk = () => {
+SHEETS.comments = () => {
   const to_ = { yt: "/comments/inbox", fb: "/professional_dashboard/comments_manager/", tt: "/tiktokstudio/comment" };
   const all = S.offices.filter((o) => sitesIn(o).length);
-  wasSame("talk", `${head_("Comments")}<p class="note">Answers come from your team. A button opens the comments of that account in its own profile. The app does not write or send one by itself.</p>
+  wasSame("comments", `${head_("Comments")}<p class="note">Answers come from your team. A button opens the comments of that account in its own profile. The app does not write or send one by itself.</p>
     ${all.length ? `<div class="group">${all.map((o) => `<div class="line">${face(o)}<div><b>${esc(o.name)}</b><div class="tags">${sitesIn(o).map((to) => `<button class="btn" style="min-height:40px;padding:0 14px;background:#e4deff;color:#2a1a7c" onclick="app.browse('${o.id}','${to}','${to_[to]}')">${TO[to]}</button>`).join("")}</div></div></div>`).join("")}</div>` : '<p class="note">No office is signed in yet.</p>'}`);
 };
 
@@ -1027,7 +1029,7 @@ const STEPS = [/Opening|Carrying|Starting/, /Page name|caption|title|description
 function daily() {
   const warm = S.offices.filter((o) => inside(o) && o.age === "new" && (o.day?.warm || 99) < 22 && o.warmed !== new Date().toDateString()), all = S.offices.filter((o) => sitesIn(o).length);
   if (!all.length) return "";
-  return `<div class="group" style="margin-top:10px">${warm.length ? line_(markIcon("heart"), "5 minutes by a person", `${many(warm.length, "office")} in warm up wait${warm.length === 1 ? "s" : ""} for today`, `warmOf('${warm[0].id}')`) : ""}${line_(markIcon("talk"), "Comments", "Open them office by office", "show('talk')")}${line_(markIcon("globe"), "All accounts", "Open any of them as its own browser", "show('all')")}</div>`;
+  return `<div class="group" style="margin-top:10px">${warm.length ? line_(markIcon("heart"), "5 minutes by a person", `${many(warm.length, "office")} in warm up wait${warm.length === 1 ? "s" : ""} for today`, `warmOf('${warm[0].id}')`) : ""}${line_(markIcon("talk"), "Comments", "Open them office by office", "show('comments')")}${line_(markIcon("globe"), "All accounts", "Open any of them as its own browser", "show('all')")}</div>`;
 }
 function home() {
   const run = S.now;
@@ -1373,7 +1375,7 @@ function finish() {
     ${S.keys.length ? "" : `<div class="info"><b>Groq key</b><small>Paste it under Phone, Groq and language.</small></div>`}
     ${m ? `<div class="alarm"><b>${many(m.posts.length, "post")} may have gone out since</b><p>The file is from ${day(m.at)}, ${clock(m.at)}. The old phone planned these after it. They stay back, so that nothing is posted twice. New videos go out all the same.</p><div class="row"><button class="btn" onclick="app.maybe(true)">Yes, count them as posted</button><button class="btn" onclick="app.maybe(false)">No, the old phone was off</button></div></div>` : ""}
     ${same.length > 1 ? `<div class="row"><button class="btn main wide" onclick="${esc(same.map((r) => `app.link('${r.o.id}','${r.to}','${r.o[r.to]}')`).join(";"))}">The same ${same.length} apps as before</button></div>` : ""}
-    ${S.offices.some(inside) ? `<h2>Closed profiles</h2><div class="group">${S.offices.filter(inside).map((o) => { const all = sitesIn(o), n = all.filter((to) => o.signed?.[to]).length; return `<div class="line">${face(o)}<div><b>${esc(o.name)}</b><small>${roomOf_(o) ? (n === all.length ? `${many(n, "account")} signed in` : `${n} of ${all.length} signed in`) : "Its internet is not in this file"}</small></div>${n === all.length && roomOf_(o) ? good() : `<button class="btn main" onclick="${roomOf_(o) ? `app.browse('${o.id}','${all.find((to) => !o.signed?.[to])}','')` : `roomOf('${o.id}')`}">${roomOf_(o) ? "Sign in" : "Add it"}</button>`}</div>`; }).join("")}</div><div class="said no"><b>The old phone has to stop</b><small>Two phones with the same accounts look like a stolen sign-in. A site may ask once more on this one; only a person answers that.</small></div>` : ""}
+    ${S.offices.some(inside) ? `<h2>Closed profiles</h2><div class="group">${S.offices.filter(inside).map((o) => { const all = sitesIn(o), n = all.filter((to) => o.signed?.[to]).length; return `<div class="line">${face(o)}<div><b>${esc(o.name)}</b><small>${roomOf_(o) ? (!all.length ? "Not signed in yet" : n === all.length ? `${many(n, "account")} signed in` : `${n} of ${all.length} signed in`) : "Its internet is not in this file"}</small></div>${all.length && n === all.length && roomOf_(o) ? good() : `<button class="btn main" onclick="${roomOf_(o) ? `app.browse('${o.id}','${all.find((to) => !o.signed?.[to]) || "fb"}','')` : `roomOf('${o.id}')`}">${roomOf_(o) ? "Sign in" : "Add it"}</button>`}</div>`; }).join("")}</div><div class="said no"><b>The old phone has to stop</b><small>Two phones with the same accounts look like a stolen sign-in. A site may ask once more on this one; only a person answers that.</small></div>` : ""}
     ${rows.length ? `<h2>Their apps</h2><div class="group">${rows.map(row).join("")}</div>` : ""}
     <div class="go2"><button class="btn main wide" ${todo.length || m ? "disabled" : ""} onclick="tab('home');S.auto||autopilot()">${todo.length ? "Autopilot starts when all are linked" : m ? "Answer the question above first" : "Start the autopilot"}</button></div>`;
   if (finish.was !== html) $("finish").innerHTML = finish.was = html;

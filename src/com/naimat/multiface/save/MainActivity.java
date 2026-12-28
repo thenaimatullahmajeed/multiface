@@ -93,6 +93,15 @@ public final class MainActivity extends Activity implements Engine.Screen {
     engine.attach(this);
     if (state == null) take(getIntent());
     WorkService.show(this);
+    if (debug && getIntent().hasExtra("backup")) {
+      try (InputStream in = new FileInputStream(new File(getFilesDir(), getIntent().getStringExtra("backup")))) {
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        Gallery.copy(in, o);
+        file = o.toByteArray();
+      } catch (IOException e) {
+        toast("oops");
+      }
+    }
   }
 
   /** Both pages need a browser part from 2020 or later; the Play Store has it. */

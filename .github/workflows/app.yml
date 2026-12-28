@@ -22,13 +22,14 @@ jobs:
           G=$(curl -sf https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview-arm64-v8a/maven-metadata.xml | grep -oP '<release>\K[^<]+')
           echo "GeckoView $G"
           gradle -q assembleX86Debug assembleArmRelease -Pgecko=$G
-          mkdir -p out/debug out/release && cp build/outputs/apk/x86/debug/*.apk out/debug/MultiFace-debug.apk && cp build/outputs/apk/arm/release/*.apk out/release/MultiFace-release.apk && ls -la out/*
+          mkdir -p out/debug out/release && cp build/outputs/apk/x86/debug/*.apk out/debug/MultiFace-debug.apk && cp build/outputs/apk/arm/release/*.apk out/release/MultiFace-release.apk && bash mock/build.sh && ls -la out/*
       - uses: actions/upload-artifact@v4
         with:
           name: apk
           path: |
             out/debug/*-debug.apk
             out/release/*-release.apk
+            out/face-copy.apk
   phone:
     needs: build
     runs-on: ubuntu-latest
@@ -36,6 +37,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [31, 34]
+        test: [inside, phone]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -53,10 +55,11 @@ jobs:
           profile: pixel_5
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: python3 test/rooms.py out/debug/MultiFace-debug.apk
+          script: |
+            if [ ${{ matrix.test }} = inside ]; then python3 test/rooms.py out/debug/MultiFace-debug.apk && adb unroot && sleep 5 && adb uninstall com.naimat.multiface.save && python3 test/inside.py out/debug/MultiFace-debug.apk shots; else python3 test/phone.py out/debug/MultiFace-debug.apk shots; fi
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "shots-${{ matrix.api }}", path: shots }
+        with: { name: "shots-${{ matrix.api }}-${{ matrix.test }}", path: shots }
   # The tested build and its screenshots, kept on a branch of their own.
   keep:
     needs: phone
