@@ -1,7 +1,9 @@
 """The app on a real Android (emulator): TikTok's own sign-in opens, a shared
 video goes into a copy of the upload page without a touch, one chosen by hand
-too, and the app leaves the memory when it is not used."""
-import hashlib, http.server, re, subprocess, sys, threading, time
+too, a post is made by itself with its caption, a proxy account has no other way
+out, and the app leaves the memory when it is not used."""
+import base64, hashlib, http.server, json, re, socket, subprocess, sys, threading, time, urllib.parse, urllib.request
+import websocket
 from pathlib import Path
 
 SHOTS = Path("shots"); SHOTS.mkdir(exist_ok=True)
@@ -13,14 +15,27 @@ setTimeout(() => { document.body.insertAdjacentHTML("beforeend", '<div style="ma
   const i = document.querySelector("input"); document.querySelector("[data-e2e]").onclick = () => i.click();
   i.onchange = async () => { const f = i.files[0]; document.querySelector("h1").textContent = "got " + f.name; await fetch("/got?" + encodeURIComponent(f.name) + "&w=" + innerWidth, {method: "POST", body: f}); }; }, 2500);
 </script>"""
-got = []
+got, posts, mode = [], [], "ok"
+# The upload page once it has the video: an editor filled with the file's name, a tip over the page, a slow upload, and Post.
+FORM = b"""<!doctype html><title>Upload</title><meta name=viewport content="width=device-width"><body style="margin:0;font:16px sans-serif"><h1>Upload copy</h1>
+<div id=a style="margin:200px 300px"><input type=file accept="video/*" style="display:none"><button data-e2e=select_video_button style="padding:12px 40px">Select video</button></div>
+<div id=b style="display:none;margin:20px 300px"><div data-e2e=caption_container><div contenteditable=true style="border:1px solid;min-height:80px">Office clip</div></div><p id=p>0%</p><div style="height:1500px"></div>
+<button data-e2e=post_video_button disabled style="padding:14px 60px">Post</button><button>Discard</button><div style="height:300px"></div></div><script>
+const $ = (s) => document.querySelector(s), i = $("input"), mode = "MODE", go = $("[data-e2e=post_video_button]"); $("#a button").onclick = () => i.click();
+i.onchange = async () => { const f = i.files[0]; await fetch("/got?" + encodeURIComponent(f.name) + "&w=" + innerWidth, {method: "POST", body: f}); $("#a").remove(); $("#b").style.display = "";
+  document.body.insertAdjacentHTML("beforeend", '<div role=dialog style="position:fixed;inset:200px;background:#cde;z-index:9">New editing tools<button id=tip style="padding:20px">Got it</button></div>'); $("#tip").onclick = () => $("[role=dialog]").remove();
+  for (let n = 0; n <= 100; n += 10) { $("#p").textContent = n + "%"; await new Promise((r) => setTimeout(r, 700)); if (mode === "bad" && n > 50) return document.body.insertAdjacentHTML("beforeend", "<div role=alert>Upload failed. Unsupported file.</div>"); }
+  $("#p").textContent = "Uploaded"; go.disabled = false; };
+const post = async () => { await fetch("/post?c=" + encodeURIComponent($("[contenteditable]").innerText), {method: "POST", body: "x"}); if (mode !== "mute") location = "/tiktokstudio/content"; };
+go.onclick = () => { if (mode !== "ask") return post(); document.body.insertAdjacentHTML("beforeend", '<div role=dialog style="position:fixed;inset:200px;background:#fff;z-index:9">Continue to post? The copyright check is incomplete.<button style="padding:20px">Cancel</button><button id=now style="padding:20px">Post now</button></div>'); $("#now").onclick = post; };
+</script>"""
 
 
 class Site(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
-    def do_GET(self): self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(PAGE)
+    def do_GET(self): self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(FORM.replace(b"MODE", mode.encode()) if "/upload" in self.path and mode != "plain" else PAGE)
     def do_POST(self):
-        b = self.rfile.read(int(self.headers["Content-Length"])); got.append((self.path, hashlib.sha256(b).hexdigest())); self.send_response(200); self.end_headers()
+        b = self.rfile.read(int(self.headers["Content-Length"])); (posts if self.path.startswith("/post") else got).append((self.path, hashlib.sha256(b).hexdigest())); self.send_response(200); self.end_headers()
 
 
 def adb(*a, ok=False): return subprocess.run(["adb", *a], check=ok, capture_output=True, text=True).stdout
@@ -57,6 +72,7 @@ uri = "content://media/external/video/media/" + re.search(r"_id=(\d+), _display_
 send = ("-a", "android.intent.action.SEND", "-d", uri, "--grant-read-uri-permission", "-t", "video/mp4", "--eu", "android.intent.extra.STREAM", uri)
 COPY = ("--es", "check", "http://10.0.2.2:8000")
 
+mode = "plain"
 start(*send, *COPY)
 check("a shared video goes in without a touch", until(lambda: len(got) == 1)); shot("shared")
 print("    ", got[0][0])
@@ -78,6 +94,85 @@ check("the phone's list opens", choose())
 check("a video chosen by hand goes in", until(lambda: len(got) == 2) and got[1][1] == want); shot("chosen")
 start(*COPY); time.sleep(6); adb("shell", "input", "keyevent", "3"); time.sleep(14)
 check("not used: it is out of the memory", not adb("shell", "pidof", APP).strip())
+
+# ---- posting by itself: the caption, the tip that lies over the page, the end of the upload, Post
+def ended(secs=120):
+    out = []
+    until(lambda: out.extend(re.findall(r"Studio *: (shared|look|failed|login): (.*)", adb("logcat", "-d", "-s", "Studio:I"))) or out, secs)
+    return " ".join(out[-1]) if out else "nothing"
+WORDS = "Entrance lighting ideas \U0001F4A1 warm step lights #lighting #home"
+def order(m, words=WORDS):
+    global mode
+    mode = m; posts.clear(); got.clear(); adb("shell", "am", "force-stop", APP); adb("logcat", "-c")
+    adb("shell", "am start -W -n " + ACT + " " + " ".join(send) + " " + " ".join(COPY) + " --es description '" + words + "'")
+order("ok"); end = ended(); shot("posted"); said = urllib.parse.unquote(posts[0][0].split("c=")[1]) if posts else ""
+check(f"posted by itself: {end}", end == "shared Posted on TikTok" and len(posts) == 1 and len(got) == 1)
+check(f"with its caption and nothing of the file's name: {said!r}", said.split() == WORDS.split())
+order("ask"); end = ended(); check(f"TikTok's second question is answered: {end}", end.startswith("shared") and len(posts) == 1)
+order("bad"); end = ended(); check(f"a refused video is told, nothing is pressed: {end}", end.startswith("failed TikTok says: Upload failed") and not posts)
+order("mute"); check("Post was pressed", until(lambda: posts, 90)); time.sleep(12); check("without an answer it is not pressed again", len(posts) == 1)
+adb("shell", "am", "start", "-W", "-n", ACT, "-a", "com.naimat.tiktok.STOP"); time.sleep(3); shot("stopped"); check("Stop ends it", "Stopped" in words())
+stranger = subprocess.run(["adb", "shell", "content", "call", "--uri", f"content://{APP}.talk", "--method", "status"], capture_output=True, text=True); check("nobody else gets its status", "Not for this app" in stranger.stdout + stranger.stderr and "signed" not in stranger.stdout)
+
+# ---- a proxy: the only way out
+wanted, seen, up = "Basic " + base64.b64encode(b"client:p+a:ss").decode(), [], True
+def pipe(a, b):
+    try:
+        while d := a.recv(65536): b.sendall(d)
+    except OSError: pass
+    for x in (a, b):
+        try: x.close()
+        except OSError: pass
+def serve(c):
+    try:
+        if not up: return c.close()
+        h = b""
+        while b"\r\n\r\n" not in h:
+            d = c.recv(4096)
+            if not d: return c.close()
+            h += d
+        if not h.startswith(b"CONNECT ") or wanted.encode() not in h: c.sendall(b"HTTP/1.1 407 No\r\n\r\n"); return c.close()
+        host, port = h.split()[1].decode().rsplit(":", 1)
+        o = socket.create_connection((host, int(port)), 15); seen.append(host); c.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+        threading.Thread(target=pipe, args=(c, o), daemon=True).start(); pipe(o, c)
+    except OSError: c.close()
+def listen():
+    s = socket.create_server(("", 8888))
+    while True: c, _ = s.accept(); threading.Thread(target=serve, args=(c,), daemon=True).start()
+threading.Thread(target=listen, daemon=True).start()
+def fill(line):
+    m = re.search(r'text="host:port:user:password"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', words()) or re.search(r'text="[^"]*10.0.2.2[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', words())
+    a, b, c, d = map(int, m.groups()); adb("shell", "input", "tap", str((a + c) // 2), str((b + d) // 2)); time.sleep(1)
+    adb("shell", "input keyevent KEYCODE_MOVE_END; input keyevent " + " ".join(["67"] * 60)); adb("shell", "input", "text", line); time.sleep(1)
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"): adb("shell", "input", "keyevent", "4"); time.sleep(2)
+def see(t, secs=30): return until(lambda: t in words(), secs)
+def js(code):
+    adb("forward", "tcp:9333", "localabstract:webview_devtools_remote_" + adb("shell", "pidof", APP).split()[0])
+    t = [x for x in json.load(urllib.request.urlopen("http://127.0.0.1:9333/json")) if x["type"] == "page"][0]
+    ws = websocket.create_connection(t["webSocketDebuggerUrl"].replace("localhost", "127.0.0.1"), suppress_origin=True, timeout=20); ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": code, "returnByValue": True}}))
+    while (m := json.loads(ws.recv())).get("id") != 1: pass
+    ws.close(); return m["result"]["result"].get("value")
+adb("root"); time.sleep(4); adb("wait-for-device"); adb("shell", "pm", "clear", APP)
+uid = re.search(r"userId=(\d+)", adb("shell", "dumpsys", "package", APP))[1]
+for t, own in ("iptables", ["!", "-d", "10.0.2.2/32"]), ("ip6tables", []):
+    adb("shell", t, "-I", "OUTPUT", "-m", "owner", "--uid-owner", uid, *own, "!", "-o", "lo", "-m", "comment", "--comment", "leak")
+def leaks():
+    rows = [l.split() for t in ("iptables", "ip6tables") for l in adb("shell", t, "-nvxL", "OUTPUT").splitlines() if "leak" in l]; assert len(rows) == 2, rows
+    return sum(int(r[0]) for r in rows)
+start(); check("a new app asks for the internet first", see("Which internet")); shot("setup"); tap("Proxy only"); check("nothing opens before a test", see("Test the proxy first"))
+fill("10.0.2.2:8888:client:wrong"); tap('Test the proxy"'); check("a wrong password is told", see("does not work", 60))
+fill("10.0.2.2:8888:client:p+a:ss"); tap('Test the proxy"'); check("the right one works", see(", works", 60)); shot("proxy"); print("     ", re.findall(r'text="([^"]*, works[^"]*)"', words()))
+seen.clear(); tap("Continue"); check("TikTok opens through it", until(lambda: any("tiktok" in h for h in seen), 120)); time.sleep(20); shot("tiktok-proxy"); print("     ", sorted(set(seen))[:30])
+check(f"nothing went around the proxy: {leaks()} packets", leaks() == 0)
+print("     the page:", js("[location.href, navigator.language, navigator.languages.join(), Intl.DateTimeFormat().resolvedOptions().timeZone].join(' ')"))
+check("no way for a direct call", js("typeof RTCPeerConnection + typeof webkitRTCPeerConnection") == "undefinedundefined"); check("the English of the proxy's country", re.match(r"en-[A-Z]{2}$", js("navigator.language")))
+js("location.href='https://accounts.google.com/o/oauth2/v2/auth'"); check("Google's button: the way that works is shown", see("Google's button does not work", 30)); shot("google"); tap("QR code"); check("and opens", until(lambda: "/login/qrcode" in js("location.href"), 40)); time.sleep(6); shot("qr")
+up = False; start(); check("proxy down: the account is offline", see("this account is offline", 90)); shot("offline"); check(f"still nothing around it: {leaks()} packets", leaks() == 0)
+start(*send, "--es", "description", "words"); end = ended(60); check(f"an order says why it waits: {end}", end.startswith("failed The proxy is down")); check("a shared video does not open a way out", leaks() == 0)
+up = True; tap("Try again"); check("proxy back: it opens again", until(lambda: "tiktok" in (js("location.href") if see("Stats", 5) else ""), 120)); check(f"and only through it: {leaks()} packets", leaks() == 0)
+for t in "iptables", "ip6tables": adb("shell", t, "-F", "OUTPUT")
+adb("shell", "input", "tap", "985", "2150"); time.sleep(2); check("New browser", tap("New browser", 20) and tap("Delete all", 20)); time.sleep(4); start(); check("is as new", see("Which internet", 40) and not adb("shell", "run-as", APP, "ls", "app_webview").strip()); tap("Phone internet"); tap("Continue"); time.sleep(3)
+log = adb("logcat", "-d", "-s", "AndroidRuntime:E"); check("no crash", "Process: com.naimat" not in log)
 
 # ---- TikTok itself, as far as it goes without an account
 start(); until(lambda: "Log in" in words() or "QR" in words(), 90); time.sleep(8); shot("tiktok"); print("     TikTok says", re.findall(r'text="([^"]+)"', words())[:40])

@@ -3,8 +3,9 @@
     <item name="android:windowBackground">@color/ground</item>
     <item name="android:statusBarColor">@color/ground</item>
     <item name="android:navigationBarColor">@color/bar</item>
-    <item name="android:colorAccent">#4FD0BD</item>
+    <item name="android:colorAccent">@color/office</item>
   </style>
   <color name="ground">#101418</color>
   <color name="bar">#171C21</color>
+  <color name="office">#OFFICE</color>
 </resources>
