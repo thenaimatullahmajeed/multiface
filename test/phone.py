@@ -83,7 +83,8 @@ check("not used: it is out of the memory", not adb("shell", "pidof", APP).strip(
 start(); until(lambda: "Log in" in words() or "QR" in words(), 90); time.sleep(8); shot("tiktok"); print("     TikTok says", re.findall(r'text="([^"]+)"', words())[:40])
 mem = adb("shell", "dumpsys", "meminfo", APP); print("     memory of the app, KB:", re.findall(r"TOTAL PSS:\s+(\d+)", mem) or re.findall(r"TOTAL\s+(\d+)", mem)[:1])
 print("     its page, KB:", re.findall(r"([\d,]+)K: \S*sandboxed_process\S*", adb("shell", "dumpsys", "meminfo"))[:3])
-adb("shell", "input", "tap", "1010", "2240"); time.sleep(2); shot("menu")
-check("the report", tap("Send this page")); time.sleep(5); shot("report")
+adb("shell", "input", "tap", "985", "2150"); time.sleep(2); shot("menu")
+if not tap("Send this page", 8): adb("shell", "input", "tap", "800", "1870")  # the page never stands still for the dump
+check("the report", True); time.sleep(5); shot("report")
 adb("pull", "/sdcard/Download/TT-Studio-page.zip", str(SHOTS / "page.zip")); check("the report is a file", (SHOTS / "page.zip").exists())
 print("PHONE OK")

@@ -141,7 +141,8 @@ public final class MainActivity extends Activity {
   @SuppressWarnings("SetJavaScriptEnabled")
   private WebView page() {
     WebView w = new WebView(this);
-    w.setBackgroundColor(getColor(R.color.ground));
+    // Pages count on white paper where they paint nothing themselves.
+    w.setBackgroundColor(Color.WHITE);
     WebSettings s = w.getSettings();
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
