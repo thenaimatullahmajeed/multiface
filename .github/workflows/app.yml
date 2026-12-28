@@ -55,6 +55,7 @@ jobs:
   # The tested build and its screenshots, kept on a branch of their own.
   keep:
     needs: phone
+    if: always()
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -67,4 +68,4 @@ jobs:
           cd got && git init -q -b android-build
           echo "${{ github.sha }}" > commit.txt && git add -A
           git -c user.name=build -c user.email=build@users.noreply.github.com commit -q -m "build: MultiFace"
-          git push -q -f "https://x-access-token:$TOKEN@github.com/${{ github.repository }}" android-build
+          git push -q -f "https://x-access-token:$TOKEN@github.com/${{ github.repository }}" ${{ needs.phone.result == 'success' && 'android-build' || 'android-shots' }}

@@ -399,6 +399,7 @@ final class Engine {
           Store.map(d, "refusals").put(site, n + 1);
           Store.map(d, "pause").put(site, System.currentTimeMillis() + PAUSE * new int[] {1, 6, 36, 144}[Math.min(n, 3)]);
         });
+    store.flush();
   }
 
   private String script() {

@@ -696,6 +696,7 @@ final class Pilot {
 
   void siteStopped(String site, String state) {
     store.edit(d -> Store.map(d, "stopped").put(site, state));
+    store.flush();
     if (Poster.me != null) {
       Poster.me.tell("site" + site, site.equals(Links.IG) ? "Instagram needs you" : "TikTok needs you", "The testing account has to sign in again. Posting goes on from the backup, but no new video comes.");
     }
