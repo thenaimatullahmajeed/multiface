@@ -185,7 +185,7 @@ final class Store {
     return g.generateKey();
   }
 
-  private static String seal(String text) throws Exception {
+  static String seal(String text) throws Exception {
     Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
     c.init(Cipher.ENCRYPT_MODE, phoneKey());
     byte[] body = c.doFinal(text.getBytes(StandardCharsets.UTF_8));
@@ -195,7 +195,7 @@ final class Store {
     return Base64.encodeToString(all, Base64.NO_WRAP);
   }
 
-  private static String open(String sealed) throws Exception {
+  static String open(String sealed) throws Exception {
     byte[] all = Base64.decode(sealed, Base64.NO_WRAP);
     Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
     c.init(Cipher.DECRYPT_MODE, phoneKey(), new GCMParameterSpec(128, all, 0, 12));

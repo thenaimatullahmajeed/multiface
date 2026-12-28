@@ -138,7 +138,8 @@ final class Rounds {
 
   /** Videos a day: what the member wants, never more than the care for the account allows. */
   int per(JSONObject o, long now) {
-    int most = Math.min(o.optInt("inDay", 2), number("most", 4));
+    int want = o.has("inDay") ? o.optInt("inDay") : Math.max(o.optInt("fbDay", 2), Math.max(o.optInt("ytDay", 2), o.optInt("ttDay", 2)));
+    int most = Math.min(want, number("most", 4));
     return Math.min(most, Day.warm(o.optLong("since"), !o.optString("age").equals("long"), now));
   }
 
@@ -560,6 +561,7 @@ final class Rounds {
             store.edit(d -> {
               if (!o.optString(to).isEmpty()) o.put(to + "App", o.optString(to));
               o.put(to, IN);
+              if (!o.has("age") && o.optBoolean("started") && o.optBoolean("auto")) o.put("age", "long").put("since", System.currentTimeMillis());
               JSONObject l = o.optJSONObject("link");
               if (l != null) l.remove(to);
               if (l != null && l.length() == 0) o.remove("link");
