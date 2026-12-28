@@ -70,7 +70,8 @@ jobs:
       - env:
           TOKEN: ${{ github.token }}
         run: |
-          cd got && git init -q -b one-build
+          cd got && find . -name '*.apk' -size +90M | while read f; do split -b 90M "$f" "$f.part" && rm "$f"; done
+          git init -q -b one-build
           echo "${{ github.sha }}" > commit.txt && git add -A
           git -c user.name=build -c user.email=build@users.noreply.github.com commit -q -m "build: MultiFace"
           git push -q -f "https://x-access-token:$TOKEN@github.com/${{ github.repository }}" HEAD:refs/heads/${{ needs.phone.result == 'success' && 'one-build' || 'one-shots' }}

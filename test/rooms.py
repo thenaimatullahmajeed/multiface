@@ -42,8 +42,10 @@ for t, own in ("iptables", ["!", "-d", "10.0.2.2/32"]), ("ip6tables", []): adb("
 def leaks():
     rows = [l.split() for t in ("iptables", "ip6tables") for l in adb("shell", t, "-nvxL", "OUTPUT").splitlines() if "leak" in l]; assert len(rows) == 2, rows
     return sum(int(r[0]) for r in rows)
-def service(action, **x): return adb("shell", "am", "startservice", "-n", f"{APP}/.Web", "-a", action, *[y for k, v in x.items() for y in ("--es", k, v)])
+def service(action, **x):
+    r = subprocess.run(["adb", "shell", "am", "startservice", "-n", f"{APP}/.Web", "-a", action, *[y for k, v in x.items() for y in ("--es", k, f"'{v}'")]], capture_output=True, text=True); print("     >", action, x.get("office", ""), (r.stdout + r.stderr).strip().replace("\n", " / ")[-160:], flush=True)
 def log(p): return re.findall(p, adb("logcat", "-d", "-s", "Office:I"))
+adb("shell", "am", "start", "-n", f"{APP}/.MainActivity"); time.sleep(12)
 service("seal", a="10.0.2.2:8881", b="10.0.2.2:8882")
 s = until(lambda: log(r"sealed (\S+) (\S+)")); check("the engine's part starts", s)
 rooms = [{"id": "o1abc", "name": "Nord", "net": "proxy", "proxy": s[0][0], "country": "US", "zone": "Europe/Oslo"}, {"id": "o2def", "name": "Casa", "net": "proxy", "proxy": s[0][1], "country": "US", "zone": "Asia/Tokyo"}, {"id": "o3ghi", "name": "Phone", "net": "direct"}, {"id": "o4bad", "name": "Broken", "net": "proxy", "proxy": "xx", "country": "US", "zone": ""}]
