@@ -1,11 +1,11 @@
-name: MultiFace
+name: MultiFace 3
 on:
   push:
-    branches: [android]
+    branches: [one]
 permissions:
   contents: read
 concurrency:
-  group: android
+  group: one
   cancel-in-progress: true
 jobs:
   build:
@@ -16,13 +16,18 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - run: sudo apt-get install -y -qq ffmpeg python3-pil >/dev/null
       - run: PATH="/usr/bin:$PATH" bash test/core.sh
-      - run: ./build.sh debug && ./build.sh release
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "9.3.1" }
+      - run: |
+          G=$(curl -sf https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview-arm64-v8a/maven-metadata.xml | grep -oP '<release>\K[^<]+')
+          echo "GeckoView $G"
+          gradle -q assembleX86Debug assembleArmRelease -Pgecko=$G
+          mkdir -p out/debug out/release && cp build/outputs/apk/x86/debug/*.apk out/debug/MultiFace-debug.apk && cp build/outputs/apk/arm/release/*.apk out/release/MultiFace-release.apk && ls -la out/*
       - uses: actions/upload-artifact@v4
         with:
           name: apk
           path: |
             out/debug/*-debug.apk
-            out/face-copy.apk
             out/release/*-release.apk
   phone:
     needs: build
@@ -48,7 +53,7 @@ jobs:
           profile: pixel_5
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: python3 test/phone.py out/debug/*-debug.apk shots
+          script: python3 test/rooms.py out/debug/MultiFace-debug.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "shots-${{ matrix.api }}", path: shots }
@@ -65,7 +70,7 @@ jobs:
       - env:
           TOKEN: ${{ github.token }}
         run: |
-          cd got && git init -q -b android-build
+          cd got && git init -q -b one-build
           echo "${{ github.sha }}" > commit.txt && git add -A
           git -c user.name=build -c user.email=build@users.noreply.github.com commit -q -m "build: MultiFace"
-          git push -q -f "https://x-access-token:$TOKEN@github.com/${{ github.repository }}" HEAD:refs/heads/${{ needs.phone.result == 'success' && 'android-build' || 'android-shots' }}
+          git push -q -f "https://x-access-token:$TOKEN@github.com/${{ github.repository }}" HEAD:refs/heads/${{ needs.phone.result == 'success' && 'one-build' || 'one-shots' }}

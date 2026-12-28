@@ -1,0 +1,22 @@
+plugins { id "com.android.application" version "9.1.0" }
+
+android {
+  namespace "com.naimat.multiface.save"
+  compileSdk 37
+  defaultConfig { minSdk 30; targetSdk 34; versionCode file("VERSION_CODE").text.trim().toInteger(); versionName file("VERSION").text.trim() }
+  sourceSets {
+    main { manifest.srcFile "AndroidManifest.xml"; java.srcDirs = ["src"]; res.srcDirs = ["res"]; assets.srcDirs = ["assets"] }
+    debug { assets.srcDirs = ["debug/assets"]; manifest.srcFile "debug/AndroidManifest.xml" }
+  }
+  flavorDimensions = ["phone"]
+  productFlavors { arm { dimension "phone" }; x86 { dimension "phone" } }
+  buildFeatures { buildConfig true }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+  packagingOptions { jniLibs { useLegacyPackaging true } }
+  lint { checkReleaseBuilds false; abortOnError false }
+}
+
+dependencies {
+  armImplementation "org.mozilla.geckoview:geckoview-arm64-v8a:${gecko}"
+  x86Implementation "org.mozilla.geckoview:geckoview-x86_64:${gecko}"
+}

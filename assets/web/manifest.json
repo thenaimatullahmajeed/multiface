@@ -1,0 +1,16 @@
+{
+  "manifest_version": 2,
+  "name": "Offices",
+  "version": "1.0",
+  "browser_specific_settings": { "gecko": { "id": "offices@naimat" } },
+  "permissions": ["nativeMessaging", "nativeMessagingFromContent", "geckoViewAddons", "<all_urls>"],
+  "background": { "scripts": ["back.js"], "persistent": true },
+  "experiment_apis": {
+    "office": { "schema": "schema.json", "parent": { "scopes": ["addon_parent"], "script": "parent.js", "paths": [["office"]] } }
+  },
+  "content_scripts": [
+    { "matches": ["https://studio.youtube.com/*"], "js": ["yt.js"], "run_at": "document_idle" },
+    { "matches": ["https://www.tiktok.com/*"], "js": ["tt.js"], "run_at": "document_idle" },
+    { "matches": ["https://www.facebook.com/*", "https://business.facebook.com/*"], "js": ["fb.js"], "run_at": "document_idle" }
+  ]
+}
