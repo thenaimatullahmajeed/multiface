@@ -171,7 +171,7 @@ up = False; start(); check("proxy down: the account is offline", see("this accou
 start(*send, "--es", "description", "words"); end = ended(60); check(f"an order says why it waits: {end}", end.startswith("failed The proxy is down")); check("a shared video does not open a way out", leaks() == 0)
 up = True; tap("Try again"); check("proxy back: it opens again", until(lambda: "tiktok" in (js("location.href") if see("Stats", 5) else ""), 120)); check(f"and only through it: {leaks()} packets", leaks() == 0)
 for t in "iptables", "ip6tables": adb("shell", t, "-F", "OUTPUT")
-adb("shell", "input", "tap", "985", "2150"); time.sleep(2); check("New browser", tap("New browser", 20) and tap("Delete all", 20)); time.sleep(4); start(); check("is as new", see("Which internet", 40) and not adb("shell", "run-as", APP, "ls", "app_webview").strip()); tap("Phone internet"); tap("Continue"); time.sleep(3)
+adb("shell", "input", "tap", "985", "2150"); time.sleep(2); check("New browser", tap("New browser", 20) and tap("DELETE ALL", 20)); time.sleep(4); start(); check("is as new", see("Which internet", 40) and not adb("shell", "run-as", APP, "ls", "app_webview").strip()); tap("Phone internet"); tap("Continue"); time.sleep(3)
 log = adb("logcat", "-d", "-s", "AndroidRuntime:E"); check("no crash", "Process: com.naimat" not in log)
 
 # ---- TikTok itself, as far as it goes without an account
