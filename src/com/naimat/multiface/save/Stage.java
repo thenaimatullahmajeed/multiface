@@ -1,6 +1,7 @@
 package com.naimat.multiface.save;
 
-import android.graphics.PixelFormat;
+import android.graphics.ImageFormat;
+import android.hardware.HardwareBuffer;
 import android.media.Image;
 import android.media.ImageReader;
 import android.os.Handler;
@@ -24,12 +25,12 @@ final class Stage {
       side = new Handler(t.getLooper());
     }
     session = s;
-    paper = ImageReader.newInstance(WIDE, HIGH, PixelFormat.RGBA_8888, 3);
+    paper = ImageReader.newInstance(WIDE, HIGH, ImageFormat.PRIVATE, 3, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT);
     paper.setOnImageAvailableListener(
         r -> {
           try (Image i = r.acquireLatestImage()) {
             // Looked at by nobody; only so that the page can draw the next one.
-          } catch (IllegalStateException e) {
+          } catch (IllegalStateException | UnsupportedOperationException e) {
             // Closed meanwhile.
           }
         },
