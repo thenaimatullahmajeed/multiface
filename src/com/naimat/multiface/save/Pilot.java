@@ -591,11 +591,11 @@ final class Pilot {
       String state = busy && !closed ? "run" : closed || !error.isEmpty() ? "bad" : n > 0 ? "ok" : f.optLong("at") > 0 ? "bad" : "wait";
       String text = switch (state) {
         case "run" -> "Reading the profile";
-        case "ok" -> n + " videos found, the newest from " + day(Plan.posted(engine.feed.items(s).optJSONObject(0).optString("p")), now);
+        case "ok" -> (n == 1 ? "1 video" : n + " videos") + " found, the newest from " + day(Plan.posted(engine.feed.items(s).optJSONObject(0).optString("p")), now);
         case "wait" -> "It is read in a moment";
         default -> closed || error.matches("login|check") ? "Sign in to " + (s.startsWith(Links.TT) ? "TikTok" : "Instagram") + " with the testing account first" : error.equals("slow") ? "The page took too long. Check again." : "No video was found. Is the name right?";
       };
-      rows.put(new JSONObject().put("to", "from").put("head", "@" + s.substring(s.indexOf(':') + 1)).put("state", state).put("text", text));
+      rows.put(new JSONObject().put("to", "from").put("head", "@" + s.substring(s.indexOf(':') + 1) + (s.startsWith(Links.TT) ? ", TikTok" : "")).put("state", state).put("text", text));
     }
     for (String to : PLACES) {
       String app_ = o.optString(to);
