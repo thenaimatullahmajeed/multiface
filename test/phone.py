@@ -67,7 +67,14 @@ adb("shell", "input", "keyevent", "3"); time.sleep(12)
 check("during an upload it stays alive in the background", adb("shell", "pidof", APP).strip())
 start(*COPY); time.sleep(8); check("no video shared: nothing is pressed", len(got) == 1)
 check("by hand: the page's button", tap("Upload")); time.sleep(6)
-check("by hand: Select video", tap("Select video")); check("the phone's file list opens", tap("Office clip"))
+check("by hand: Select video", tap("Select video")); time.sleep(4); shot("list")
+def choose():
+    if "Albums" not in words(): return tap("Office clip")
+    # Newer phones show their photo window instead of the file list.
+    m = re.search(r'content-desc="[^"]*[Vv]ideo[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', words())
+    a, b, c, d = map(int, m.groups()) if m else (0, 700, 360, 1060)
+    adb("shell", "input", "tap", str((a + c) // 2), str((b + d) // 2)); time.sleep(3); tap("Add", 4); return True
+check("the phone's list opens", choose())
 check("a video chosen by hand goes in", until(lambda: len(got) == 2) and got[1][1] == want); shot("chosen")
 start(*COPY); time.sleep(6); adb("shell", "input", "keyevent", "3"); time.sleep(14)
 check("not used: it is out of the memory", not adb("shell", "pidof", APP).strip())

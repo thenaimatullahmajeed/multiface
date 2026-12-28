@@ -100,7 +100,10 @@ public final class MainActivity extends Activity {
     debug = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
     if (debug && getIntent().hasExtra("check")) site = getIntent().getStringExtra("check");
     try (InputStream in = getAssets().open("page.js")) {
-      script = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+      java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+      byte[] part = new byte[8192];
+      for (int n; (n = in.read(part)) > 0; ) b.write(part, 0, n);
+      script = b.toString("UTF-8");
     } catch (IOException e) {
       Log.w("Studio", "page.js", e);
     }
