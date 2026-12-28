@@ -237,7 +237,7 @@ def check(what, ok):
     print(("ok   " if ok else "FAIL ") + what, flush=True)
     if not ok:
         shot("failed")
-        print(adb("logcat", "-d", "-s", "MultiFaceSave:*", "AndroidRuntime:*", "chromium:*")[-6000:])
+        print(adb("logcat", "-d", "-s", "MultiFaceSave:*", "MultiFacePost:*", "AndroidRuntime:*", "chromium:*")[-6000:])
         print(ui.js("JSON.stringify(S)"), seen[-15:])
         print("TOAST", ui.js("$('toast').textContent"), "HIDDEN", ui.js("document.hidden"), "OPEN", ui.js("open"), "PAUSE", re.findall(r'"(?:pause|refusals|stopped)":\{[^}]*\}', subprocess.run(["adb", "shell", "run-as", APP, "cat", "files/data.json"], capture_output=True, text=True).stdout), "FEED", subprocess.run(["adb", "shell", "run-as", APP, "cat", "files/feed.json"], capture_output=True, text=True).stdout[:600])
         sh = lambda c: subprocess.run(["adb", "shell", c], capture_output=True, text=True).stdout
