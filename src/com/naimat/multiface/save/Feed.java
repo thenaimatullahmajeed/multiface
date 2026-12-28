@@ -103,7 +103,7 @@ final class Feed {
   }
 
   void check(String source, int rounds) {
-    Engine.Screen s = engine.screen();
+    Engine.Page s = engine.page();
     if (reading() || s == null) return;
     reading = source;
     this.rounds = rounds;
@@ -120,9 +120,9 @@ final class Feed {
   }
 
   private void look() {
-    Engine.Screen s = engine.screen();
+    Engine.Page s = engine.page();
     if (!reading()) return;
-    if (s == null || s.isShowingSite()) {
+    if (s == null || engine.showingSite()) {
       done("");
       return;
     }
@@ -196,6 +196,7 @@ final class Feed {
       stop(source, error);
     }
     engine.pilot.pulled();
+    if (engine.page() != null) engine.page().rest();
     engine.next();
   }
 

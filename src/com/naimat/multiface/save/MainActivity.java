@@ -222,6 +222,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
           return new WebResourceResponse("image/jpeg", null, new FileInputStream(f));
         }
         if (path.startsWith("/pic/")) return picture(path.substring(5));
+        if (path.startsWith("/app/")) return face(path.substring(5));
         if (path.equals("/index.html")) return asset("index.html", "text/html");
         if (path.equals("/icon.png")) return asset("icon.png", "image/png");
       }
@@ -230,6 +231,21 @@ public final class MainActivity extends Activity implements Engine.Screen {
     }
     return new WebResourceResponse(
         "text/plain", "utf-8", 404, "Not found", null, new ByteArrayInputStream(new byte[0]));
+  }
+
+  /** The icon of an app on this phone. */
+  private WebResourceResponse face(String id) throws IOException {
+    try {
+      android.graphics.drawable.Drawable d = getPackageManager().getApplicationIcon(id);
+      Bitmap b = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888);
+      d.setBounds(0, 0, 144, 144);
+      d.draw(new android.graphics.Canvas(b));
+      java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+      b.compress(Bitmap.CompressFormat.PNG, 100, o);
+      return new WebResourceResponse("image/png", null, new ByteArrayInputStream(o.toByteArray()));
+    } catch (PackageManager.NameNotFoundException e) {
+      throw new IOException(e);
+    }
   }
 
   /** A post's small picture from the site's own file server, kept for next time. */
@@ -307,6 +323,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
   protected void onPause() {
     super.onPause();
     resumed = false;
+    if (engine != null) new Thread(engine.store::flush).start();
   }
 
   /** Without the helper nothing is posted, but the profiles and the backup still go on. */
@@ -331,12 +348,30 @@ public final class MainActivity extends Activity implements Engine.Screen {
       try (InputStream in = getContentResolver().openInputStream(i.getData())) {
         wrong = engine.pilot.restore(Engine.text(in));
       } catch (IOException | RuntimeException e) {
-        wrong = "This backup could not be read.";
+        wrong = "This file could not be read.";
       }
       toast(wrong.isEmpty() ? "restored" : wrong);
+      if (wrong.isEmpty()) run("finishSetup()");
+      engine.pilot.tick();
+      changed();
+    }
+    if (code == 8 && i.getData() != null && ready != null) {
+      try (java.io.OutputStream o = getContentResolver().openOutputStream(i.getData(), "wt")) {
+        o.write(ready);
+        getSharedPreferences("copy", 0).edit().putLong("exported", System.currentTimeMillis()).apply();
+        if (leaving) engine.store.edit(d -> Store.map(d, "settings").put("autopilot", "0"));
+        run("exported(" + leaving + ")");
+      } catch (IOException | RuntimeException e) {
+        toast("The file could not be written there. Choose another place.");
+      }
+      ready = null;
       changed();
     }
   }
+
+  /** The file for a new phone, while its place is chosen. */
+  private byte[] ready;
+  private boolean leaving;
 
   private void toast(String code) {
     if (!code.isEmpty()) ui.evaluateJavascript("said(" + JSONObject.quote(code) + ")", null);
@@ -394,7 +429,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
           @Override
           public void onPageFinished(WebView v, String url) {
             CookieManager.getInstance().flush();
-            engine.pageLoaded();
+            engine.pageLoaded(MainActivity.this);
           }
         });
   }
@@ -409,6 +444,9 @@ public final class MainActivity extends Activity implements Engine.Screen {
   public void ask(String script, Consumer<String> answer) {
     site.evaluateJavascript(script, answer::accept);
   }
+
+  @Override
+  public void rest() {}
 
   @Override
   public boolean isShowingSite() {
@@ -592,15 +630,18 @@ public final class MainActivity extends Activity implements Engine.Screen {
         JSONArray studios = new JSONArray();
         JSONArray faces = new JSONArray();
         PackageManager pm = getPackageManager();
+        JSONArray toks = new JSONArray();
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (ResolveInfo x : pm.queryIntentActivities(new Intent(Intent.ACTION_SEND).setType("video/mp4"), 0)) {
           String id = x.activityInfo.packageName;
           JSONObject o = new JSONObject().put("id", id).put("name", String.valueOf(x.activityInfo.applicationInfo.loadLabel(pm)));
           if (id.startsWith("com.naimat.studio.")) {
-            if (seen.add(id)) studios.put(o);
-          } else if (!id.contains("instagram") && Steps.low(String.valueOf(x.loadLabel(pm))).contains("feed") && seen.add(id)) faces.put(o);
+            if (seen.add(id)) studios.put(o.put("n", id.replaceAll("\\D", "")));
+          } else if (id.startsWith("com.naimat.tiktok.")) {
+            if (seen.add(id)) toks.put(o.put("n", id.replaceAll("\\D", "")));
+          } else if (!id.contains("instagram") && Steps.low(String.valueOf(x.loadLabel(pm))).contains("feed") && seen.add(id)) faces.put(o.put("n", id.matches("com\\.facebook\\.katan[b-z]") ? "" + (id.charAt(id.length() - 1) - 'a') : ""));
         }
-        r.put("yt", studios).put("fb", faces);
+        r.put("yt", studios).put("fb", faces).put("tt", toks);
       } catch (JSONException e) {
         android.util.Log.w("MultiFaceSave", "targets", e);
       }
@@ -731,6 +772,63 @@ public final class MainActivity extends Activity implements Engine.Screen {
           });
     }
 
+    /** Looks at every part of an office; the answer comes as checked(...). */
+    @JavascriptInterface
+    public void check(String id, boolean anew) {
+      act(
+          () -> {
+            if (anew) engine.pilot.check(id);
+            if (engine.pilot.office(id) != null) run("checked(" + engine.pilot.checks(id) + ")");
+          });
+    }
+
+    /** "Start it now": the post that waits because someone used the phone. */
+    @JavascriptInterface
+    public void hurry() {
+      act(
+          () -> {
+            if (Poster.me != null) Poster.me.hurry();
+          });
+    }
+
+    @JavascriptInterface
+    public void link(String office, String to, String id) {
+      act(
+          () -> {
+            String wrong = engine.pilot.link(office, to, id);
+            if (!wrong.isEmpty()) toast(wrong);
+            engine.pilot.tick();
+            changed();
+          });
+    }
+
+    @JavascriptInterface
+    public void maybe(boolean went) {
+      pilot(() -> engine.pilot.maybe(went));
+    }
+
+    @JavascriptInterface
+    public void toGallery(String id) {
+      act(() -> engine.toGallery(id, ok -> toast(ok ? "gallery" : "oops")));
+    }
+
+    @JavascriptInterface
+    public double exportedAt() {
+      return getSharedPreferences("copy", 0).getLong("exported", 0);
+    }
+
+    /** Offices, line, times and the record in one file, for a new phone. No sign-in and no key is in it. */
+    @JavascriptInterface
+    public void export(boolean moving) {
+      act(
+          () -> {
+            ready = engine.pilot.copy().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            leaving = moving;
+            startActivityForResult(
+                new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "MultiFace-" + java.time.LocalDate.now() + ".json"), 8);
+          });
+    }
+
     @JavascriptInterface
     public void restore() {
       act(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 6));
@@ -738,7 +836,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
 
     /** Opens the Studio of this office with the video; a member does the rest there. */
     @JavascriptInterface
-    public void studio(String entry, String office, String title) {
+    public void studio(String entry, String office, String to, String title) {
       act(
           () -> {
             if (Poster.me != null && Poster.me.posting()) {
@@ -747,8 +845,8 @@ public final class MainActivity extends Activity implements Engine.Screen {
             }
             if (!title.isEmpty()) MainActivity.this.copy(title);
             try {
-              startActivity(engine.share(entry).setPackage(engine.pilot.office(office).getString("yt")));
-              engine.pilot.opened(entry, office);
+              startActivity(engine.share(entry).setPackage(engine.pilot.office(office).getString(to)));
+              engine.pilot.opened(entry, office, to);
               changed();
             } catch (ActivityNotFoundException e) {
               toast("noapp");

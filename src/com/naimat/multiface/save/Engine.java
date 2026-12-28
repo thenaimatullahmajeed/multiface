@@ -36,12 +36,17 @@ final class Engine {
     return one;
   }
 
-  /** What the open screen offers the engine: the page it reads posts with. */
-  interface Screen {
+  /** The page that posts and profiles are read with: behind everything with the helper, else the screen's own. */
+  interface Page {
     void open(String url);
 
     void ask(String script, Consumer<String> answer);
 
+    /** Nothing more to read for now. */
+    void rest();
+  }
+
+  interface Screen extends Page {
     boolean isShowingSite();
 
     /** The app is what the person sees now. */
@@ -97,6 +102,7 @@ final class Engine {
   private final List<String> writing = new ArrayList<>();
   private Job current;
   private Screen screen;
+  private Reader reader;
   private String script;
   private int count;
   /** Files from the phone that are being cleaned. */
@@ -137,11 +143,36 @@ final class Engine {
   void detach(Screen s) {
     if (screen != s) return;
     screen = null;
-    // Its page went with it; the post is opened again with the next screen.
+    if (reader == null) lost();
+  }
+
+  /** The page went away; the post is opened again with the next one. */
+  private void lost() {
     if (current != null && current.state.equals("opening")) {
       current.state = "waiting";
       current = null;
     }
+  }
+
+  /** The helper came or went; with it everything is read behind the screen. */
+  void reader(Reader r) {
+    if (reader != null) reader.close();
+    if (reader != null || r != null) lost();
+    reader = r;
+    next();
+  }
+
+  Page page() {
+    return reader != null ? reader : screen;
+  }
+
+  boolean behind() {
+    return reader != null;
+  }
+
+  /** A member signs in right now: the site is not opened a second time meanwhile. */
+  boolean showingSite() {
+    return screen != null && screen.isShowingSite();
   }
 
   // ------------------------------------------------------------ the list
@@ -259,7 +290,7 @@ final class Engine {
     if (current == null && !feed.reading()) {
       for (Job j : jobs) {
         if (!j.state.equals("waiting")) continue;
-        if (j.item == null && (screen == null || screen.isShowingSite())) continue;
+        if (j.item == null && (page() == null || showingSite())) continue;
         current = j;
         break;
       }
@@ -285,6 +316,7 @@ final class Engine {
     j.state = state;
     j.error = error;
     if (current == j) current = null;
+    if (page() != null) page().rest();
     next();
   }
 
@@ -304,17 +336,18 @@ final class Engine {
     if (Net.check) {
       url = url.replaceFirst("^https://(\\w+)\\.(instagram|tiktok)\\.com", Net.base(site));
     }
-    screen.open(url);
+    page().open(url);
     main.postDelayed(() -> look(j), 900);
   }
 
-  void pageLoaded() {
+  void pageLoaded(Page from) {
+    if (from != page()) return;
     if (current != null) current.loaded = true;
     feed.loaded();
   }
 
   private void look(Job j) {
-    if (current != j || !j.state.equals("opening") || screen == null) return;
+    if (current != j || !j.state.equals("opening") || page() == null) return;
     String site = j.post.site();
     if (System.currentTimeMillis() - j.started > 75000) {
       finish(j, "failed", "slow");
@@ -325,7 +358,7 @@ final class Engine {
             .replace("$SITE", site)
             .replace("$SIGNED", String.valueOf(signedIn(site)))
             .replace("$READY", String.valueOf(j.loaded));
-    screen.ask(run, raw -> answer(j, raw));
+    page().ask(run, raw -> answer(j, raw));
   }
 
   private void answer(Job j, String raw) {
@@ -491,7 +524,7 @@ final class Engine {
           if (pictured && video) print = Gallery.print(ready, new File(thumbs(), id + ".jpg"));
         }
         bytes += ready.length();
-        Gallery.Saved s = Gallery.save(app, ready, kind, media.length() > 1 ? i + 1 : 0);
+        Gallery.Saved s = Gallery.save(app, ready, kind, media.length() > 1 ? i + 1 : 0, hidden());
         saved.put(
             new JSONObject()
                 .put("uri", s.uri())
@@ -639,10 +672,12 @@ final class Engine {
               String kind = Gallery.clean(f, true);
               File thumb = new File(thumbs(), id + ".jpg");
               boolean pictured = Gallery.thumb(f, true, thumb);
-              Gallery.Saved s = Gallery.save(app, f, kind, 0);
+              long length = f.length();
+              String print = Gallery.print(f, thumb);
+              Gallery.Saved s = Gallery.save(app, f, kind, 0, hidden());
               String title = Captions.title(about, 90);
               e = new JSONObject().put("id", id).put("post", "phone:" + id).put("account", "phone:" + office).put("at", System.currentTimeMillis())
-                  .put("made", System.currentTimeMillis()).put("bytes", f.length()).put("video", true).put("thumb", pictured).put("print", Gallery.print(f, thumb))
+                  .put("made", System.currentTimeMillis()).put("bytes", length).put("video", true).put("thumb", pictured).put("print", print)
                   .put("media", new JSONArray().put(new JSONObject().put("uri", s.uri()).put("mime", s.mime()).put("width", s.width()).put("height", s.height())))
                   .put("caption", about).put("titles", title.isEmpty() ? new JSONArray() : new JSONArray().put(title))
                   .put("description", Captions.description(about)).put("hashtags", new JSONArray(Captions.hashtags(about))).put("ai", "");
@@ -700,6 +735,82 @@ final class Engine {
 
   // --------------------------------------------------------------- entries
 
+  /** Videos lie inside the app, unless a member wants them in the Gallery. */
+  boolean hidden() {
+    return !store.setting("gallery").equals("1");
+  }
+
+  private boolean moving;
+
+  /** Takes one video of an older version out of the Gallery and into the app. True while there is one. */
+  boolean moveIn() {
+    if (moving) return true;
+    if (!hidden()) return false;
+    for (JSONObject e : pilot.entries()) {
+      JSONArray media = e.optJSONArray("media");
+      for (int i = 0; media != null && i < media.length(); i++) {
+        JSONObject m = media.optJSONObject(i);
+        String was = m.optString("uri");
+        if (!was.startsWith("content://media/") || m.optBoolean("stays")) continue;
+        moving = true;
+        String kind = m.optString("mime").startsWith("video") ? "mp4" : "jpg";
+        files.execute(() -> {
+          String now = "";
+          File part = new File(work(), "in");
+          try {
+            try (InputStream in = app.getContentResolver().openInputStream(Uri.parse(was)); java.io.FileOutputStream o = new java.io.FileOutputStream(part)) {
+              Gallery.copy(in, o);
+            }
+            if (part.length() > 0) now = Gallery.save(app, part, kind, 0, true).uri();
+          } catch (Exception x) {
+            android.util.Log.w("MultiFaceSave", "not moved in", x);
+          } finally {
+            part.delete();
+          }
+          String to = now;
+          main.post(() -> {
+            store.edit(d -> {
+              if (to.isEmpty()) m.put("stays", true);
+              else m.put("uri", to);
+            });
+            store.flush();
+            moving = false;
+            if (to.isEmpty()) return;
+            try {
+              app.getContentResolver().delete(Uri.parse(was), null, null);
+            } catch (RuntimeException x) {
+              android.util.Log.w("MultiFaceSave", "stays in the Gallery", x);
+            }
+          });
+        });
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** A copy for the phone's Gallery; the one here stays. */
+  void toGallery(String id, Consumer<Boolean> answer) {
+    JSONArray media = store.entry(id).optJSONArray("media");
+    files.execute(() -> {
+      boolean ok = media != null;
+      for (int i = 0; ok && i < media.length(); i++) {
+        JSONObject m = media.optJSONObject(i);
+        File part = new File(work(), "out");
+        try (InputStream in = app.getContentResolver().openInputStream(Uri.parse(m.optString("uri"))); java.io.FileOutputStream o = new java.io.FileOutputStream(part)) {
+          Gallery.copy(in, o);
+          Gallery.save(app, part, m.optString("mime").startsWith("video") ? "mp4" : "jpg", i, false);
+        } catch (Exception x) {
+          ok = false;
+        } finally {
+          part.delete();
+        }
+      }
+      boolean r = ok;
+      main.post(() -> answer.accept(r));
+    });
+  }
+
   void delete(String id, boolean gallery) {
     JSONObject e = store.entry(id);
     if (e == null) return;
@@ -724,7 +835,8 @@ final class Engine {
     for (int i = 0; media != null && i < media.length(); i++) {
       try {
         Uri at = Uri.parse(media.getJSONObject(i).getString("uri"));
-        app.getContentResolver().delete(at, null, null);
+        if (Files.ours(at.toString())) Files.file(app, at).delete();
+        else app.getContentResolver().delete(at, null, null);
       } catch (Exception x) {
         android.util.Log.w("MultiFaceSave", "not deleted", x);
       }

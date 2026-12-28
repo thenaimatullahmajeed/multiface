@@ -38,6 +38,15 @@
         <data android:mimeType="text/plain" />
       </intent-filter>
     </activity>
+    <activity
+        android:name=".Door"
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
+        android:excludeFromRecents="true"
+        android:exported="false"
+        android:taskAffinity="com.naimat.multiface.door"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    <provider android:name=".Files" android:authorities="com.naimat.multiface.save.files" android:exported="false" android:grantUriPermissions="true" />
+    <service android:name=".Watch" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
     <receiver android:name=".Answer" android:exported="false" />
     <service
         android:name=".Poster"

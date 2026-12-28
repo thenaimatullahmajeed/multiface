@@ -121,6 +121,12 @@ final class Register {
     }
   }
 
+  synchronized int count(String state) {
+    int n = 0;
+    for (Mark m : marks.values()) if (m.state.equals(state)) n++;
+    return n;
+  }
+
   synchronized String text() {
     StringBuilder b = new StringBuilder();
     marks.forEach((k, m) -> b.append(k).append('\t').append(m.state).append('\t').append(m.at).append('\n'));

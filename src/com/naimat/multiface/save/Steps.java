@@ -99,7 +99,7 @@ final class Steps {
     if (!pageSeen) {
       if (find(all, page) < 0) {
         // The name may come a moment after the screen itself.
-        if (++pageMisses > 12) return new Move(Do.WRONG_PAGE, -1, "This app is not on the Page " + page);
+        if (++pageMisses > 40) return new Move(Do.WRONG_PAGE, -1, "This app is not on the Page " + page);
         return new Move(Do.WAIT, -1, "Checking the Page name");
       }
       pageSeen = true;

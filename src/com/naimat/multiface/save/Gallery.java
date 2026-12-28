@@ -19,7 +19,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
@@ -44,7 +43,7 @@ final class Gallery {
       if (!left.isEmpty()) throw new IOException("Not clean: " + left);
       return "mp4";
     }
-    byte[] raw = Files.readAllBytes(f.toPath());
+    byte[] raw = java.nio.file.Files.readAllBytes(f.toPath());
     byte[] out = ImageCleaner.clean(raw);
     String kind = out == null ? "" : ImageCleaner.extension(out);
     try (FileOutputStream o = new FileOutputStream(f)) {
@@ -60,7 +59,7 @@ final class Gallery {
   }
 
   /** The name says only when it was saved, never the account or the post. */
-  static Saved save(Context c, File f, String kind, int number) throws Exception {
+  static Saved save(Context c, File f, String kind, int number, boolean hidden) throws Exception {
     boolean video = kind.equals("mp4");
     long now = System.currentTimeMillis();
     String name =
@@ -69,6 +68,13 @@ final class Gallery {
             + (number > 0 ? "_" + number : "")
             + "." + kind;
     String mime = video ? "video/mp4" : "image/" + (kind.equals("jpg") ? "jpeg" : kind);
+    if (hidden) {
+      int[] size = size(f, video);
+      File to = new File(Files.dir(c), name);
+      for (int i = 2; to.exists(); i++) to = new File(Files.dir(c), name.replace(".", "-" + i + "."));
+      if (!f.renameTo(to)) java.nio.file.Files.copy(f.toPath(), to.toPath());
+      return new Saved(Files.uri(to).toString(), mime, size[0], size[1]);
+    }
     String folder = video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES;
     if (Build.VERSION.SDK_INT < 29) return saveOld(c, f, folder, name, mime);
 

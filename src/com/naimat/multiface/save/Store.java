@@ -29,6 +29,8 @@ final class Store {
   final Register register;
   /** Goes up with every change. */
   int version;
+  private final java.util.concurrent.ScheduledExecutorService disk = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+  private boolean queued;
 
   Store(Context c) {
     file = new AtomicFile(new File(c.getFilesDir(), "data.json"));
@@ -61,16 +63,34 @@ final class Store {
     version++;
     try {
       e.on(data);
-      byte[] b = data.toString().getBytes(StandardCharsets.UTF_8);
-      FileOutputStream out = file.startWrite();
-      try {
-        out.write(b);
-        file.finishWrite(out);
-      } catch (Exception x) {
-        file.failWrite(out);
-      }
     } catch (Exception x) {
-      android.util.Log.w("MultiFaceSave", "not saved", x);
+      android.util.Log.w("MultiFaceSave", "not done", x);
+    }
+    // Many small changes in a row are written once, beside the screen.
+    if (queued) return;
+    queued = true;
+    disk.schedule(this::flush, 900, java.util.concurrent.TimeUnit.MILLISECONDS);
+  }
+
+  /** Writes everything now; before and after a post, where a lost word would cost a post. */
+  void flush() {
+    synchronized (file) {
+      try {
+        byte[] b;
+        synchronized (this) {
+          queued = false;
+          b = data.toString().getBytes(StandardCharsets.UTF_8);
+        }
+        FileOutputStream out = file.startWrite();
+        try {
+          out.write(b);
+          file.finishWrite(out);
+        } catch (Exception x) {
+          file.failWrite(out);
+        }
+      } catch (Exception x) {
+        android.util.Log.w("MultiFaceSave", "not saved", x);
+      }
     }
   }
 

@@ -46,7 +46,7 @@ public final class Poster extends AccessibilityService {
   /** A Studio that says nothing for this long is given up. */
   private static final long SILENT = 12 * 60_000;
   private static final String CHANNEL = "team";
-  private static final long STUCK = 30_000;
+  private static final long STUCK = 45_000;
   private static final long SHARE_WAIT = 150_000;
 
   static Poster me;
@@ -77,9 +77,16 @@ public final class Poster extends AccessibilityService {
     NotificationManager m = getSystemService(NotificationManager.class);
     m.createNotificationChannel(new NotificationChannel(CHANNEL, "Posts", NotificationManager.IMPORTANCE_HIGH));
     getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(net, main);
+    hush(false);
     carryOn();
+    Watch.start(this);
+    Watch.look(this);
+    reader = new Reader(this, Engine.get(this));
+    Engine.get(this).reader(reader);
     Engine.get(this).changed();
   }
+
+  private Reader reader;
 
   /** After the phone or the app started again: goes on with the post that was open. */
   private void carryOn() {
@@ -90,7 +97,7 @@ public final class Poster extends AccessibilityService {
     clocks.postDelayed(this::clock, 3000);
     awake();
     if (stage.isEmpty()) return;
-    job = new Send(p.getInt("jNo", 0), "", p.getString("jTo", "fb"), p.getString("jApp", ""), p.getString("jPage", ""), p.getString("jTitle", ""), p.getString("jCaption", ""), p.getBoolean("jKids", false), Uri.parse(p.getString("jVideo", "")));
+    job = new Send(p.getInt("jNo", 0), "", p.getString("jTo", "fb"), p.getString("jApp", ""), p.getString("jPage", ""), p.getString("jTitle", ""), p.getString("jCaption", ""), p.getBoolean("jKids", false), Uri.parse(p.getString("jVideo", "")), false);
     Report.start(this, job);
     Report.line("Started again, it was at: " + stage);
     if (stage.equals("shared")) {
@@ -125,7 +132,8 @@ public final class Poster extends AccessibilityService {
   void stop() {
     if (job == null) return;
     if (job.studio() && running) {
-      startActivity(new Intent().setComponent(new ComponentName(job.app(), "com.naimat.studio.MainActivity")).setAction("com.naimat.studio.STOP").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+      String base = Studios.base(job.to());
+      startActivity(new Intent().setComponent(new ComponentName(job.app(), base + ".MainActivity")).setAction(base + ".STOP").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
       boolean late = getSharedPreferences("auto", 0).getString("stage", "").equals("shared");
       end(late ? "Look at the channel" : "Stopped", late ? "Publish was already pressed." : "You stopped it. Nothing was published, the video may be a draft in Studio.");
       return;
@@ -142,14 +150,25 @@ public final class Poster extends AccessibilityService {
       new ConnectivityManager.NetworkCallback() {
         @Override
         public void onCapabilitiesChanged(Network n, NetworkCapabilities c) {
-          online = c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+          net(c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED));
         }
 
         @Override
         public void onLost(Network n) {
-          online = false;
+          net(false);
         }
       };
+
+  private long lostAt;
+
+  private void net(boolean now) {
+    if (now == online) return;
+    online = now;
+    long t = SystemClock.elapsedRealtime();
+    if (!now) lostAt = t;
+    else if (lostAt > 0 && t - lostAt > 120_000) pilot().note("No internet for " + (t - lostAt) / 60_000 + " minutes", "The posts waited, none was lost.");
+    Engine.get(this).changed();
+  }
 
   /** Pause keeps everything where it is; the same button goes on from there. */
   void pause(boolean on) {
@@ -164,7 +183,11 @@ public final class Poster extends AccessibilityService {
 
   /** Nothing stands in the way of a new post. */
   boolean free() {
-    return !paused && job == null && online && !getSystemService(android.app.KeyguardManager.class).isKeyguardLocked();
+    return !paused && job == null && online;
+  }
+
+  boolean locked() {
+    return getSystemService(android.app.KeyguardManager.class).isKeyguardLocked();
   }
 
   /** "Screen always on": a point on the screen that keeps it awake, whichever app is in front. */
@@ -209,34 +232,85 @@ public final class Poster extends AccessibilityService {
   @Override
   public void onDestroy() {
     me = null;
+    hush(false);
+    Engine.get(this).reader(null);
+    Watch.look(this);
     clocks.removeCallbacksAndMessages(null);
     getSystemService(ConnectivityManager.class).unregisterNetworkCallback(net);
     Engine.get(this).changed();
     super.onDestroy();
   }
 
-  /** Someone uses the phone: the next post waits until it lies still for 2 minutes. */
+  /** Someone uses another app: the next post waits until it lies still for 2 minutes. */
   private long touched;
+  private String touchedApp = "";
+  /** Someone writes in MultiFace itself; a look around there stops nothing. */
+  private long typed;
+  private long ended;
 
   @Override
   public void onAccessibilityEvent(AccessibilityEvent e) {
-    if (job != null) return;
-    boolean own = getPackageName().contentEquals(e.getPackageName() == null ? "" : e.getPackageName());
-    boolean click = e.getEventType() == AccessibilityEvent.TYPE_VIEW_CLICKED;
-    if (click || !own && e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) touched = SystemClock.uptimeMillis();
+    if (job != null || e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+    String app = String.valueOf(e.getPackageName());
+    long now = SystemClock.uptimeMillis();
+    if (app.equals(getPackageName())) {
+      if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) typed = now;
+      return;
+    }
+    // The page of a post that was just made still moves for a moment, and the keyboard belongs to no app.
+    if (now - ended < 12_000 || app.equals("com.android.systemui") || app.equals("android") || app.startsWith("com.naimat.")) return;
+    if (String.valueOf(android.provider.Settings.Secure.getString(getContentResolver(), "default_input_method")).startsWith(app + "/")) return;
+    touched = now;
+    touchedApp = app;
   }
 
   boolean still() {
-    return touched == 0 || SystemClock.uptimeMillis() - touched > 120_000;
+    return waits().isEmpty();
+  }
+
+  /** Why a post whose time has come is not made this moment; "" when nothing is in its way. */
+  String waits() {
+    long now = SystemClock.uptimeMillis();
+    if (locked()) return "The phone is locked";
+    if (typed > 0 && now - typed < 40_000) return "You are writing in MultiFace";
+    if (touched > 0 && now - touched < 120_000) {
+      String name = touchedApp;
+      try {
+        name = String.valueOf(getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(touchedApp, 0)));
+      } catch (PackageManager.NameNotFoundException e) {
+        name = "another app";
+      }
+      return "You are using " + name;
+    }
+    return "";
+  }
+
+  /** "Start it now": nobody uses the phone after all. */
+  void hurry() {
+    touched = typed = 0;
+    pilot().tick();
+  }
+
+  /** No video plays aloud in the office; calls still ring. */
+  private void hush(boolean on) {
+    android.media.AudioManager a = getSystemService(android.media.AudioManager.class);
+    SharedPreferences p = getSharedPreferences("auto", 0);
+    int music = android.media.AudioManager.STREAM_MUSIC;
+    try {
+      if (on && !p.getBoolean("hushed", false) && !Engine.get(this).store.setting("sound").equals("1") && !a.isStreamMute(music)) {
+        a.adjustStreamVolume(music, android.media.AudioManager.ADJUST_MUTE, 0);
+        p.edit().putBoolean("hushed", true).commit();
+      } else if (!on && p.getBoolean("hushed", false)) {
+        a.adjustStreamVolume(music, android.media.AudioManager.ADJUST_UNMUTE, 0);
+        p.edit().putBoolean("hushed", false).commit();
+      }
+    } catch (SecurityException e) {
+      Log.w("MultiFacePost", "sound", e);
+    }
   }
 
   boolean online() {
     return online;
-  }
-
-  /** Brings the app's own page to the front, which reads the offices' profiles. */
-  void home() {
-    startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
   }
 
   @Override
@@ -257,6 +331,16 @@ public final class Poster extends AccessibilityService {
     if (job != null) return;
     job = j;
     Report.start(this, j);
+    hush(true);
+    if (j.test()) {
+      running = true;
+      held = false;
+      tries = 0;
+      getSoftKeyboardController().setShowMode(SHOW_MODE_HIDDEN);
+      strip();
+      open();
+      return;
+    }
     getSharedPreferences("auto", 0).edit().putInt("jNo", j.no()).putString("jTo", j.to()).putString("jTitle", j.title()).putBoolean("jKids", j.kids()).putString("jApp", j.app()).putString("jPage", j.page()).putString("jCaption", j.caption())
         .putString("jVideo", j.video().toString()).putString("stage", "running").commit();
     go();
@@ -312,7 +396,7 @@ public final class Poster extends AccessibilityService {
     Intent i =
         new Intent(Intent.ACTION_SEND)
             .setType("video/mp4")
-            .setComponent(new ComponentName(job.app(), "com.naimat.studio.MainActivity"))
+            .setComponent(new ComponentName(job.app(), Studios.base(job.to()) + ".MainActivity"))
             .putExtra(Intent.EXTRA_STREAM, job.video())
             .putExtra("title", job.title())
             .putExtra("description", job.caption())
@@ -384,13 +468,13 @@ public final class Poster extends AccessibilityService {
       end("Not posted", "This Facebook app is not on the phone, or has no Feed to share to");
       return;
     }
-    i.setComponent(feed)
-        .putExtra(Intent.EXTRA_STREAM, job.video())
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    i.setComponent(feed).putExtra(Intent.EXTRA_STREAM, job.video()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
     i.setClipData(android.content.ClipData.newRawUri("", job.video()));
     say("Opening Facebook");
     try {
-      startActivity(i);
+      // First in the app's own window, which can be closed after the post; if that does not do, in Facebook's.
+      if (tries == 1) Door.open(this, i);
+      else startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
     } catch (RuntimeException e) {
       end("Did not work", "The app did not open: " + e.getMessage());
       return;
@@ -418,6 +502,10 @@ public final class Poster extends AccessibilityService {
     }
     Steps.Move m = steps.next(all);
     if (!m.say().isEmpty()) say(m.say());
+    if (job.test() && steps.pageSeen) {
+      end("Shared", "");
+      return;
+    }
     switch (m.what()) {
       case SIGNED_OUT -> {
         picture("signed-out");
@@ -425,6 +513,11 @@ public final class Poster extends AccessibilityService {
         return;
       }
       case WRONG_PAGE, BOOST_ON -> {
+        // A slow phone may show an old page first, so it is looked at a second time from the start.
+        if (m.what() == Steps.Do.WRONG_PAGE && tries < 2) {
+          again();
+          return;
+        }
         picture(m.what().name());
         end("Not posted", m.say());
         return;
@@ -547,7 +640,9 @@ public final class Poster extends AccessibilityService {
       end("Did not work", "Stopped twice at: " + said + ". Nothing was posted.");
       return;
     }
+    pilot().note("Facebook was opened a second time", job.page() + ", at: " + said);
     say("New screen, opening the app again");
+    Door.shut(this);
     performGlobalAction(GLOBAL_ACTION_HOME);
     main.postDelayed(
         () -> {
@@ -566,6 +661,8 @@ public final class Poster extends AccessibilityService {
     main.removeCallbacksAndMessages(null);
     boolean was = running;
     int no = job == null ? 0 : job.no();
+    Send done = job;
+    ended = SystemClock.uptimeMillis();
     running = false;
     job = null;
     steps = null;
@@ -578,9 +675,24 @@ public final class Poster extends AccessibilityService {
     }
     getSoftKeyboardController().setShowMode(SHOW_MODE_AUTO);
     Report.line("Result: " + title + ". " + text);
-    pilot().finished(no, title.equals("Shared") ? "shared" : title.startsWith("Look at") ? "look" : title.equals("Not posted") ? "held" : title.equals("Signed out") ? "login" : "failed", text);
-    clocks.postDelayed(() -> pilot().tick(), 6000);
+    if (done != null && done.test()) pilot().checked(done, title.equals("Shared") ? "" : title.equals("Not posted") ? "Another Page is open in this Facebook, not " + done.page() : text);
+    else pilot().finished(no, title.equals("Shared") ? "shared" : title.startsWith("Look at") ? "look" : title.equals("Not posted") ? "held" : title.equals("Signed out") ? "login" : "failed", text);
+    clocks.postDelayed(() -> pilot().tick(), 4000);
     if (was) startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    if (done == null) return;
+    clocks.postDelayed(
+        () -> {
+          // Taken away like with a swipe. A Studio closes itself.
+          if (!done.studio()) Door.shut(this);
+          if (job == null) hush(false);
+        },
+        1200);
+    // What is left of it in the memory goes later, by itself, when the upload is long through.
+    clocks.postDelayed(
+        () -> {
+          if (job == null || !job.app().equals(done.app())) getSystemService(ActivityManager.class).killBackgroundProcesses(done.app());
+        },
+        6 * 60_000L);
   }
 
   // ------------------------------------------------------------- the screen

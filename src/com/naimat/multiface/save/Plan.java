@@ -6,15 +6,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Who posts next, and when the rest follows. There is no timetable: every
- * place (a Page or a channel) has a line of videos, a rest after each post and
- * a number a day, and the phone does one post at a time. The same rule picks
- * the real post and draws the times on the screen.
+ * Who posts next, and when the rest follows. There is no timetable. All posts of
+ * a day share its 24 hours: 20 posts are 72 minutes apart, 4 are 6 hours apart.
+ * Every place (a Page or a channel) gets its own share of them, and a new video
+ * goes before the rest. The same rule picks the real post and draws the times on
+ * the screen.
  */
 public final class Plan {
-  private static final long MINUTE = 60_000L;
-  /** Between two posts of one place. */
-  public static final long REST = 180 * MINUTE;
+  public static final long HOUR = 3_600_000L;
+  public static final long DAY = 24 * HOUR;
 
   private Plan() {}
 
@@ -22,24 +22,47 @@ public final class Plan {
   public static final class Place {
     public final String key;
     public final List<String> line;
-    public int per;
-    /** Posts that were missed yesterday and are made up for today. */
-    public int owed;
-    public int done;
+    /** So many at the head of the line are new ones, not backup. */
+    public int fresh;
+    public final int per;
+    /** The last post here, and when its next one is due; 0 if there was none. */
+    public long last;
     public long next;
+    /** Not before this time: after a failure, or when the site's own limit is reached. */
+    public long wait;
     public boolean held;
     /** About how long one post takes here. */
-    public long takes;
+    public final long takes;
 
-    public Place(String key, List<String> line, int per, int owed, int done, long next, boolean held, long takes) {
+    public Place(String key, List<String> line, int fresh, int per, long last, long next, long wait, boolean held, long takes) {
       this.key = key;
       this.line = line;
+      this.fresh = fresh;
       this.per = per;
-      this.owed = owed;
-      this.done = done;
+      this.last = last;
       this.next = next;
+      this.wait = wait;
       this.held = held;
       this.takes = takes;
+    }
+
+    long share() {
+      return DAY / Math.max(1, per);
+    }
+
+    /** Its regular time, without a new video. */
+    long turn() {
+      return last > 0 ? Math.min(next, last + share()) : next;
+    }
+
+    /** One post went out at `at`: the next one keeps its share of the day, also if this one was early or late. */
+    public void posted(long at) {
+      next = Math.max(turn() <= 0 ? at : turn(), at - DAY) + share();
+      last = at;
+    }
+
+    Place copy() {
+      return new Place(key, line, fresh, per, last, next, wait, held, takes);
     }
   }
 
@@ -54,65 +77,72 @@ public final class Plan {
         .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
   }
 
-  /** Yesterday's posts that did not go out: at most one more day's worth. */
-  public static int owed(int per, int owed, int done, long daysAgo, boolean idle) {
-    if (idle || daysAgo <= 0) return 0;
-    return Math.min(per, daysAgo > 1 ? per : Math.max(0, per + owed - done));
-  }
-
-  /** When this place may post again; -1 when it cannot. */
-  public static long due(Place p, long now) {
+  /** When this place wants to post again; -1 when it cannot. */
+  public static long due(Place p) {
     if (p.held || p.per <= 0) return -1;
-    return p.done >= p.per + p.owed ? Math.max(p.next, tomorrow(now)) : p.next;
+    long at = Math.max(0, p.turn());
+    if (p.last > 0) {
+      if (p.fresh > 0) at = Math.min(at, p.last + HOUR);
+      // Two posts of one Page are never closer than an hour.
+      at = Math.max(at, p.last + HOUR);
+    } else if (p.fresh > 0) at = 0;
+    return Math.max(at, p.wait);
   }
 
-  /** The place whose turn it is: of all that may post now, the one that waits longest. */
+  /** Between two posts of the phone: the day, shared by its posts and by those that were missed. */
+  public static long gap(List<Place> all, long now) {
+    int n = 0;
+    for (Place p : all) {
+      if (p.held || p.per <= 0) continue;
+      n += p.per;
+      long late = p.turn() <= 0 ? 0 : now - p.turn();
+      if (late > 0 && !p.line.isEmpty()) n += (int) Math.min(p.per, late / p.share());
+    }
+    return n == 0 ? DAY : DAY / n;
+  }
+
+  /** Whose turn it is: a new video first, else the place that waits longest. */
   public static Place pick(List<Place> all, long now) {
     Place best = null;
+    long rank = 0;
     for (Place p : all) {
-      long at = due(p, now);
+      long at = due(p);
       if (at < 0 || at > now || p.line.isEmpty()) continue;
-      if (best == null || p.next < best.next) best = p;
+      long r = p.fresh > 0 ? at - Long.MAX_VALUE / 2 : at;
+      if (best == null || r < rank) {
+        best = p;
+        rank = r;
+      }
     }
     return best;
   }
 
-  /** The coming posts in their order, as if all goes well. */
-  public static List<Slot> forecast(List<Place> places, long now, int max) {
+  /** The coming posts in their order, as if all goes well. `last` is when the phone posted last. */
+  public static List<Slot> forecast(List<Place> places, long now, long last, int max) {
     List<Place> all = new ArrayList<>();
-    for (Place p : places) all.add(new Place(p.key, p.line, p.per, p.owed, p.done, p.next, p.held, p.takes));
+    for (Place p : places) all.add(p.copy());
     int[] at = new int[all.size()];
     List<Slot> out = new ArrayList<>();
     long t = now;
-    long midnight = tomorrow(now);
     while (out.size() < max) {
-      int best = -1;
-      long when = Long.MAX_VALUE;
+      long first = Long.MAX_VALUE;
+      List<Place> open = new ArrayList<>();
       for (int i = 0; i < all.size(); i++) {
-        Place p = all.get(i);
-        if (at[i] >= p.line.size()) continue;
-        long d = due(p, t);
-        if (d >= 0 && d < when) {
-          best = i;
-          when = d;
-        }
+        long d = due(all.get(i));
+        if (d < 0 || at[i] >= all.get(i).line.size()) continue;
+        open.add(all.get(i));
+        first = Math.min(first, d);
       }
-      if (best < 0) break;
-      long start = Math.max(t, when);
-      if (start >= midnight) {
-        for (Place p : all) {
-          p.done = 0;
-          p.owed = 0;
-        }
-        t = midnight;
-        midnight = tomorrow(midnight);
-        continue;
-      }
-      Place p = all.get(best);
-      out.add(new Slot(p.key, p.line.get(at[best]++), start));
-      p.done++;
-      t = start + p.takes;
-      p.next = t + REST;
+      if (open.isEmpty()) break;
+      t = Math.max(Math.max(t, first), last > 0 ? last + gap(all, t) : 0);
+      Place p = pick(open, t);
+      if (p == null) break;
+      int i = all.indexOf(p);
+      out.add(new Slot(p.key, p.line.get(at[i]++), t));
+      p.posted(t);
+      if (p.fresh > 0) p.fresh--;
+      last = t;
+      t += p.takes;
     }
     return out;
   }
