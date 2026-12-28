@@ -1329,7 +1329,7 @@ final class Pilot {
 
   /** The member wants to mark the old posts: the profile is read next. */
   void want(String source) {
-    if (engine.feed.items(source).length() == 0 || System.currentTimeMillis() - engine.feed.of(source).optLong("deep") > HOUR) wanted.add(source);
+    if (testing() || engine.feed.items(source).length() == 0 || System.currentTimeMillis() - engine.feed.of(source).optLong("deep") > HOUR) wanted.add(source);
     tick();
   }
 
