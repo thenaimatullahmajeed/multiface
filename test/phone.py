@@ -167,19 +167,20 @@ MF = "com.naimat.multiface.save"; S2 = APP + "2"
 adb("uninstall", S2); adb("install", "-g", "s2.apk"); adb("install", "-g", "mf.apk")
 adb("shell", "am", "start", "-W", "-n", f"{S2}/com.naimat.studio.MainActivity"); see("Which internet"); tap("Phone internet"); tap("Continue"); see("Sign in", 90)
 adb("shell", "am", "force-stop", S2); adb("shell", "am", "start", "-W", "-n", f"{S2}/com.naimat.studio.MainActivity", "--es", "check", "http://10.0.2.2:8000/studio-ok"); time.sleep(8)
-entry = lambda n: {"id": f"e{n}", "post": f"instagram:DAbcdef123{n}", "made": time.time() * 1000 - n * 1000, "account": "instagram:officebrand", "at": 9 - n, "bytes": 1, "video": True, "titles": [f"Garden path lights {n}"], "description": "Soft light on stone.\nSecond line", "hashtags": ["#garden"], "caption": "x", "ai": "ok", "media": [{"uri": uri, "mime": "video/mp4", "width": 1080, "height": 1920}]}
+entry = lambda n: {"id": f"e{n}", "post": f"instagram:DAbcdef123{n}", "made": time.time() * 1000 - n * 1000, "account": "instagram:officebrand", "at": 9 - n, "bytes": 1, "video": True, "titles": [f"Garden path lights {n}"], "description": "Soft light on stone.\nSecond line", "hashtags": ["#garden"], "caption": "x", "ai": "ok", "media": [{"uri": "content://com.naimat.multiface.save.files/office.mp4", "mime": "video/mp4", "width": 1080, "height": 1920}]}
 data = {"entries": [entry(1), entry(2)], "settings": {"autopilot": "1"}, "offices": [{"id": "o1", "name": "Client Ali", "sources": ["instagram:officebrand"], "started": True, "yt": S2, "fb": "", "page": "", "kids": "no", "auto": True, "ytDay": 1}]}
 Path("data.json").write_text(json.dumps(data)); adb("push", "data.json", "/data/local/tmp/data.json"); adb("shell", f"chmod 644 /data/local/tmp/data.json; run-as {MF} mkdir -p files; run-as {MF} cp /data/local/tmp/data.json files/data.json")
+adb("push", "Office clip.mp4", "/data/local/tmp/office.mp4"); adb("shell", f"chmod 644 /data/local/tmp/office.mp4; run-as {MF} mkdir -p files/videos; run-as {MF} cp /data/local/tmp/office.mp4 files/videos/office.mp4")
 kept = lambda: json.loads(adb("shell", "run-as", MF, "cat", "files/data.json"))
 n = len(done)
-adb("shell", f"am start -W -n {MF}/.MainActivity -d {uri} --grant-read-uri-permission"); adb("shell", "locksettings", "set-disabled", "true")
+adb("shell", f"am start -W -n {MF}/.MainActivity"); adb("shell", "locksettings", "set-disabled", "true")
 adb("shell", "settings", "put", "secure", "enabled_accessibility_services", f"{MF}/{MF}.Poster"); adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
 end = time.time() + 150
 while time.time() < end:
     now = [(x["state"], x.get("text")) for x in kept().get("sends", [])]
     if now and now[0][0] not in ("running", "waiting"): break
     time.sleep(1)
-time.sleep(3); shot("together")
+time.sleep(3); shot("together"); print("     bad", re.findall(r'"(?:bad|aside|places|stopped)":\{[^}]*\}', adb("shell", "run-as", MF, "cat", "files/data.json")))
 check(f"MultiFace had Studio publish it without a hand: {now}", bool(now) and now[0][0] == "shared" and len(done) == n + 1)
 time.sleep(5); check("Studio closed itself after publishing", not adb("shell", "pidof", S2, ok=False).strip())
 check("MultiFace knows its state without opening it", "Client Ali" in adb("shell", "run-as", S2, "cat", "shared_prefs/studio.xml", ok=False))
