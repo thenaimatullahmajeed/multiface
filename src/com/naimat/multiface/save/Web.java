@@ -42,7 +42,8 @@ public final class Web extends Service {
       s.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
         @Override
         public org.mozilla.geckoview.GeckoResult<String> onLoadError(GeckoSession q, String u, org.mozilla.geckoview.WebRequestError e) {
-          Log.i("Office", "error " + office + ": " + u + " " + e.code);
+          Log.i("Office", "error " + office + ": " + u + " " + e.code + " " + e.category);
+          r.ask("seen", x -> Log.i("Office", "seen " + x));
           return null;
         }
       });

@@ -7,13 +7,19 @@
 const pps = Cc["@mozilla.org/network/protocol-proxy-service;1"].getService(Ci.nsIProtocolProxyService);
 const nowhere = pps.newProxyInfo("http", "127.0.0.1", 9, "", "", 0, 5, null);
 let rules = {};
+/** The last decisions, for the report. */
+const saw = [];
 
 const doors = {
   QueryInterface: ChromeUtils.generateQI(["nsIProtocolProxyChannelFilter"]),
   applyFilter(channel, was, answer) {
     let to = nowhere;
+    let who = "";
     try {
-      const r = rules[channel.loadInfo.originAttributes.geckoViewSessionContextId];
+      who = channel.loadInfo.originAttributes.geckoViewSessionContextId;
+      const r = rules[who];
+      if (saw.length > 40) saw.shift();
+      saw.push([channel.URI.host, who, r ? r.port : -1]);
       if (r) to = r.port ? pps.newProxyInfo("http", "127.0.0.1", r.port, "", "", 0, 30, null) : null;
     } catch (e) {
       // Not a page of an office.
@@ -76,6 +82,9 @@ this.office = class extends ExtensionAPI {
           rules = JSON.parse(all);
           every(dress);
           return Object.keys(rules).length;
+        },
+        async seen() {
+          return JSON.stringify({ saw, have: Object.keys(rules) });
         },
         /** Only whether the site's own mark of a sign-in is there. */
         async signed(office) {

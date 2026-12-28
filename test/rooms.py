@@ -6,7 +6,7 @@ APP = "com.naimat.multiface.save"
 def adb(*a, ok=False): return subprocess.run(["adb", *a], check=ok, capture_output=True, text=True).stdout
 def check(what, good, more=""):
     print("ok  " if good else "FAIL", what, more, flush=True)
-    if not good: print(adb("logcat", "-d", "-s", "Office:*", "AndroidRuntime:E", "GeckoConsole:*")[-9000:]); raise SystemExit(1)
+    if not good: print(re.sub(r".*(SessionStore|Network request).*\n", "", adb("logcat", "-d", "-s", "Office:*", "AndroidRuntime:E", "GeckoConsole:*"))[-9000:]); print(seen); raise SystemExit(1)
 def until(f, secs=60):
     end = time.time() + secs
     while time.time() < end:
@@ -43,6 +43,7 @@ def leaks():
     rows = [l.split() for t in ("iptables", "ip6tables") for l in adb("shell", t, "-nvxL", "OUTPUT").splitlines() if "leak" in l]; assert len(rows) == 2, rows
     return sum(int(r[0]) for r in rows)
 def service(action, **x):
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"); adb("shell", "am", "start", "-n", f"{APP}/.MainActivity"); time.sleep(2)
     r = subprocess.run(["adb", "shell", "am", "startservice", "-n", f"{APP}/.Web", "-a", action, *[y for k, v in x.items() for y in ("--es", k, f"'{v}'")]], capture_output=True, text=True); print("     >", action, x.get("office", ""), (r.stdout + r.stderr).strip().replace("\n", " / ")[-160:], flush=True)
 def log(p): return re.findall(p, adb("logcat", "-d", "-s", "Office:I"))
 adb("shell", "am", "start", "-n", f"{APP}/.MainActivity"); time.sleep(12)
