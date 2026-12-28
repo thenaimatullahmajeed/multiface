@@ -35,6 +35,8 @@ final class Rooms {
   static final class Room {
     final String id;
     String name = "";
+    /** The file of its picture, "" when there is none. */
+    String face = "";
     String sealed = "";
     String country = "";
     String zone = "";
@@ -67,7 +69,7 @@ final class Rooms {
   private final List<Runnable> waiting = new ArrayList<>();
   private final Map<Integer, Consumer<Object>> asked = new HashMap<>();
   private int no;
-  final Map<String, Room> rooms = new HashMap<>();
+  final Map<String, Room> rooms = new java.util.LinkedHashMap<>();
 
   private Rooms(Context app) {
     this.app = app;
@@ -207,6 +209,7 @@ final class Rooms {
       here.add(id);
       Room r = rooms.computeIfAbsent(id, Room::new);
       r.name = o.optString("name");
+      r.face = o.optString("face");
       r.country = o.optString("country");
       r.zone = o.optString("zone");
       boolean proxy = o.optString("net").equals("proxy");

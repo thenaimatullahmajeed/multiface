@@ -2,6 +2,7 @@
   { "name": "seen", "type": "function", "async": true, "parameters": [] },
   { "name": "rules", "type": "function", "async": true, "parameters": [{ "name": "all", "type": "string" }] },
   { "name": "signed", "type": "function", "async": true, "parameters": [{ "name": "office", "type": "string" }] },
+  { "name": "mute", "type": "function", "async": true, "parameters": [{ "name": "office", "type": "string" }] },
   { "name": "cookies", "type": "function", "async": true, "parameters": [{ "name": "office", "type": "string" }] },
   { "name": "put", "type": "function", "async": true, "parameters": [{ "name": "office", "type": "string" }, { "name": "list", "type": "string" }] }
 ] }]
