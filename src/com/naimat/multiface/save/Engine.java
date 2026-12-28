@@ -96,7 +96,10 @@ final class Engine {
   String agent = "";
   private final Context app;
   private final Handler main = new Handler(Looper.getMainLooper());
-  private final ExecutorService files = Executors.newSingleThreadExecutor();
+  /** So many videos come in at the same time; their pages are opened one after the other. */
+  static final int LOADS = 3;
+  private final ExecutorService files = Executors.newFixedThreadPool(LOADS);
+  private int loading;
   private final ExecutorService writer = Executors.newSingleThreadExecutor();
   final List<Job> jobs = new ArrayList<>();
   private final List<String> writing = new ArrayList<>();
@@ -113,6 +116,7 @@ final class Engine {
     store = new Store(app);
     feed = new Feed(this, app);
     pilot = new Pilot(this, app);
+    reader = new Reader(app, this);
     File[] old = work().listFiles();
     if (old != null) for (File f : old) f.delete();
     // Titles that were being written when the app ended.
@@ -154,14 +158,6 @@ final class Engine {
     }
   }
 
-  /** The helper came or went; with it everything is read behind the screen. */
-  void reader(Reader r) {
-    if (reader != null) reader.close();
-    if (reader != null || r != null) lost();
-    reader = r;
-    next();
-  }
-
   Page page() {
     return reader != null ? reader : screen;
   }
@@ -170,24 +166,10 @@ final class Engine {
     return reader != null;
   }
 
-  private long still;
-
-  /** One of the phone's own windows is open: some of them take no press while anything of ours lies over the screen. */
-  void still(boolean on) {
-    if (on) {
-      still = System.currentTimeMillis() + 5 * 60_000;
-      if (reader == null) return;
-      lost();
-      reader.close();
-    } else if (still > 0) {
-      still = 0;
-      next();
-    }
-  }
 
   /** A member signs in right now: the site is not opened a second time meanwhile. */
   boolean showingSite() {
-    return System.currentTimeMillis() < still || screen != null && screen.isShowingSite();
+    return screen != null && screen.isShowingSite();
   }
 
   // ------------------------------------------------------------ the list
@@ -219,7 +201,12 @@ final class Engine {
 
   /** The page is in use, or a file is on its way. */
   boolean busy() {
-    return current != null || feed.reading();
+    return current != null || loading > 0 || feed.reading();
+  }
+
+  /** Room for one more video beside those that come in already. */
+  boolean open() {
+    return current == null && loading < LOADS && !feed.reading();
   }
 
   /** The page is being read right now, which needs it in front. */
@@ -302,7 +289,7 @@ final class Engine {
   }
 
   private void step() {
-    if (current == null && !feed.reading()) {
+    if (open()) {
       for (Job j : jobs) {
         if (!j.state.equals("waiting")) continue;
         if (j.item == null && (page() == null || showingSite())) continue;
@@ -314,7 +301,7 @@ final class Engine {
         else open(current);
       }
     }
-    WorkService.show(app, current != null);
+    WorkService.show(app);
     changed();
   }
 
@@ -464,12 +451,17 @@ final class Engine {
     j.state = "downloading";
     j.done = j.total = j.speed = j.file = 0;
     tick(j);
+    loading++;
+    if (current == j) current = null;
+    if (page() != null) page().rest();
+    main.post(this::step);
     files.execute(
         () -> {
           try {
             JSONObject e = bring(j);
             main.post(
                 () -> {
+                  loading--;
                   if (jobs.contains(j)) done(e, j);
                   else wipe(e);
                   jobs.remove(j);
@@ -479,21 +471,25 @@ final class Engine {
             // The address of a file lives a few hours; the post is read anew.
             main.post(
                 () -> {
+                  loading--;
                   j.item = null;
                   finish(j, "failed", "file");
                 });
           } catch (Exception e) {
             android.util.Log.w("MultiFaceSave", "post failed", e);
             String why = e instanceof IOException ? String.valueOf(e.getMessage()) : "";
-            main.post(() -> finish(j, "failed", "io:" + why));
+            main.post(
+                () -> {
+                  loading--;
+                  finish(j, "failed", "io:" + why);
+                });
           }
         });
   }
 
   /** While it downloads, the screen and the notification get fresh numbers. */
   private void tick(Job j) {
-    if (current != j) return;
-    WorkService.progress(app, j.progress());
+    if (!jobs.contains(j) || !j.state.matches("downloading|cleaning")) return;
     if (screen != null) screen.moved();
     main.postDelayed(() -> tick(j), 250);
   }
@@ -679,7 +675,7 @@ final class Engine {
       files.execute(
           () -> {
             JSONObject e = null;
-            File f = new File(work(), "own");
+            File f = new File(work(), "own" + System.nanoTime());
             try {
               try (InputStream in = app.getContentResolver().openInputStream(u); java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {
                 Gallery.copy(in, o);

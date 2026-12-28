@@ -28,6 +28,13 @@
     if (!old) W.fresh = Date.now();
     if (!old || (!old.pic && pic)) W.items.set(m[2], { code: m[2], pic: /^https?:/.test(pic) ? pic : "" });
   }
+  /** The profile's own name and picture, as its page shows them. */
+  const who = () => {
+    const h = document.querySelector("header"), t = (document.querySelector('meta[property="og:title"]')?.content || document.title || "").trim();
+    const name = TT ? document.querySelector('[data-e2e="user-subtitle"], [data-e2e="user-title"]')?.textContent : (t.match(/^(.+?)\s*\(@/) || [])[1];
+    const img = TT ? document.querySelector('[data-e2e="user-avatar"] img, [class*="ImgAvatar"]') : [...(h || document).querySelectorAll("img")].find((i) => i.alt && i.alt.toLowerCase().includes("$USER"));
+    return { name: name || "", face: img?.currentSrc || img?.src || document.querySelector('meta[property="og:image"]')?.content || "" };
+  };
   const now = Date.now();
   const calm = now - W.fresh;
   const all = () => [...W.items.values()];
@@ -41,7 +48,7 @@
       }
       return say({ s: "wait" });
     }
-    return say({ s: "feed", items: all(), end: $ROUNDS > 0 && calm >= 6000 });
+    return say({ s: "feed", items: all(), ...who(), end: $ROUNDS > 0 && calm >= 6000 });
   }
   if (!$READY || now - W.at < 12000) return say({ s: "wait" });
   if (!TT && !$SIGNED) return say({ s: "login" });

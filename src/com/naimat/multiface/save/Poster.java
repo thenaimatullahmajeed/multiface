@@ -3,7 +3,6 @@ package com.naimat.multiface.save;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.app.ActivityManager;
-import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -81,8 +80,6 @@ public final class Poster extends AccessibilityService {
     carryOn();
     Watch.start(this);
     Watch.look(this);
-    reader = new Reader(this, Engine.get(this));
-    Engine.get(this).reader(reader);
     Engine.get(this).changed();
   }
 
@@ -344,26 +341,6 @@ public final class Poster extends AccessibilityService {
     getSharedPreferences("auto", 0).edit().putInt("jNo", j.no()).putString("jTo", j.to()).putString("jTitle", j.title()).putBoolean("jKids", j.kids()).putString("jApp", j.app()).putString("jPage", j.page()).putString("jCaption", j.caption())
         .putString("jVideo", j.video().toString()).putString("stage", "running").commit();
     go();
-  }
-
-  private Notification.Builder note(String title, String text) {
-    PendingIntent open =
-        PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-    return new Notification.Builder(this, CHANNEL)
-        .setSmallIcon(android.R.drawable.stat_sys_upload)
-        .setContentTitle(title)
-        .setContentText(text)
-        .setContentIntent(open);
-  }
-
-  /** One notice for each thing that needs a hand; the same one is not shown twice. */
-  void tell(String tag, String title, String text) {
-    getSystemService(NotificationManager.class)
-        .notify(tag, 7, note(title, text).setStyle(new Notification.BigTextStyle().bigText(text)).setAutoCancel(true).setOnlyAlertOnce(true).build());
-  }
-
-  void untell(String tag) {
-    getSystemService(NotificationManager.class).cancel(tag, 7);
   }
 
   // ------------------------------------------------------------- the posting

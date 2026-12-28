@@ -143,7 +143,6 @@ public final class MainActivity extends Activity implements Engine.Screen {
   protected void onResume() {
     super.onResume();
     resumed = true;
-    if (engine != null) engine.still(false);
     main.postDelayed(this::beat, 800);
     changed();
   }
@@ -309,13 +308,6 @@ public final class MainActivity extends Activity implements Engine.Screen {
   private void showDetail(String entry) throws JSONException {
     JSONObject d = engine.pilot.detail(entry);
     if (d != null) run("detail(" + d + ")");
-  }
-
-  /** Every window that the app opens goes through here. */
-  @Override
-  public void startActivityForResult(Intent i, int code, android.os.Bundle more) {
-    if (engine != null) engine.still(true);
-    super.startActivityForResult(i, code, more);
   }
 
   private boolean resumed;

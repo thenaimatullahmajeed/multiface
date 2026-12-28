@@ -69,6 +69,15 @@ final class Report {
     }
   }
 
+  /** The buttons of a site's page, noted by a person in the office's browser. */
+  static void page(Context c, String office, String page) {
+    try (OutputStream o = new FileOutputStream(new File(dir(c), "page-" + office + "-" + System.currentTimeMillis() + ".txt"))) {
+      o.write(page.getBytes(StandardCharsets.UTF_8));
+    } catch (IOException e) {
+      line("Page not kept");
+    }
+  }
+
   /** One file in Downloads that can be sent on. */
   static Uri zip(Context c) throws IOException {
     ContentValues v = new ContentValues();

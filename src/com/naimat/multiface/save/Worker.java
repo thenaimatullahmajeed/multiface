@@ -153,14 +153,23 @@ final class Worker {
     beat();
   }
 
-  private final Runnable silent = () -> end(pressed ? "look" : "failed", pressed ? "The last button was pressed, then the page said nothing more" : given ? "The page said nothing more" : Sites.NAME.get(to) + " did not take the video");
+  private final Runnable silent = this::silent;
+
+  private void silent() {
+    if (pressed) end("look", "The last button was pressed, then the page said nothing more");
+    else end("failed", given ? "The page said nothing more" : Sites.NAME.get(to) + " did not take the video");
+  }
 
   private void beat() {
     main.removeCallbacks(silent);
     main.postDelayed(silent, given ? SILENT : 5 * 60_000);
   }
 
-  private final Runnable out = () -> end("login", Sites.NAME.get(to) + " is signed out");
+  private final Runnable out = this::out;
+
+  private void out() {
+    end("login", Sites.NAME.get(to) + " is signed out");
+  }
 
   private void gone() {
     end(pressed ? "look" : "failed", pressed ? "The last button was pressed, then the page closed" : "The phone needed the memory and closed the page");

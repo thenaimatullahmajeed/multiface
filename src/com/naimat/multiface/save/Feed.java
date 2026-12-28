@@ -20,6 +20,8 @@ final class Feed {
   private static final long SLOW = 90_000;
   private final Engine engine;
   private final AtomicFile file;
+  private final File faces;
+  private final java.util.concurrent.ExecutorService work = java.util.concurrent.Executors.newSingleThreadExecutor();
   private final Handler main = new Handler(Looper.getMainLooper());
   private JSONObject data;
   private String reading = "";
@@ -31,6 +33,8 @@ final class Feed {
   Feed(Engine engine, Context c) {
     this.engine = engine;
     file = new AtomicFile(new File(c.getFilesDir(), "feed.json"));
+    faces = new File(c.getFilesDir(), "faces");
+    faces.mkdirs();
     try {
       data = new JSONObject(new String(file.readFully(), StandardCharsets.UTF_8));
     } catch (Exception e) {
@@ -60,6 +64,7 @@ final class Feed {
       reading = "";
       engine.next();
     }
+    face(source).delete();
     if (data.remove(source) != null) save();
   }
 
@@ -100,6 +105,51 @@ final class Feed {
     } catch (Exception e) {
       android.util.Log.w("MultiFaceSave", "feed", e);
     }
+  }
+
+  /** The small picture of a profile, kept in the app. */
+  File face(String source) {
+    return new File(faces, source.replaceAll("[^\\w.-]", "_") + ".jpg");
+  }
+
+  /** Each profile with its name and what is known about its videos, for the screens. */
+  JSONObject people() throws JSONException {
+    JSONObject all = new JSONObject();
+    for (java.util.Iterator<String> i = data.keys(); i.hasNext(); ) {
+      String s = i.next();
+      JSONObject f = of(s);
+      JSONArray items = items(s);
+      all.put(s, new JSONObject().put("name", f.optString("name")).put("n", items.length()).put("at", f.optLong("at")).put("error", f.optString("error")).put("face", face(s).exists() ? face(s).lastModified() : 0)
+          .put("newest", items.length() == 0 ? 0 : Plan.posted(items.getJSONObject(0).optString("p"))));
+    }
+    return all;
+  }
+
+  /** Name and picture stand on the page that was read anyway; the picture is fetched anew once a week. */
+  private void meet(String source, JSONObject v, JSONObject f) throws JSONException {
+    if (!v.optString("name").isBlank()) f.put("name", v.optString("name").trim());
+    String url = v.optString("face");
+    File to = face(source);
+    if (!url.startsWith("http") || to.exists() && System.currentTimeMillis() - to.lastModified() < 7 * Plan.DAY) return;
+    work.execute(() -> {
+      File part = new File(faces, to.getName() + ".part");
+      part.delete();
+      try {
+        Net.download(site(source), url, engine.agent, part, (a, b) -> {});
+        android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(part.getPath());
+        if (b == null) return;
+        int n = Math.min(b.getWidth(), b.getHeight());
+        android.graphics.Bitmap c = android.graphics.Bitmap.createScaledBitmap(android.graphics.Bitmap.createBitmap(b, (b.getWidth() - n) / 2, (b.getHeight() - n) / 2, n, n), 192, 192, true);
+        try (FileOutputStream o = new FileOutputStream(to)) {
+          c.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, o);
+        }
+        main.post(engine::changed);
+      } catch (java.io.IOException e) {
+        android.util.Log.w("MultiFaceSave", "face", e);
+      } finally {
+        part.delete();
+      }
+    });
   }
 
   void check(String source, int rounds) {
@@ -174,6 +224,7 @@ final class Feed {
       f.put("items", new JSONArray(list)).put("at", System.currentTimeMillis()).put("error", "");
       if (rounds > 0) f.put("deep", System.currentTimeMillis());
       if (v.optBoolean("end")) f.put("end", true);
+      meet(reading, v, f);
       data.put(reading, f);
       save();
       engine.pilot.confirm();

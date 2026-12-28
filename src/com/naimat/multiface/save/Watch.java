@@ -29,7 +29,7 @@ public final class Watch extends JobService {
   /** The helper is gone although the autopilot is on: said at once, for nothing is posted without it. */
   static void look(Context c) {
     NotificationManager m = c.getSystemService(NotificationManager.class);
-    if (Poster.me != null || !Engine.get(c).store.setting("autopilot").equals("1")) {
+    if (Poster.me != null || !Engine.get(c).store.setting("autopilot").equals("1") || Engine.get(c).pilot.olds() == 0) {
       m.cancel("helper", 7);
       return;
     }

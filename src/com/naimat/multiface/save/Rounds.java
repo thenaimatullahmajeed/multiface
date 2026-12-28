@@ -1,0 +1,663 @@
+package com.naimat.multiface.save;
+
+import android.app.ActivityManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.net.Uri;
+import android.os.BatteryManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Message;
+import android.os.Messenger;
+import android.os.PowerManager;
+import android.os.RemoteException;
+import android.util.AtomicFile;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * Posts inside the app. Each office takes one video to its sites, one after the
+ * other; several offices do so at the same time, never two in the same office.
+ * What goes wrong stays with the one account it happened to.
+ */
+final class Rounds {
+  static final String IN = "in";
+  private static final long MINUTE = 60_000L;
+
+  static final class Run {
+    final String office;
+    final String entry;
+    final List<String> sites;
+    final boolean auto;
+    final long since = System.currentTimeMillis();
+    final Map<String, String> state = new HashMap<>();
+    int at = -1;
+    int no;
+    boolean pressed;
+    String text = "Starting";
+
+    Run(String office, String entry, List<String> sites, boolean auto) {
+      this.office = office;
+      this.entry = entry;
+      this.sites = sites;
+      this.auto = auto;
+    }
+
+    String to() {
+      return at < 0 || at >= sites.size() ? "" : sites.get(at);
+    }
+  }
+
+  private final Pilot pilot;
+  private final Store store;
+  private final Context app;
+  private final Handler main = new Handler(Looper.getMainLooper());
+  /** By group: an office and its further accounts share one internet and one place at work. */
+  final Map<String, Run> runs = new LinkedHashMap<>();
+  /** The office that a person has open right now. */
+  String person = "";
+  private String wrote = "";
+  /** Only a test phone: where its copies of the sites are. */
+  static String test = "";
+  /** What the screen or the backup waits for. */
+  private final Map<String, java.util.function.Consumer<String>> waits = new HashMap<>();
+  private boolean first = true;
+
+  Rounds(Pilot pilot, Store store, Context app) {
+    this.pilot = pilot;
+    this.store = store;
+    this.app = app;
+  }
+
+  // --------------------------------------------------------- what an office is
+
+  static boolean in(JSONObject o, String to) {
+    return IN.equals(o.optString(to));
+  }
+
+  static boolean any(JSONObject o) {
+    return in(o, "fb") || in(o, "yt") || in(o, "tt");
+  }
+
+  static String group(JSONObject o) {
+    return o.optString("parent").isEmpty() ? o.optString("id") : o.optString("parent");
+  }
+
+  /** The sites of an office in the order it wants, without those it switched off. */
+  static List<String> sites(JSONObject o) {
+    List<String> out = new ArrayList<>();
+    JSONArray order = o.optJSONArray("order");
+    for (int i = 0; order != null && i < order.length(); i++) if (Sites.ALL.contains(order.optString(i)) && !out.contains(order.optString(i))) out.add(order.optString(i));
+    for (String to : Sites.ALL) if (!out.contains(to)) out.add(to);
+    JSONObject off = o.optJSONObject("off");
+    out.removeIf(to -> !in(o, to) || off != null && off.optBoolean(to));
+    return out;
+  }
+
+  /** Its internet: an account that was added to an office uses the office's own, unless it has another one. */
+  JSONObject room(JSONObject o) {
+    JSONObject r = o.optJSONObject("room");
+    if (r == null && !o.optString("parent").isEmpty()) {
+      JSONObject p = pilot.office(o.optString("parent"));
+      if (p != null) r = p.optJSONObject("room");
+    }
+    return r;
+  }
+
+  ZoneId zone(JSONObject o) {
+    JSONObject r = room(o);
+    return Day.zone(r == null ? "" : r.optString("zone"));
+  }
+
+  int gap() {
+    return Math.max(1, number("gap", 2)) * 60;
+  }
+
+  private int number(String name, int none) {
+    try {
+      return Integer.parseInt(store.setting(name));
+    } catch (NumberFormatException e) {
+      return none;
+    }
+  }
+
+  /** Videos a day: what the member wants, never more than the care for the account allows. */
+  int per(JSONObject o, long now) {
+    int most = Math.min(o.optInt("inDay", 2), number("most", 4));
+    return Math.min(most, Day.warm(o.optLong("since"), !o.optString("age").equals("long"), now));
+  }
+
+  int when(JSONObject o) {
+    return store.setting("asleep").equals("1") ? Day.ALWAYS : o.optInt("when", 7);
+  }
+
+  List<Long> did(JSONObject o) {
+    List<Long> out = new ArrayList<>();
+    JSONArray a = o.optJSONArray("did");
+    for (int i = 0; a != null && i < a.length(); i++) out.add(a.optLong(i));
+    return out;
+  }
+
+  /** The videos of an office in their order; each one still has a site to go to. */
+  List<JSONObject> line(JSONObject o, long now) {
+    Map<String, JSONObject> all = new LinkedHashMap<>();
+    for (String to : sites(o)) if (!pilot.held(o, to, now)) for (JSONObject e : pilot.line(o, to)) all.putIfAbsent(e.optString("id"), e);
+    List<JSONObject> out = new ArrayList<>(all.values());
+    pilot.sort(out, o.optString("id"));
+    return out;
+  }
+
+  /** Where this video still has to go, in the order of the office. */
+  List<String> open(JSONObject o, JSONObject e, long now) {
+    List<String> out = new ArrayList<>();
+    for (String to : sites(o)) {
+      if (pilot.held(o, to, now) || pilot.waits(o, to) > now) continue;
+      if (pilot.line(o, to).contains(e)) out.add(to);
+    }
+    return out;
+  }
+
+  /** The coming videos of all offices with the time each one starts. */
+  List<Plan.Slot> slots(long now, int max) {
+    List<Plan.Slot> out = new ArrayList<>();
+    for (JSONObject o : pilot.offices()) {
+      if (!works(o)) continue;
+      List<JSONObject> line = line(o, now);
+      int fresh = 0;
+      while (fresh < line.size() && pilot.young(line.get(fresh), now)) fresh++;
+      Run r = runs.get(group(o));
+      if (r != null && r.office.equals(o.optString("id"))) line.removeIf(e -> e.optString("id").equals(r.entry));
+      List<Long> at = Day.forecast(now, zone(o), t -> per(o, t), when(o), gap(), o.optString("id"), did(o), fresh, Math.min(max, line.size()));
+      for (int i = 0; i < at.size(); i++) {
+        JSONObject e = line.get(i);
+        for (String to : sites(o)) if (!pilot.held(o, to, now) && !pilot.done(o, to, e.optString("post"))) out.add(new Plan.Slot(o.optString("id") + "|" + to, e.optString("id"), at.get(i)));
+      }
+    }
+    out.sort((a, b) -> Long.compare(a.at(), b.at()));
+    return out;
+  }
+
+  static boolean works(JSONObject o) {
+    return o.optBoolean("auto") && o.optBoolean("started") && !sites(o).isEmpty();
+  }
+
+  // ------------------------------------------------------------- how many
+
+  int wanted() {
+    return Math.max(1, number("work", 2));
+  }
+
+  /** What this phone is good for, by its memory. */
+  int fits() {
+    long ram = memory().totalMem;
+    return ram < 5_000_000_000L ? 2 : ram < 9_500_000_000L ? 5 : 8;
+  }
+
+  private ActivityManager.MemoryInfo memory() {
+    ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
+    app.getSystemService(ActivityManager.class).getMemoryInfo(m);
+    return m;
+  }
+
+  private int heat() {
+    Intent b = app.registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+    return b == null ? 0 : b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10;
+  }
+
+  /** Why fewer offices work at the same time than the member set; "" when nothing holds them back. */
+  String brake() {
+    ActivityManager.MemoryInfo m = memory();
+    if (m.lowMemory || m.availMem < 450_000_000L) return "ram";
+    int hot = app.getSystemService(PowerManager.class).getCurrentThermalStatus();
+    if (hot >= PowerManager.THERMAL_STATUS_SEVERE || heat() >= 46) return "hot";
+    if (hot >= PowerManager.THERMAL_STATUS_MODERATE || heat() >= 43) return "warm";
+    return "";
+  }
+
+  int allowed() {
+    return switch (brake()) {
+      case "ram", "hot" -> 1;
+      case "warm" -> Math.max(1, wanted() / 2);
+      default -> wanted();
+    };
+  }
+
+  // ------------------------------------------------------------- the rounds
+
+  /** Starts what is due: first what a member wants now, then new videos, then who waits longest. */
+  void step(long now, boolean on) throws JSONException {
+    if (first) after(now);
+    if (app.getSharedPreferences("auto", 0).getBoolean("paused", false) || !pilot.online()) return;
+    JSONArray force = Store.list(store.live(), "force");
+    for (int i = 0; i < force.length(); i++) {
+      JSONObject f = force.getJSONObject(i);
+      JSONObject o = pilot.office(f.optString("office"));
+      if (o == null || !in(o, f.optString("to")) || busy(o)) continue;
+      int at = i--;
+      store.edit(d -> Store.list(d, "force").remove(at));
+      start(o, store.entry(f.optString("entry")), List.of(f.optString("to")), false);
+    }
+    if (!on || store.live().optLong("rest") > now) return;
+    int room = allowed() - runs.size();
+    while (room-- > 0) {
+      JSONObject best = null;
+      long rank = Long.MAX_VALUE;
+      for (JSONObject o : pilot.offices()) {
+        if (!works(o) || busy(o) || o.optLong("later") > now) continue;
+        List<JSONObject> line = line(o, now);
+        if (line.isEmpty()) continue;
+        boolean fresh = pilot.young(line.get(0), now);
+        List<Long> did = did(o);
+        if (Day.due(now, zone(o), per(o, now), when(o), gap(), o.optString("id"), did, fresh) != 0 || open(o, line.get(0), now).isEmpty()) continue;
+        long r = (did.isEmpty() ? 0 : did.get(did.size() - 1)) - (fresh ? Plan.DAY * 365 : 0);
+        if (r < rank) {
+          rank = r;
+          best = o;
+        }
+      }
+      if (best == null) return;
+      JSONObject e = line(best, now).get(0);
+      start(best, e, open(best, e, now), true);
+    }
+  }
+
+  /** At work already, or a person is in there. */
+  private boolean busy(JSONObject o) {
+    if (runs.containsKey(group(o))) return true;
+    JSONObject p = person.isEmpty() ? null : pilot.office(person);
+    return p != null && group(p).equals(group(o));
+  }
+
+  private void start(JSONObject o, JSONObject e, List<String> sites, boolean auto) {
+    if (e == null || sites.isEmpty()) return;
+    String id = o.optString("id");
+    if (room(o) == null) {
+      for (String to : sites) pilot.hold(id + "|" + to, "gone", "It has no internet of its own yet");
+      return;
+    }
+    if (!pilot.readable(e)) {
+      for (String to : sites) pilot.aside(e, id, to);
+      pilot.note("A video was set aside", "Its file is not on the phone any more");
+      return;
+    }
+    Run r = new Run(id, e.optString("id"), new ArrayList<>(sites), auto);
+    runs.put(group(o), r);
+    if (auto) {
+      store.edit(d -> {
+        JSONArray did = Store.list(o, "did");
+        did.put(r.since);
+        while (did.length() > 12) did.remove(0);
+      });
+    }
+    next(r);
+  }
+
+  private void next(Run r) {
+    JSONObject o = pilot.office(r.office);
+    JSONObject e = store.entry(r.entry);
+    r.at++;
+    r.pressed = false;
+    if (o == null || e == null || r.at >= r.sites.size()) {
+      end(r);
+      return;
+    }
+    String to = r.to();
+    String[] words = pilot.words(o, e, to);
+    r.no = pilot.begun(o, e, to, words[0], r.auto);
+    r.text = "Starting";
+    r.state.put(to, "now");
+    Bundle b = new Bundle();
+    b.putInt("no", r.no);
+    b.putString("office", r.office);
+    b.putString("to", to);
+    b.putString("title", words[0]);
+    b.putString("caption", words[1]);
+    b.putString("page", o.optString("page"));
+    b.putBoolean("kids", o.optString("kids").equals("yes"));
+    b.putString("video", Pilot.file(e));
+    if (Net.check) b.putString("test", test);
+    write();
+    ask(Web.POST, b);
+    pilot.changed();
+  }
+
+  private void end(Run r) {
+    runs.values().remove(r);
+    boolean any = r.state.containsValue("shared") || r.state.containsValue("look");
+    // Nothing went out: its place in the day is free again, and it is tried later, not at once.
+    if (r.auto && !any) {
+      JSONObject o = pilot.office(r.office);
+      if (o != null) store.edit(d -> {
+        JSONArray did = Store.list(o, "did");
+        for (int i = did.length() - 1; i >= 0; i--) if (did.optLong(i) == r.since) did.remove(i);
+        o.put("later", System.currentTimeMillis() + (Net.check ? 4000 : 10 * MINUTE));
+      });
+    }
+    pilot.changed();
+    main.post(pilot::tick);
+  }
+
+  void stop(String group) {
+    Run r = runs.get(group);
+    if (r == null) return;
+    Bundle b = new Bundle();
+    b.putInt("no", r.no);
+    r.sites.subList(r.at + 1, r.sites.size()).clear();
+    ask(Web.STOP, b);
+  }
+
+  /** What a worker says about the site it is at. */
+  private void heard(int no, String state, String text) {
+    Run r = null;
+    for (Run x : runs.values()) if (x.no == no) r = x;
+    if (r == null) return;
+    if (state.matches("step|publish")) {
+      r.text = text;
+      if (state.equals("publish")) {
+        r.pressed = true;
+        pilot.pressed(no);
+      }
+      pilot.changed();
+      return;
+    }
+    String to = r.to();
+    if (state.equals("stopped")) {
+      boolean late = r.pressed;
+      r.state.put(to, late ? "look" : "failed");
+      pilot.finished(no, late ? "look" : "failed", late ? "The last button was already pressed." : "You stopped it. Nothing was posted.");
+      next(r);
+      return;
+    }
+    if (state.equals("proxy")) {
+      // The same door leads to every site of this office: it waits as a whole, and nobody lost a try.
+      r.state.put(to, "failed");
+      pilot.finished(no, "wait", text);
+      down(r.office, text);
+      end(r);
+      return;
+    }
+    if (state.equals("net")) {
+      r.state.put(to, "failed");
+      pilot.finished(no, "wait", text);
+      end(r);
+      return;
+    }
+    r.state.put(to, state);
+    up(r.office);
+    pilot.finished(no, state, text);
+    next(r);
+  }
+
+  private void down(String office, String text) {
+    JSONObject o = pilot.office(office);
+    if (o == null) return;
+    long now = System.currentTimeMillis();
+    if (o.optLong("down") == 0) store.edit(d -> o.put("down", now).put("downWhy", text));
+    else if (now - o.optLong("down") > 15 * MINUTE) Call.tell(app, "net" + office, "The internet of " + o.optString("name") + " is down", text + ". Its accounts stay closed, everything else goes on.");
+  }
+
+  private void up(String office) {
+    JSONObject o = pilot.office(office);
+    if (o == null || o.optLong("down") == 0) return;
+    long min = Math.max(1, (System.currentTimeMillis() - o.optLong("down")) / MINUTE);
+    pilot.note("The proxy of " + o.optString("name") + " was down", "For " + min + " minutes. Its accounts stayed closed, nothing went another way.");
+    store.edit(d -> {
+      o.remove("down");
+      o.remove("downWhy");
+    });
+    Call.untell(app, "net" + office);
+  }
+
+  /** The app was gone in the middle of a post: what was pressed is not posted again by itself. */
+  private void after(long now) throws JSONException {
+    first = false;
+    List<JSONObject> old = new ArrayList<>();
+    for (JSONObject s : pilot.sends()) if (s.optString("state").equals("running") && s.optBoolean("in")) old.add(s);
+    int pressed = 0;
+    for (JSONObject s : old) {
+      if (pilot.isPressed(s)) {
+        pressed++;
+        pilot.finished(s.optInt("no"), "look", "The phone started again right after the last press.");
+      } else {
+        pilot.finished(s.optInt("no"), "wait", "The phone started again");
+        JSONObject o = pilot.office(s.optString("office"));
+        if (o != null) store.edit(d -> {
+          JSONArray did = Store.list(o, "did");
+          if (did.length() > 0 && now - did.optLong(did.length() - 1) < Plan.HOUR) did.remove(did.length() - 1);
+        });
+      }
+    }
+    int[] n = {pressed, old.size() - pressed};
+    if (!old.isEmpty()) store.edit(d -> Store.map(d, "boot").put("pressed", n[0]).put("again", n[1]));
+  }
+
+  // -------------------------------------------------------- the engine's side
+
+  private Messenger door;
+  private boolean binding;
+  private final List<Message> queue = new ArrayList<>();
+  private final Messenger ear = new Messenger(new Handler(Looper.getMainLooper(), this::hear));
+
+  private final ServiceConnection wire =
+      new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName n, IBinder b) {
+          door = new Messenger(b);
+          for (Message m : new ArrayList<>(queue)) send(m);
+          queue.clear();
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName n) {
+          lost();
+        }
+
+        @Override
+        public void onBindingDied(ComponentName n) {
+          lost();
+        }
+      };
+
+  void ask(int what, Bundle b) {
+    Message m = Message.obtain(null, what);
+    m.setData(b);
+    m.replyTo = ear;
+    if (door != null) {
+      send(m);
+      return;
+    }
+    queue.add(m);
+    if (binding) return;
+    binding = app.bindService(new Intent(app, Web.class), wire, Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT);
+  }
+
+  private void send(Message m) {
+    try {
+      door.send(m);
+    } catch (RemoteException e) {
+      android.util.Log.w("MultiFacePost", "engine", e);
+    }
+  }
+
+  /** The engine's part ended by itself or Android took its memory: each running post is looked at on its own. */
+  private void lost() {
+    unbind();
+    for (Run r : new ArrayList<>(runs.values())) {
+      if (r.pressed) heard(r.no, "look", "The last button was pressed, then the page closed");
+      else heard(r.no, "net", "Android took the memory, it is tried again");
+    }
+    person = "";
+    for (String k : new ArrayList<>(waits.keySet())) answer(k, "");
+  }
+
+  private void unbind() {
+    if (binding) {
+      try {
+        app.unbindService(wire);
+      } catch (IllegalArgumentException e) {
+        // Gone already.
+      }
+    }
+    binding = false;
+    door = null;
+  }
+
+  private void answer(String key, String text) {
+    java.util.function.Consumer<String> c = waits.remove(key);
+    if (c != null) c.accept(text);
+  }
+
+  private boolean hear(Message m) {
+    Bundle b = m.getData();
+    String office = b.getString("office", "");
+    switch (b.getString("what", "")) {
+      case "state" -> heard(b.getInt("no"), b.getString("state", ""), b.getString("text", ""));
+      case "signed" -> signed(office, b.getString("text", "{}"));
+      case "cookies" -> answer("cookies" + office, b.getString("text", ""));
+      case "report" -> Report.page(app, office, b.getString("text", ""));
+      case "person" -> {
+        person = office;
+        pilot.changed();
+        if (office.isEmpty()) main.post(pilot::tick);
+      }
+      case "bye" -> {
+        if (runs.isEmpty() && waits.isEmpty() && queue.isEmpty()) unbind();
+      }
+      default -> {}
+    }
+    return true;
+  }
+
+  /** Which sites of an office are signed in, as the sites' own marks in its room say. */
+  private void signed(String office, String text) {
+    JSONObject o = pilot.office(office);
+    if (o == null) return;
+    try {
+      JSONObject now = new JSONObject(text);
+      JSONObject was = o.optJSONObject("signed");
+      if (was != null && was.toString().equals(now.toString())) return;
+      store.edit(d -> o.put("signed", now));
+      for (String to : Sites.ALL) {
+        String k = office + "|" + to;
+        if (now.optBoolean(to)) {
+          if (!in(o, to)) {
+            // From now on this site is posted inside; the app that did it before is not asked any more.
+            store.edit(d -> {
+              if (!o.optString(to).isEmpty()) o.put(to + "App", o.optString(to));
+              o.put(to, IN);
+              JSONObject l = o.optJSONObject("link");
+              if (l != null) l.remove(to);
+              if (l != null && l.length() == 0) o.remove("link");
+              o.remove("sure");
+              o.remove("wrong");
+            });
+          }
+          if (pilot.kind(k).matches("login|check|gone")) pilot.release(office, to);
+        } else if (in(o, to) && was != null && was.optBoolean(to) && pilot.kind(k).isEmpty()) pilot.hold(k, "login", Sites.NAME.get(to) + " is signed out");
+      }
+    } catch (JSONException e) {
+      android.util.Log.w("MultiFacePost", "signed", e);
+    }
+    pilot.changed();
+  }
+
+  void cookies(String office, java.util.function.Consumer<String> then) {
+    waits.put("cookies" + office, then);
+    write();
+    Bundle b = new Bundle();
+    b.putString("office", office);
+    ask(Web.COOKIES, b);
+  }
+
+  void put(String office, String cookies) {
+    write();
+    Bundle b = new Bundle();
+    b.putString("office", office);
+    b.putString("text", cookies);
+    ask(Web.PUT, b);
+  }
+
+  void wipe(String office) {
+    Bundle b = new Bundle();
+    b.putString("office", office);
+    ask(Web.WIPE, b);
+  }
+
+  void look() {
+    write();
+    ask(Web.LOOK, new Bundle());
+  }
+
+  /** Opens an office as its own browser. */
+  void browse(Context from, String office, String to, String path) {
+    write();
+    ask(Web.HELLO, new Bundle());
+    from.startActivity(new Intent(from, Browse.class).putExtra("office", office).putExtra("to", to).putExtra("path", path));
+  }
+
+  /** The list of rooms for the engine's side; a proxy stands in it sealed. */
+  void write() {
+    JSONArray all = new JSONArray();
+    try {
+      for (JSONObject o : pilot.offices()) {
+        JSONObject r = room(o);
+        if (r == null) continue;
+        all.put(new JSONObject().put("id", o.optString("id")).put("name", o.optString("name")).put("net", r.optString("net")).put("proxy", r.optString("proxy")).put("country", r.optString("country")).put("zone", r.optString("zone")).put("face", pilot.face(o)));
+      }
+    } catch (JSONException e) {
+      return;
+    }
+    String text = all.toString();
+    if (text.equals(wrote)) return;
+    AtomicFile f = new AtomicFile(Rooms.file(app));
+    FileOutputStream o = null;
+    try {
+      o = f.startWrite();
+      o.write(text.getBytes(StandardCharsets.UTF_8));
+      f.finishWrite(o);
+      wrote = text;
+    } catch (IOException e) {
+      if (o != null) f.failWrite(o);
+    }
+  }
+
+  // ------------------------------------------------------------- the screens
+
+  void view(JSONObject v, long now) throws JSONException {
+    JSONArray a = new JSONArray();
+    for (Run r : runs.values()) {
+      JSONArray s = new JSONArray();
+      for (int i = 0; i < r.sites.size(); i++) s.put(new JSONArray().put(r.sites.get(i)).put(i > r.at ? "next" : r.state.getOrDefault(r.sites.get(i), "now")));
+      a.put(new JSONObject().put("office", r.office).put("entry", r.entry).put("to", r.to()).put("text", r.text).put("since", r.since).put("sites", s));
+    }
+    ActivityManager.MemoryInfo m = memory();
+    v.put("runs", a)
+        .put("work", new JSONObject().put("want", wanted()).put("now", allowed()).put("fits", fits()).put("brake", brake()).put("free", m.availMem).put("ram", m.totalMem).put("heat", heat()))
+        .put("person", person);
+  }
+
+  /** What the page of one office shows about its day. */
+  JSONObject day(JSONObject o, long now) throws JSONException {
+    ZoneId z = zone(o);
+    int per = per(o, now);
+    JSONArray at = new JSONArray();
+    for (long t : Day.starts(Day.of(now, z).plusDays(1), z, per, when(o), gap(), o.optString("id"))) at.put(t);
+    return new JSONObject().put("zone", z.getId()).put("per", per).put("warm", Day.day(o.optLong("since"), now)).put("tomorrow", at)
+        .put("due", works(o) ? Day.due(now, z, per, when(o), gap(), o.optString("id"), did(o), false) : -1);
+  }
+}

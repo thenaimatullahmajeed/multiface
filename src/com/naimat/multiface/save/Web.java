@@ -77,7 +77,7 @@ public final class Web extends Service {
         getSharedPreferences("web", 0).edit().remove("channel" + office).apply();
         rooms.ready(() -> {
           rooms.runtime.getStorageController().clearDataForSessionContext(office);
-          main.postDelayed(this::signed, 1500);
+          main.postDelayed(Web::signed, 1500);
         });
       }
       default -> tell("person", person);

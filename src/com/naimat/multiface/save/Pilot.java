@@ -53,6 +53,7 @@ final class Pilot {
   private final Set<String> wanted = new java.util.LinkedHashSet<>();
   private boolean ticking;
   final Studios studios;
+  final Rounds rounds;
   /** Offices whose Facebook app is opened next, only to read the name of its Page. */
   private final Set<String> tests = new java.util.LinkedHashSet<>();
   private String why = "";
@@ -63,6 +64,7 @@ final class Pilot {
     store = engine.store;
     register = store.register;
     studios = new Studios(app, this::heard);
+    rounds = new Rounds(this, store, app);
     store.edit(this::upgrade);
   }
 
@@ -153,7 +155,7 @@ final class Pilot {
     return all(d(), "entries");
   }
 
-  private List<JSONObject> offices() {
+  List<JSONObject> offices() {
     return all(d(), "offices");
   }
 
@@ -162,12 +164,12 @@ final class Pilot {
     return null;
   }
 
-  private boolean on() {
+  boolean on() {
     return store.setting("autopilot").equals("1");
   }
 
   boolean online() {
-    return Poster.me == null || Poster.me.online();
+    return Poster.me == null ? WorkService.online : Poster.me.online();
   }
 
   private static String key(String office, String to) {
@@ -194,7 +196,8 @@ final class Pilot {
     return source.equals("phone:" + o.optString("id"));
   }
 
-  private static int per(JSONObject o, String to) {
+  private int per(JSONObject o, String to) {
+    if (Rounds.in(o, to)) return Rounds.sites(o).contains(to) ? Math.max(0, rounds.per(o, System.currentTimeMillis())) : 0;
     return o.optString(to).isEmpty() ? 0 : o.optInt(to + "Day", 2);
   }
 
@@ -218,7 +221,7 @@ final class Pilot {
     return "";
   }
 
-  private boolean done(JSONObject o, String to, String post) {
+  boolean done(JSONObject o, String to, String post) {
     if (register.has(Register.key(post, o.optString("id"), to))) return true;
     // What comes from TikTok stands there already.
     if (to.equals("tt") && post.startsWith(Links.TT + ":")) return true;
@@ -240,7 +243,7 @@ final class Pilot {
   }
 
   /** The videos of one place in their order: those moved up, then the newest. */
-  private List<JSONObject> line(JSONObject o, String to) {
+  List<JSONObject> line(JSONObject o, String to) {
     List<JSONObject> out = new ArrayList<>();
     if (o.optString(to).isEmpty()) return out;
     String id = o.optString("id");
@@ -265,8 +268,64 @@ final class Pilot {
     return out;
   }
 
-  private boolean held(JSONObject o, JSONObject p, String to, long now) {
-    if (to.equals("fb") && d().optLong("brake") > 0) return true;
+  /** Newest first, but what a member moved up before everything. */
+  void sort(List<JSONObject> all, String office) {
+    JSONObject top = d().optJSONObject("top");
+    all.sort(java.util.Comparator.comparingLong(e -> {
+      long up = top == null ? 0 : top.optLong(e.optString("post") + "|" + office);
+      return -(up > 0 ? Long.MAX_VALUE / 2 + up : e.optLong("made") > 0 ? e.optLong("made") : e.optLong("at") / 2);
+    }));
+  }
+
+  boolean held(JSONObject o, String to, long now) {
+    return held(o, place(key(o.optString("id"), to)), to, now);
+  }
+
+  long waits(JSONObject o, String to) {
+    return place(key(o.optString("id"), to)).optLong("wait");
+  }
+
+  String kind(String k) {
+    return place(k).optString("kind");
+  }
+
+  List<JSONObject> sends() {
+    return all(d(), "sends");
+  }
+
+  void changed() {
+    engine.changed();
+  }
+
+  /** The picture of the office: the one of its Instagram or TikTok. */
+  String face(JSONObject o) {
+    for (String s : strings(o, "sources")) if (engine.feed.face(s).exists()) return engine.feed.face(s).getPath();
+    return "";
+  }
+
+  boolean isPressed(JSONObject s) {
+    return register.has(Register.key(s.optString("post"), s.optString("office"), s.optString("to")));
+  }
+
+  void aside(JSONObject e, String office, String to) {
+    store.edit(d -> Store.map(d, "bad").put(Register.key(e.optString("post"), office, to), 2));
+  }
+
+  static String file(JSONObject e) {
+    JSONArray m = list(e, "media");
+    return m.length() == 0 ? "" : m.optJSONObject(0).optString("uri");
+  }
+
+  boolean readable(JSONObject e) {
+    try (java.io.InputStream in = app.getContentResolver().openInputStream(Uri.parse(file(e)))) {
+      return in != null && in.read() >= 0;
+    } catch (IOException | RuntimeException x) {
+      return false;
+    }
+  }
+
+  boolean held(JSONObject o, JSONObject p, String to, long now) {
+    if (to.equals("fb") && !Rounds.in(o, to) && d().optLong("brake") > 0) return true;
     // On a new phone a place waits until its app was chosen again.
     if (o.optJSONObject("link") != null && o.optJSONObject("link").has(to)) return true;
     String kind = p.optString("kind");
@@ -279,14 +338,14 @@ final class Pilot {
    * first. If its screens are new, one account stands still, not all of them.
    */
   private boolean others(JSONObject o, String to, long now) {
-    if (!to.equals("fb")) return false;
+    if (!to.equals("fb") || Rounds.in(o, to)) return false;
     int v = studios.version(o.optString("fb"));
     JSONObject t = d().optJSONObject("trial");
     JSONObject ok = d().optJSONObject("proven");
     return v > 0 && (ok == null || !ok.has("" + v)) && t != null && t.optInt("v") == v && !t.optString("key").equals(key(o.optString("id"), to)) && now - t.optLong("at") < 6 * HOUR;
   }
 
-  private boolean young(JSONObject e, long now) {
+  boolean young(JSONObject e, long now) {
     return now - e.optLong("made") < NEW;
   }
 
@@ -296,7 +355,7 @@ final class Pilot {
     for (JSONObject o : offices()) {
       if (!o.optBoolean("auto") || !o.optBoolean("started")) continue;
       for (String to : PLACES) {
-        int per = per(o, to);
+        int per = Rounds.in(o, to) ? 0 : per(o, to);
         if (per <= 0) continue;
         String k = key(o.optString("id"), to);
         JSONObject p = place(k);
@@ -331,7 +390,7 @@ final class Pilot {
     Poster p = Poster.me;
     long now = System.currentTimeMillis();
     for (JSONObject s : p == null ? List.<JSONObject>of() : all(d(), "sends")) {
-      if (s.optString("state").equals("running") && !p.running(s.optInt("no"))) change(s.optInt("no"), x -> x.put("state", "failed").put("text", "The app was closed").put("end", now).put("quiet", true));
+      if (s.optString("state").equals("running") && !s.optBoolean("in") && !p.running(s.optInt("no"))) change(s.optInt("no"), x -> x.put("state", "failed").put("text", "The app was closed").put("end", now).put("quiet", true));
     }
     List<Plan.Place> places = places(now);
     boolean on = on();
@@ -346,6 +405,7 @@ final class Pilot {
     keepCopy(now);
     boolean idle = p == null || !p.busy();
     if (idle && !engine.busy()) engine.moveIn();
+    rounds.step(now, on);
     for (JSONObject o : offices()) for (String to : PLACES) if (!to.equals("fb") && !o.optString(to).isEmpty()) studios.ask(o.optString(to), o.optString("name"), false);
     if (!online()) {
       why = "";
@@ -355,9 +415,15 @@ final class Pilot {
     if (p != null && p.free() && (engine.behind() || !engine.opening())) {
       if (!p.locked() && !tests.isEmpty() && test(p)) return;
       JSONArray force = list(d(), "force");
-      if (force.length() > 0 && !p.locked()) {
-        JSONObject f = force.getJSONObject(0);
-        store.edit(d -> Store.list(d, "force").remove(0));
+      int mine = -1;
+      for (int i = 0; i < force.length() && mine < 0; i++) {
+        JSONObject x = office(force.getJSONObject(i).optString("office"));
+        if (x == null || !Rounds.in(x, force.getJSONObject(i).optString("to"))) mine = i;
+      }
+      if (mine >= 0 && !p.locked()) {
+        int at = mine;
+        JSONObject f = force.getJSONObject(at);
+        store.edit(d -> Store.list(d, "force").remove(at));
         String wrong = start(p, f.optString("entry"), f.optString("office"), f.optString("to"), false);
         if (!wrong.isEmpty()) note("Post now did not start", (office(f.optString("office")) == null ? "" : office(f.optString("office")).optString("name") + ": ") + wrong);
         return;
@@ -406,6 +472,46 @@ final class Pilot {
     engine.write(best);
   }
 
+  /** Title and caption for one site; each site gets words of its own when there are several titles. */
+  String[] words(JSONObject o, JSONObject e, String to) {
+    JSONArray titles = list(e, "titles");
+    int n = Rounds.in(o, to) && !e.optBoolean("own") ? List.of(PLACES).indexOf(to) : 0;
+    String title = titles.optString(n, "").trim();
+    if (title.isEmpty()) title = titles.optString(0).trim();
+    List<String> tags = new ArrayList<>();
+    JSONArray h = list(e, "hashtags");
+    for (int i = 0; i < h.length(); i++) tags.add(h.optString(i));
+    if (Captions.paid(e.optString("caption")) && !tags.contains("#ad")) tags.add(0, "#ad");
+    String more = e.optString("description").trim();
+    if (more.equals(title)) more = "";
+    more = (more + "\n\n" + o.optString("tail").trim()).trim();
+    more = (more + "\n\n" + String.join(" ", tags)).trim();
+    if (!to.equals("yt")) return new String[] {title, (title + "\n\n" + more).trim()};
+    // Studio takes 100 letters in a title, 5000 in a description, and no < or >.
+    return Rounds.in(o, to) ? new String[] {cut(title.replaceAll("[<>\\s]+", " ").trim(), 100), cut(more.replaceAll("[<>]", "").trim(), 4900)} : new String[] {title, more};
+  }
+
+  private static String cut(String s, int most) {
+    if (s.length() <= most) return s;
+    int at = s.lastIndexOf(' ', most);
+    return s.substring(0, at > most / 2 ? at : Character.isHighSurrogate(s.charAt(most - 1)) ? most - 1 : most).trim();
+  }
+
+  /** A site of a round starts: it stands in the list before the page opens. */
+  int begun(JSONObject o, JSONObject e, String to, String title, boolean auto) {
+    int[] no = {0};
+    store.edit(d -> {
+      no[0] = d.optInt("sendNo") + 1;
+      d.put("sendNo", no[0]);
+      JSONArray list = Store.list(d, "sends");
+      list.put(new JSONObject().put("no", no[0]).put("entry", e.optString("id")).put("post", e.optString("post")).put("title", title).put("office", o.optString("id")).put("to", to)
+          .put("state", "running").put("auto", auto).put("in", true).put("at", System.currentTimeMillis()));
+      while (list.length() > 400) list.remove(0);
+    });
+    store.flush();
+    return no[0];
+  }
+
   private String start(Poster p, String entry, String office, String to, boolean auto) throws JSONException {
     JSONObject o = office(office);
     JSONObject e = store.entry(entry);
@@ -422,16 +528,9 @@ final class Pilot {
     } catch (IOException | RuntimeException x) {
       return "The file of this video is not on the phone any more.";
     }
-    String title = e.getJSONArray("titles").getString(0).trim();
-    List<String> tags = new ArrayList<>();
-    JSONArray h = list(e, "hashtags");
-    for (int i = 0; i < h.length(); i++) tags.add(h.optString(i));
-    if (Captions.paid(e.optString("caption")) && !tags.contains("#ad")) tags.add(0, "#ad");
-    String more = e.optString("description").trim();
-    if (more.equals(title)) more = "";
-    more = (more + "\n\n" + o.optString("tail").trim()).trim();
-    more = (more + "\n\n" + String.join(" ", tags)).trim();
-    String caption = to.equals("yt") ? more : (title + "\n\n" + more).trim();
+    String[] w = words(o, e, to);
+    String title = w[0];
+    String caption = w[1];
     long now = System.currentTimeMillis();
     int[] no = {0};
     store.edit(
@@ -478,6 +577,7 @@ final class Pilot {
   void pressed(int no) {
     JSONObject s = send(no);
     register.put(Register.key(s.optString("post"), s.optString("office"), s.optString("to")), Register.LOOK);
+    if (s.optBoolean("in")) store.flush();
   }
 
   void finished(int no, String state, String text) {
@@ -487,7 +587,8 @@ final class Pilot {
     String mark = Register.key(s.optString("post"), s.optString("office"), to);
     long now = System.currentTimeMillis();
     boolean went = state.equals("shared") || state.equals("look");
-    change(no, x -> x.put("state", went ? state : "failed").put("text", text).put("end", now));
+    boolean in = s.optBoolean("in");
+    change(no, x -> x.put("state", went ? state : "failed").put("text", text).put("end", now).put("quiet", state.equals("wait")));
     if (s.optString("post").isEmpty()) return;
     if (went) {
       register.put(mark, state.equals("shared") ? Register.SHARED : Register.LOOK);
@@ -497,6 +598,7 @@ final class Pilot {
         x.posted(from);
         p.put("last", x.last).put("next", x.next).put("wait", 0).put("fails", 0);
         if (state.equals("shared")) p.put("kind", "").put("hold", "");
+        if (in) p.put("wait", 0);
       });
       long took = now - s.optLong("at");
       store.edit(d -> {
@@ -504,25 +606,28 @@ final class Pilot {
         while (Store.list(d, "log").length() > 1500) Store.list(d, "log").remove(0);
         if (state.equals("shared")) {
           Store.map(d, "takes").put(to, (takes(to) * 4 + took) / 5);
-          if (to.equals("fb") && office(s.optString("office")) != null) Store.map(d, "proven").put("" + studios.version(office(s.optString("office")).optString("fb")), true);
+          if (to.equals("fb") && !in && office(s.optString("office")) != null) Store.map(d, "proven").put("" + studios.version(office(s.optString("office")).optString("fb")), true);
           d.remove("trial");
         }
         d.put("row", new JSONArray());
       });
-      if (Poster.me != null && state.equals("shared")) Poster.me.untell(k);
+      if (state.equals("shared")) Call.untell(app, k);
     } else if (text.startsWith("You stopped it")) {
       register.put(mark, Register.SKIP);
-    } else if (state.equals("held") || state.equals("login")) {
-      hold(k, state.equals("login") ? "login" : "page", text);
-      if (state.equals("login") && to.equals("fb")) brake(now);
-      if (!to.equals("fb")) studios.ask(office(s.optString("office")) == null ? "" : office(s.optString("office")).optString(to), "", true);
+    } else if (state.equals("wait")) {
+      // The phone or the internet, not the account: no try is lost.
+      place(k, p -> p.put("wait", now + (testing() ? 3000 : 5 * MINUTE)));
+    } else if (state.equals("held") || state.equals("login") || state.equals("check")) {
+      hold(k, state.equals("held") ? "page" : state, text);
+      if (state.equals("login") && to.equals("fb") && !in) brake(now);
+      if (!to.equals("fb") && !in) studios.ask(office(s.optString("office")) == null ? "" : office(s.optString("office")).optString(to), "", true);
       store.edit(d -> d.remove("trial"));
     } else if (text.toLowerCase(java.util.Locale.ROOT).contains("limit")) {
       // The channel's own limit for the day: not a fault, only a reason to wait.
       place(k, p -> p.put("wait", Plan.tomorrow(now)));
     } else failed(k, mark, text, now);
     // Nothing went out: the turn passes to the next account right away, the day is not a post shorter.
-    if (!went && s.optBoolean("auto")) store.edit(d -> d.put("lastAt", d.optLong("lastWas")));
+    if (!went && s.optBoolean("auto") && !in) store.edit(d -> d.put("lastAt", d.optLong("lastWas")));
     store.flush();
     engine.changed();
   }
@@ -572,7 +677,8 @@ final class Pilot {
       o.remove("wrong");
     });
     for (String s : strings(o, "sources")) if (System.currentTimeMillis() - engine.feed.of(s).optLong("at") > 10 * MINUTE || !engine.feed.of(s).optString("error").isEmpty()) wanted.add(s);
-    if (!o.optString("fb").isEmpty()) tests.add(id);
+    if (!o.optString("fb").isEmpty() && !Rounds.in(o, "fb")) tests.add(id);
+    if (Rounds.any(o)) rounds.look();
     for (String to : PLACES) if (!to.equals("fb") && !o.optString(to).isEmpty()) studios.ask(o.optString(to), o.optString("name"), true);
     tick();
   }
@@ -601,6 +707,16 @@ final class Pilot {
       String app_ = o.optString(to);
       if (app_.isEmpty()) continue;
       JSONObject r = new JSONObject().put("to", to).put("app", app_);
+      if (Rounds.in(o, to)) {
+        JSONObject g = o.optJSONObject("signed");
+        String kind = kind(key(id, to));
+        boolean ok = g != null && g.optBoolean(to);
+        r.put("head", to.equals("fb") && !o.optString("page").isEmpty() ? "Page: " + o.optString("page") : NAME.get(to)).put("in", true)
+            .put("state", ok && kind.isEmpty() ? to.equals("fb") && o.optString("page").isEmpty() ? "bad" : "ok" : "bad")
+            .put("text", !kind.isEmpty() ? place(key(id, to)).optString("hold") : !ok ? "Not signed in" : to.equals("fb") && o.optString("page").isEmpty() ? "Write its Page name in the office" : "Signed in, inside its closed profile");
+        rows.put(r.put("office", id));
+        continue;
+      }
       if (studios.version(app_) == 0) r.put("state", "bad").put("head", NAME.get(to)).put("text", "This app is not on the phone: " + app_);
       else if (to.equals("fb")) {
         boolean known = o.optString("sure").equals(sure(o));
@@ -662,16 +778,16 @@ final class Pilot {
       }
     });
     if (d().optLong("rest") > now) {
-      if (Poster.me != null) Poster.me.tell("rest", "3 accounts failed in a row", "It is most likely the phone or the internet. Posting rests for 30 minutes and then goes on by itself.");
+      Call.tell(app, "rest", "3 accounts failed in a row", "It is most likely the phone or the internet. Posting rests for 30 minutes and then goes on by itself.");
     } else if (place(k).optInt("fails") >= 3 || !place(k).optString("kind").isEmpty()) hold(k, "soft", text);
   }
 
-  private void hold(String k, String kind, String text) {
+  void hold(String k, String kind, String text) {
     place(k, p -> p.put("kind", kind).put("hold", text).put("holdAt", System.currentTimeMillis()).put("fails", 0));
     int bar = k.indexOf('|');
     JSONObject o = office(k.substring(0, bar));
-    if (Poster.me != null && o != null) {
-      Poster.me.tell(k, o.optString("name") + " on " + NAME.get(k.substring(bar + 1)) + " has stopped", text + ". Everything else goes on.");
+    if (o != null) {
+      Call.tell(app, k, o.optString("name") + " on " + NAME.get(k.substring(bar + 1)) + " has stopped", text + ". Everything else goes on.");
     }
   }
 
@@ -685,7 +801,7 @@ final class Pilot {
     }
     if (n < 3) return;
     store.edit(d -> d.put("brake", now));
-    if (Poster.me != null) Poster.me.tell("brake", "Facebook posting has stopped", n + " Facebook accounts asked for a sign-in within an hour. YouTube goes on. Look at them, then press Go on.");
+    Call.tell(app, "brake", "Facebook posting has stopped", n + " Facebook accounts asked for a sign-in within an hour. YouTube goes on. Look at them, then press Go on.");
   }
 
   // ------------------------------------------------------------- the backup
@@ -697,8 +813,8 @@ final class Pilot {
   void siteStopped(String site, String state) {
     store.edit(d -> Store.map(d, "stopped").put(site, state));
     store.flush();
-    if (Poster.me != null) {
-      Poster.me.tell("site" + site, site.equals(Links.IG) ? "Instagram needs you" : "TikTok needs you", "The testing account has to sign in again. Posting goes on from the backup, but no new video comes.");
+    {
+      Call.tell(app, "site" + site, site.equals(Links.IG) ? "Instagram needs you" : "TikTok needs you", "The testing account has to sign in again. Posting goes on from the backup, but no new video comes.");
     }
   }
 
@@ -711,7 +827,7 @@ final class Pilot {
   }
 
   private void pull(List<Plan.Place> places, long now) {
-    if (engine.busy()) return;
+    if (!engine.open()) return;
     if (now - pulledAt < (testing() ? 1500 : 90_000) && wanted.isEmpty()) return;
     for (Engine.Job j : engine.jobs) if (j.state.equals("waiting")) return;
     if (wanted.isEmpty() && full()) return;
@@ -735,7 +851,8 @@ final class Pilot {
     }
     // The office whose turn is near may have a new video just now.
     if (on()) {
-      List<Plan.Slot> near = Plan.forecast(places, now, d().optLong("lastAt"), 2);
+      List<Plan.Slot> near = new ArrayList<>(Plan.forecast(places, now, d().optLong("lastAt"), 2));
+      for (Plan.Slot x : rounds.slots(now, 1)) if (x.at() - now < 20 * MINUTE) near.add(x);
       for (Plan.Slot n : near) {
         if (n.at() - now > 20 * MINUTE) continue;
         JSONObject o = office(n.key().substring(0, n.key().indexOf('|')));
@@ -791,8 +908,14 @@ final class Pilot {
   }
 
   /** For how many days the office has videos; -1 when it posts nowhere. */
-  private static double cover(JSONObject o, List<Plan.Place> places) {
+  private double cover(JSONObject o, List<Plan.Place> places) {
     double days = -1;
+    if (Rounds.works(o)) {
+      long now = System.currentTimeMillis();
+      // An account that warms up without posts gathers its videos for later.
+      int per = Math.max(1, rounds.per(o, now));
+      for (String to : Rounds.sites(o)) if (!held(o, to, now)) days = days < 0 ? (double) line(o, to).size() / per : Math.min(days, (double) line(o, to).size() / per);
+    }
     for (Plan.Place p : places) {
       if (!p.key.startsWith(o.optString("id") + "|")) continue;
       double n = (double) p.line.size() / p.per;
@@ -814,7 +937,7 @@ final class Pilot {
         String post = x.optString("p");
         if (x.optInt("f") >= 2 || register.has(post)) continue;
         boolean open = false;
-        for (String to : PLACES) open |= per(o, to) > 0 && !done(o, to, post);
+        for (String to : PLACES) open |= (per(o, to) > 0 || Rounds.sites(o).contains(to)) && !done(o, to, post);
         if (!open) continue;
         if (best == null || Plan.posted(post) > Plan.posted(best[1])) best = new String[] {source, post};
         break;
@@ -909,7 +1032,7 @@ final class Pilot {
   }
 
   void fileFailed() {
-    if (Poster.me != null) Poster.me.tell("file", "A video could not be added", "It is not an MP4 video, or it could not be cleaned.");
+    Call.tell(app, "file", "A video could not be added", "It is not an MP4 video, or it could not be cleaned.");
   }
 
   private int keep() {
@@ -942,20 +1065,27 @@ final class Pilot {
       long at = gone(e);
       if (at > 0 && at < now) engine.delete(e.optString("id"), true);
     }
-    if (!on() || Poster.me == null) return;
+    if (!on()) return;
     for (JSONObject o : offices()) {
       double days = cover(o, places(now));
       if (days >= 3) store.edit(d -> o.put("full", true));
       else if (days >= 0 && days < 2 && o.optBoolean("full")) {
         store.edit(d -> o.put("full", false));
-        Poster.me.tell("stock" + o.optString("id"), o.optString("name") + " runs out of videos", "The backup is enough for less than 2 days. Add videos from the phone, or look at the testing account.");
+        Call.tell(app, "stock" + o.optString("id"), o.optString("name") + " runs out of videos", "The backup is enough for less than 2 days. Add videos from the phone, or look at the testing account.");
       }
     }
   }
 
   // ------------------------------------------------------ a copy of the register
 
-  private static final String[] SET = {"language", "style", "keep", "awake", "sound", "gallery"};
+  private static final String[] SET = {"language", "style", "keep", "awake", "sound", "gallery", "work", "gap", "most", "asleep", "boot"};
+
+  /** The offices without their proxies, which only the locked backup holds. */
+  private JSONArray bare() throws JSONException {
+    JSONArray all = new JSONArray(list(d(), "offices").toString());
+    for (int i = 0; i < all.length(); i++) if (all.getJSONObject(i).has("room")) all.getJSONObject(i).getJSONObject("room").remove("proxy");
+    return all;
+  }
 
   JSONObject copy() throws JSONException {
     JSONObject s = new JSONObject();
@@ -968,7 +1098,7 @@ final class Pilot {
       JSONObject p = place(key(o.optString("id"), to));
       if (p.optLong("last") > 0) times.put(key(o.optString("id"), to), new JSONArray().put(p.optLong("last")).put(p.optLong("next")));
     }
-    return new JSONObject().put("multiface", 2).put("at", now).put("plan", plan).put("times", times).put("posts", register.count(Register.SHARED)).put("offices", list(d(), "offices")).put("accounts", list(d(), "accounts")).put("past", past()).put("settings", s).put("register", register.text());
+    return new JSONObject().put("multiface", 2).put("at", now).put("plan", plan).put("times", times).put("posts", register.count(Register.SHARED)).put("offices", bare()).put("accounts", list(d(), "accounts")).put("past", past()).put("settings", s).put("register", register.text());
   }
 
   /** Lies in Downloads, outside the app, so a new installation can take it up again. */
@@ -1031,7 +1161,7 @@ final class Pilot {
         JSONObject link = new JSONObject();
         for (String to : PLACES) {
           if (!o.optString(to).matches("[\\w.]*")) ok = false;
-          else if (!o.optString(to).isEmpty()) link.put(to, true);
+          else if (!o.optString(to).isEmpty() && !Rounds.in(o, to)) link.put(to, true);
         }
         if (!ok) continue;
         o.remove("sure");
@@ -1099,6 +1229,7 @@ final class Pilot {
   String link(String id, String to, String pack) {
     JSONObject o = office(id);
     if (o == null) return "";
+    if (pack.equals(Rounds.IN)) return "";
     if (studios.version(pack) == 0) return "This app is not on the phone.";
     for (JSONObject x : offices()) {
       boolean waits = x.optJSONObject("link") != null && x.optJSONObject("link").has(to);
@@ -1125,11 +1256,12 @@ final class Pilot {
     if (o.optString("name").isEmpty()) return "Write a name.";
     o.remove("fbNow");
     for (String to : PLACES) o.remove(to + "Now");
-    if (!o.optString("fb").isEmpty() && o.optString("page").isEmpty()) return "Write the Page name, exactly as Facebook writes it.";
+    for (String k : new String[] {"day", "face", "downFor"}) o.remove(k);
+    if (!o.optString("fb").isEmpty() && !Rounds.in(o, "fb") && o.optString("page").isEmpty()) return "Write the Page name, exactly as Facebook writes it.";
     if (!o.optString("yt").isEmpty() && o.optString("kids").isEmpty()) return "Choose if the videos are made for kids.";
     for (JSONObject x : offices()) {
       if (x.optString("id").equals(o.optString("id"))) continue;
-      for (String to : PLACES) if (!o.optString(to).isEmpty() && x.optString(to).equals(o.optString(to))) return "This app already belongs to " + x.optString("name") + ".";
+      for (String to : PLACES) if (!o.optString(to).isEmpty() && !Rounds.in(o, to) && x.optString(to).equals(o.optString(to))) return "This app already belongs to " + x.optString("name") + ".";
     }
     JSONObject was = office(o.optString("id"));
     List<String> fresh = new ArrayList<>();
@@ -1139,7 +1271,12 @@ final class Pilot {
     if (!known.isEmpty() && again.isEmpty()) return "past";
     o.remove("again");
     if (was == null) o.put("id", "o" + Long.toString(System.currentTimeMillis(), 36));
-    else for (String k : new String[] {"before", "full", "link", "sure", "wrong"}) if (was.has(k)) o.put(k, was.get(k));
+    else for (String k : new String[] {"before", "full", "link", "sure", "wrong", "signed", "did", "since", "later", "down", "downWhy", "parent"}) if (was.has(k)) o.put(k, was.get(k));
+    // The screen never sees the proxy, so it can only be kept or given anew.
+    JSONObject room = o.optJSONObject("room");
+    JSONObject had = was == null ? null : was.optJSONObject("room");
+    if (room != null && room.optString("net").equals("proxy") && room.optString("proxy").isEmpty() && had != null) o.put("room", had);
+    if (was == null) o.put("since", System.currentTimeMillis());
     o.put("started", fresh.isEmpty() && (was == null || was.optBoolean("started") || list(o, "sources").length() == 0));
     if (was == null && list(o, "sources").length() == 0) o.put("started", true);
     takeUp(o, was == null, known, again.equals("go"));
@@ -1160,6 +1297,8 @@ final class Pilot {
       if (was != null && !was.optString(to).equals(o.optString(to))) release(o.optString("id"), to);
     }
     if (!left.isEmpty()) clear(was, left);
+    rounds.write();
+    if (Rounds.any(o)) o.remove("later");
     return "";
   }
 
@@ -1272,7 +1411,8 @@ final class Pilot {
       if (!s.optString("state").equals("running") || !(whole && s.optString("office").equals(id)) && !ids.contains(s.optString("entry"))) continue;
       String mark = Register.key(s.optString("post"), s.optString("office"), s.optString("to"));
       boolean open = !register.has(mark);
-      if (Poster.me != null) Poster.me.stop();
+      if (s.optBoolean("in")) rounds.stop(Rounds.group(o));
+      else if (Poster.me != null) Poster.me.stop();
       if (open && register.has(mark)) register.put(mark, Register.OPEN);
     }
     Map<String, Register.Mark> free = new HashMap<>();
@@ -1310,7 +1450,7 @@ final class Pilot {
       JSONArray row = Store.list(d, "row");
       for (int i = row.length() - 1; i >= 0; i--) if (row.optString(i).startsWith(id + "|")) row.remove(i);
     });
-    if (whole && Poster.me != null) for (String t : new String[] {key(id, "fb"), key(id, "yt"), key(id, "tt"), "stock" + id}) Poster.me.untell(t);
+    if (whole) for (String t : new String[] {key(id, "fb"), key(id, "yt"), key(id, "tt"), "stock" + id, "net" + id}) Call.untell(app, t);
   }
 
   void own(String source) {
@@ -1325,6 +1465,9 @@ final class Pilot {
       for (int i = list.length() - 1; i >= 0; i--) if (list.getJSONObject(i).optString("id").equals(id)) list.remove(i);
     });
     clear(o, strings(o, "sources"));
+    if (o.has("room") || o.has("parent")) rounds.wipe(id);
+    rounds.write();
+    for (JSONObject x : new ArrayList<>(offices())) if (x.optString("parent").equals(id)) dropOffice(x.optString("id"));
   }
 
   /** The member wants to mark the old posts: the profile is read next. */
@@ -1358,7 +1501,7 @@ final class Pilot {
   String force(String entry, String office, String to, boolean again) throws JSONException {
     JSONObject o = office(office);
     JSONObject e = store.entry(entry);
-    if (o == null || e == null || o.optString(to).isEmpty()) return "Choose the app of this office first.";
+    if (o == null || e == null || o.optString(to).isEmpty()) return "Sign this office in first.";
     if (!missing(e).isEmpty()) return missing(e);
     JSONArray force = list(d(), "force");
     for (int i = 0; i < force.length(); i++) {
@@ -1369,7 +1512,8 @@ final class Pilot {
         return "back";
       }
     }
-    if (Poster.me != null && Poster.me.busy()) {
+    if (Rounds.in(o, to) && rounds.per(o, System.currentTimeMillis()) == 0) return "This account warms up. Its first videos go on day 4.";
+    {
       for (JSONObject s : all(d(), "sends")) {
         if (s.optString("state").equals("running") && s.optString("entry").equals(entry) && s.optString("office").equals(office) && s.optString("to").equals(to)) return "It is being posted right now.";
       }
@@ -1415,13 +1559,13 @@ final class Pilot {
 
   void release(String office, String to) {
     place(key(office, to), p -> p.put("kind", "").put("hold", "").put("fails", 0).put("wait", 0).put("next", System.currentTimeMillis()));
-    if (Poster.me != null) Poster.me.untell(key(office, to));
+    Call.untell(app, key(office, to));
   }
 
   void releaseAll() {
     store.edit(d -> d.put("brake", 0));
     for (JSONObject o : offices()) if (place(key(o.optString("id"), "fb")).optString("kind").equals("login")) release(o.optString("id"), "fb");
-    if (Poster.me != null) Poster.me.untell("brake");
+    Call.untell(app, "brake");
   }
 
   void opened(String entry, String office, String to) {
@@ -1470,8 +1614,11 @@ final class Pilot {
     List<Plan.Place> places = places(now);
     if (!on()) return List.of();
     long from = now;
-    for (JSONObject s : all(d(), "sends")) if (s.optString("state").equals("running")) from = Math.max(from, s.optLong("at") + takes(s.optString("to")));
-    return Plan.forecast(places, Math.max(from, d().optLong("rest")), d().optLong("lastAt"), max);
+    for (JSONObject s : all(d(), "sends")) if (s.optString("state").equals("running") && !s.optBoolean("in")) from = Math.max(from, s.optLong("at") + takes(s.optString("to")));
+    List<Plan.Slot> all = new ArrayList<>(places.isEmpty() ? List.of() : Plan.forecast(places, Math.max(from, d().optLong("rest")), d().optLong("lastAt"), max));
+    all.addAll(rounds.slots(Math.max(now, d().optLong("rest")), Math.min(max, 60)));
+    all.sort((a, b) -> Long.compare(a.at(), b.at()));
+    return all;
   }
 
   /** The profile for the page that marks old posts. */
@@ -1510,6 +1657,34 @@ final class Pilot {
     return "";
   }
 
+  /** Offices that still post through apps of their own, for which the helper is needed. */
+  int olds() {
+    int n = 0;
+    for (JSONObject o : offices()) for (String to : PLACES) if (!o.optString(to).isEmpty() && !Rounds.in(o, to)) n++;
+    return n;
+  }
+
+  /** Two short lines for the lasting notice. */
+  String[] state() {
+    long now = System.currentTimeMillis();
+    int n = rounds.runs.size() + (Poster.me != null && Poster.me.busy() ? 1 : 0);
+    if (!on()) return new String[] {"MultiFace", engine.busy() ? "Saving a video" : "Autopilot is off"};
+    if (app.getSharedPreferences("auto", 0).getBoolean("paused", false)) return new String[] {"MultiFace is paused", "Everything keeps its place"};
+    if (!online()) return new String[] {"MultiFace waits", "No internet. It goes on by itself."};
+    if (n > 0) return new String[] {"MultiFace is posting", n == 1 ? "1 office" : n + " offices at the same time"};
+    List<Plan.Slot> next = slots(now, 1);
+    return new String[] {"MultiFace is at work", next.isEmpty() ? offices().size() + " offices" : "Next video at " + new java.text.SimpleDateFormat("h:mm a", java.util.Locale.ENGLISH).format(new java.util.Date(next.get(0).at()))};
+  }
+
+  /** The phone was switched on again: how long it was off, for the page about it. */
+  void woke() {
+    long off = app.getSharedPreferences("auto", 0).getLong("alive", 0);
+    long now = System.currentTimeMillis();
+    if (off == 0 || !on()) return;
+    store.edit(d -> d.put("boot", new JSONObject().put("off", off).put("on", now - android.os.SystemClock.elapsedRealtime()).put("ready", now)));
+    note("The phone started again", "MultiFace went on by itself.");
+  }
+
   void view(JSONObject v) throws JSONException {
     long now = System.currentTimeMillis();
     JSONObject d = d();
@@ -1535,13 +1710,16 @@ final class Pilot {
         JSONObject p = place(k);
         Plan.Place q = of.get(k);
         x.put(to + "Now", new JSONObject().put("done", did.getOrDefault(k, 0)).put("hold", p.optString("hold")).put("kind", p.optString("kind"))
-            .put("left", q == null ? line(o, to).size() : q.line.size()).put("next", first.getOrDefault(k, -1L)).put("trial", others(o, to, now)));
-        if (q == null) continue;
+            .put("in", Rounds.in(o, to)).put("left", q == null ? line(o, to).size() : q.line.size()).put("next", first.getOrDefault(k, -1L)).put("trial", others(o, to, now)));
+        if (q == null && !Rounds.in(o, to)) continue;
         plan[i] += per(o, to);
         load += per(o, to) * takes(to);
       }
       double days = cover(o, places);
-      offices.put(x.put("days", days < 0 ? 0 : Math.min(DAYS, days)));
+      if (Rounds.any(o) || o.has("room")) x.put("day", rounds.day(o, now));
+      JSONObject own = x.optJSONObject("room");
+      if (own != null) own.remove("proxy");
+      offices.put(x.put("days", days < 0 ? 0 : Math.min(DAYS, days)).put("face", !face(o).isEmpty()).put("since", o.optLong("since")));
     }
     v.put("offices", offices);
     v.put("gap", Plan.gap(places, now)).put("why", why);
@@ -1576,12 +1754,15 @@ final class Pilot {
     JSONObject running = null;
     for (int i = sends.size() - 1; i >= 0; i--) {
       JSONObject s = sends.get(i);
-      if (s.optString("state").equals("running")) running = s;
+      if (s.optString("state").equals("running")) running = s.optBoolean("in") ? running : s;
       else if (!s.optBoolean("quiet") || s.optString("state").equals("shared")) {
         if (done.length() < 100) done.put(s);
       }
     }
     v.put("done", done);
+    rounds.view(v, now);
+    v.put("boot", d.optJSONObject("boot") == null ? JSONObject.NULL : d.optJSONObject("boot"));
+    v.put("people", engine.feed.people());
     v.put("now", running == null ? JSONObject.NULL : new JSONObject(running.toString()).put("text", live));
     v.put("reading", engine.feed.now());
     v.put("importing", engine.waiting());
@@ -1620,7 +1801,7 @@ final class Pilot {
     v.put("stats", stats).put("plan", new JSONArray().put(plan[0]).put(plan[1]).put(plan[2]));
     v.put("load", Math.round(load / (24 * HOUR * 0.75) * 100));
     v.put("auto", on()).put("helper", Poster.me != null).put("paused", app.getSharedPreferences("auto", 0).getBoolean("paused", false));
-    v.put("online", online()).put("brake", d.optLong("brake") > 0).put("rest", d.optLong("rest") > now ? d.optLong("rest") : 0);
+    v.put("olds", olds()).put("online", online()).put("brake", d.optLong("brake") > 0).put("rest", d.optLong("rest") > now ? d.optLong("rest") : 0);
     v.put("stopped", Store.map(d, "stopped"));
     long bytes = 0;
     for (JSONObject e : entries()) bytes += e.optLong("bytes");

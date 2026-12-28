@@ -1,13 +1,17 @@
 package com.naimat.multiface.save;
 
 import android.annotation.SuppressLint;
+import android.app.Presentation;
 import android.content.Context;
-import android.graphics.PixelFormat;
+import android.graphics.ImageFormat;
+import android.hardware.HardwareBuffer;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
-import android.view.Gravity;
-import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
@@ -17,15 +21,17 @@ import android.webkit.WebViewClient;
 import java.util.function.Consumer;
 
 /**
- * Reads the offices' profiles behind everything else. Its page stands beside the
- * screen, where nobody sees or touches it, so a post in front and a new video
- * behind it go on at the same time. One page at a time, never more.
+ * Reads the offices' profiles on a screen of its own that nobody sees, also while
+ * the phone's screen is off. One page at a time, never more.
  */
 final class Reader implements Engine.Page {
   private final Context c;
   private final Engine engine;
   private final Handler main = new Handler(Looper.getMainLooper());
   private WebView page;
+  private ImageReader paper;
+  private VirtualDisplay display;
+  private Presentation stage;
   private final Runnable sleep = this::close;
 
   Reader(Context c, Engine engine) {
@@ -69,15 +75,21 @@ final class Reader implements Engine.Page {
           }
         });
     DisplayMetrics d = c.getResources().getDisplayMetrics();
-    WindowManager.LayoutParams p =
-        new WindowManager.LayoutParams(d.widthPixels, d.heightPixels, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-            PixelFormat.TRANSLUCENT);
-    p.gravity = Gravity.TOP | Gravity.START;
-    // One column of it stays on the screen, nearly clear, or Android would let the page sleep.
-    p.x = 1 - d.widthPixels;
-    p.alpha = 0.01f;
-    c.getSystemService(WindowManager.class).addView(page, p);
+    int wide = Math.min(d.widthPixels, d.heightPixels), high = Math.max(d.widthPixels, d.heightPixels);
+    paper = ImageReader.newInstance(wide, high, ImageFormat.PRIVATE, 3, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT);
+    paper.setOnImageAvailableListener(
+        r -> {
+          try (Image i = r.acquireLatestImage()) {
+            // Looked at by nobody; only so that the page can draw the next one.
+          } catch (IllegalStateException | UnsupportedOperationException e) {
+            // Closed meanwhile.
+          }
+        },
+        main);
+    display = c.getSystemService(DisplayManager.class).createVirtualDisplay("reader", wide, high, d.densityDpi, paper.getSurface(), 0);
+    stage = new Presentation(c, display.getDisplay());
+    stage.setContentView(page);
+    stage.show();
     return page;
   }
 
@@ -104,7 +116,9 @@ final class Reader implements Engine.Page {
     if (page == null) return;
     WebView p = page;
     page = null;
-    c.getSystemService(WindowManager.class).removeView(p);
+    stage.dismiss();
     p.destroy();
+    display.release();
+    paper.close();
   }
 }
