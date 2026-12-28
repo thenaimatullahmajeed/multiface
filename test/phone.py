@@ -581,12 +581,13 @@ check("nothing is remembered", "officebrand" not in file("data.json"))
 check("the Groq key is not readable in the app's file", "gsk_check" not in file("data.json"))
 # ---- to a new phone: one file, then only the apps are chosen again
 def ui_tap(text, secs=20):
+    # With a helper on, Android 12 tells no place for a button (0, 0); "Save" stands at the lower right.
     end = time.time() + secs
     while time.time() < end:
         subprocess.run(["adb", "shell", "rm", "-f", "/sdcard/ui.xml"], capture_output=True)
         subprocess.run(["adb", "shell", "uiautomator", "dump", "/sdcard/ui.xml"], capture_output=True)
         m = re.search(r'text="[^"]*%s[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(text), subprocess.run(["adb", "shell", "cat", "/sdcard/ui.xml"], capture_output=True, text=True).stdout, re.I)
-        if m: a, b, c, d = map(int, m.groups()); print("     tap", m[0][:400], (a, b, c, d)); adb("shell", "input", "tap", str((a + c) // 2), str((b + d) // 2)); return True
+        if m: a, b, c, d = map(int, m.groups()); print("     tap", text, (a, b, c, d)); a, b, c, d = (921, 2141, 921, 2141) if c == 0 else (a, b, c, d); adb("shell", "input", "tap", str((a + c) // 2), str((b + d) // 2)); return True
         time.sleep(1)
     return False
 ui.js(f"app.saveOffice({json.dumps(json.dumps({'name': 'Client Ali', 'sources': ['instagram:officebrand'], 'fb': FB, 'page': PAGE, 'yt': '', 'tt': '', 'kids': '', 'auto': True, 'fbDay': 20}))})")
@@ -595,7 +596,7 @@ ui.js("setIt('autopilot','1')"); time.sleep(2); ui.js("back();tab('phone');show(
 ui.js("app.export(true)"); time.sleep(5); shot("25-save"); check("the phone asks where", ui_tap('Save"', 60)); time.sleep(4); shot("25-saved")
 for _ in range(3):
     if "documentsui" not in adb("shell", "dumpsys activity activities | grep -i resumed"): break
-    print("     not taken yet", [l.strip()[:200] for l in adb("shell", "dumpsys", "window", "windows").splitlines() if "Window #" in l][:12]); adb("logcat", "-c"); ui_tap('Save"', 20); time.sleep(4); print(adb("logcat", "-d")[-1500:])
+    print("     not taken yet", [l.strip()[:200] for l in adb("shell", "dumpsys", "window", "windows").splitlines() if "Window #" in l][:12]); adb("logcat", "-c"); ui_tap('Save"', 20); time.sleep(4)
 until("and this phone stops", "S.settings.autopilot==='0'&&!S.auto", 30)
 adb("shell", "pm", "clear", APP); subprocess.run(["adb", "shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS"], capture_output=True)
 # Two hours later on the new phone: the old one may have posted meanwhile.
