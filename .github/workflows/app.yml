@@ -68,4 +68,4 @@ jobs:
           cd got && git init -q -b android-build
           echo "${{ github.sha }}" > commit.txt && git add -A
           git -c user.name=build -c user.email=build@users.noreply.github.com commit -q -m "build: MultiFace"
-          git push -q -f "https://x-access-token:$TOKEN@github.com/${{ github.repository }}" ${{ needs.phone.result == 'success' && 'android-build' || 'android-shots' }}
+          git push -q -f "https://x-access-token:$TOKEN@github.com/${{ github.repository }}" HEAD:refs/heads/${{ needs.phone.result == 'success' && 'android-build' || 'android-shots' }}

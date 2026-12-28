@@ -583,15 +583,16 @@ check("the Groq key is not readable in the app's file", "gsk_check" not in file(
 def ui_tap(text, secs=20):
     end = time.time() + secs
     while time.time() < end:
+        subprocess.run(["adb", "shell", "rm", "-f", "/sdcard/ui.xml"], capture_output=True)
         subprocess.run(["adb", "shell", "uiautomator", "dump", "/sdcard/ui.xml"], capture_output=True)
-        m = re.search(r'text="[^"]*%s[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(text), adb("shell", "cat", "/sdcard/ui.xml"), re.I)
+        m = re.search(r'text="[^"]*%s[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(text), subprocess.run(["adb", "shell", "cat", "/sdcard/ui.xml"], capture_output=True, text=True).stdout, re.I)
         if m: a, b, c, d = map(int, m.groups()); adb("shell", "input", "tap", str((a + c) // 2), str((b + d) // 2)); return True
         time.sleep(1)
     return False
 ui.js(f"app.saveOffice({json.dumps(json.dumps({'name': 'Client Ali', 'sources': ['instagram:officebrand'], 'fb': FB, 'page': PAGE, 'yt': '', 'tt': '', 'kids': '', 'auto': True, 'fbDay': 20}))})")
 until("an office with 20 a day", "S.offices.length===2&&open==='mark'"); time.sleep(8); ui.js("marked()"); until("with videos", have(3), 200)
 ui.js("setIt('autopilot','1')"); time.sleep(2); ui.js("back();tab('phone');show('move')"); time.sleep(1); shot("25-move"); kept = register()
-ui.js("app.export(true)"); check("the file is written", ui_tap('Save"', 30)); until("and this phone stops", "S.settings.autopilot==='0'&&!S.auto", 30)
+ui.js("app.export(true)"); time.sleep(5); shot("25-save"); check("the phone asks where", ui_tap('Save"', 60)); time.sleep(4); shot("25-saved"); print("    ", adb("shell", "dumpsys activity activities | grep -i resumed").split()[:12]); until("and this phone stops", "S.settings.autopilot==='0'&&!S.auto", 30)
 adb("shell", "pm", "clear", APP); subprocess.run(["adb", "shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS"], capture_output=True)
 # Two hours later on the new phone: the old one may have posted meanwhile.
 name = adb("shell", "find /sdcard/Download /sdcard/Documents -name 'MultiFace-20*'").split()[0]; pack = json.loads(adb("shell", "cat", name))
