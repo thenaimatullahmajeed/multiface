@@ -301,6 +301,8 @@ public final class MainActivity extends Activity {
 
   private void offline() {
     block("Proxy is down, this account is offline", "It does not go over to the phone's internet. Everything waits until the proxy is back.", true);
+    // Before Publish is pressed: MultiFace takes another turn. The page itself knows if it was later.
+    if (auto != null) tell(url.contains("d=ud") || filling ? "look" : "failed", "The proxy is down, so the account stays closed");
   }
 
   private void block(String head, String more, boolean buttons) {

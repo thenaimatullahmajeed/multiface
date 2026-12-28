@@ -180,7 +180,7 @@ while time.time() < end:
     if now and now[0][0] not in ("running", "waiting"): break
     time.sleep(1)
 time.sleep(3); shot("together")
-check(f"MultiFace had Studio publish it without a hand: {now}", now[0][0] == "shared" and len(done) == n + 1)
+check(f"MultiFace had Studio publish it without a hand: {now}", bool(now) and now[0][0] == "shared" and len(done) == n + 1)
 time.sleep(5); check("Studio closed itself after publishing", not adb("shell", "pidof", S2, ok=False).strip())
 check("MultiFace knows its state without opening it", "Client Ali" in adb("shell", "run-as", S2, "cat", "shared_prefs/studio.xml", ok=False))
 stranger = subprocess.run(["adb", "shell", "content", "call", "--uri", f"content://{S2}.talk", "--method", "status"], capture_output=True, text=True); check("nobody else gets an answer", "Not for this app" in stranger.stdout + stranger.stderr and "signed" not in stranger.stdout)
