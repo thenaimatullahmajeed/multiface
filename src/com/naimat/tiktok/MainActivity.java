@@ -189,7 +189,7 @@ public final class MainActivity extends Activity {
   protected void onStop() {
     CookieManager.getInstance().flush();
     // While a video goes up the page stays awake; else it sleeps, and is gone soon.
-    if (!uploading && answer == null && web != null) {
+    if (!uploading && video == null && answer == null && web != null) {
       web.onPause();
       main.postDelayed(leave, debug ? 5000 : REST);
     }

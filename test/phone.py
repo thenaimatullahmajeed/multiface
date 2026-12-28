@@ -42,13 +42,13 @@ def tap(text, secs=30):
         if not m: return False
         a, b, c, d = map(int, m.groups()); adb("shell", "input", "tap", str((a + c) // 2), str((b + d) // 2)); return True
     return until(one, secs)
-def start(*extra): adb("shell", "am", "force-stop", APP); adb("shell", "am", "start", "-W", "-n", ACT, *extra)
+def start(*extra): adb("shell", "am", "force-stop", APP); print("     start:", " ".join(adb("shell", "am", "start", "-W", "-n", ACT, *extra).split())[-120:])
 
 
 threading.Thread(target=http.server.ThreadingHTTPServer(("", 8000), Site).serve_forever, daemon=True).start()
 subprocess.run("ffmpeg -v error -y -f lavfi -i testsrc2=s=1080x1920:d=8 -b:v 20M 'Office clip.mp4'", shell=True, check=True)
 want = hashlib.sha256(Path("Office clip.mp4").read_bytes()).hexdigest()
-adb("shell", "settings", "put", "global", "hide_error_dialogs", "1"); time.sleep(30)
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1"); time.sleep(60)
 adb("install", "-r", "-g", sys.argv[1], ok=True)
 print("     WebView", re.findall(r"versionName=(\S+)", adb("shell", "dumpsys", "package", "com.google.android.webview"))[:1])
 adb("push", "Office clip.mp4", "/sdcard/Movies/Office clip.mp4")

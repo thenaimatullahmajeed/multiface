@@ -1,6 +1,8 @@
 // Runs inside TikTok's page. It keeps Studio at the width it is made for, says
 // where its "Select video" button is, and can describe the page for a report.
 (function (wide) {
+  // Too early: the page has no beginning yet. The app comes again when it is shown.
+  if (!document.documentElement) return;
   const w = window;
   const shown = (e) => {
     const r = e.getBoundingClientRect(), s = getComputedStyle(e);
@@ -59,5 +61,5 @@
     },
   };
   // TikTok builds its page again and again; the width stays.
-  new MutationObserver(size).observe(document.head || document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["content"] });
+  new MutationObserver(size).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["content"] });
 })(__WIDE__);
