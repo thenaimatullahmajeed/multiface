@@ -170,9 +170,24 @@ final class Engine {
     return reader != null;
   }
 
+  private long still;
+
+  /** One of the phone's own windows is open: some of them take no press while anything of ours lies over the screen. */
+  void still(boolean on) {
+    if (on) {
+      still = System.currentTimeMillis() + 5 * 60_000;
+      if (reader == null) return;
+      lost();
+      reader.close();
+    } else if (still > 0) {
+      still = 0;
+      next();
+    }
+  }
+
   /** A member signs in right now: the site is not opened a second time meanwhile. */
   boolean showingSite() {
-    return screen != null && screen.isShowingSite();
+    return System.currentTimeMillis() < still || screen != null && screen.isShowingSite();
   }
 
   // ------------------------------------------------------------ the list
