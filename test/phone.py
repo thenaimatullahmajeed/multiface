@@ -174,6 +174,27 @@ for t in "iptables", "ip6tables": adb("shell", t, "-F", "OUTPUT")
 adb("shell", "input", "tap", "985", "2150"); time.sleep(2); check("New browser", tap("New browser", 20) and tap("DELETE ALL", 20)); time.sleep(4); start(); check("is as new", see("Which internet", 40) and not adb("shell", f"grep -rl tiktok.com /data/data/{APP}/app_webview /data/data/{APP}/cache").strip()); tap("Phone internet"); tap("Continue"); time.sleep(3)
 log = adb("logcat", "-d", "-s", "AndroidRuntime:E"); check("no crash", "Process: com.naimat" not in log)
 
+# ---- MultiFace and TT Studio together, both with one key as in the office
+import glob, os
+sdk = sorted(glob.glob(os.environ["ANDROID_HOME"] + "/build-tools/*"))[-1]
+subprocess.run("keytool -genkeypair -keystore k.p12 -storetype PKCS12 -storepass android -alias a -keyalg RSA -keysize 2048 -validity 99 -dname CN=t", shell=True, check=True)
+for src, to in ((sys.argv[1], "tt.apk"), (glob.glob("multiface/apk/debug/MultiFace-*-debug.apk")[0], "mf.apk")): subprocess.run([sdk + "/apksigner", "sign", "--ks", "k.p12", "--ks-pass", "pass:android", "--out", to, src], check=True)
+MF = "com.naimat.multiface.save"; mode = "ok"; posts.clear(); got.clear()
+adb("uninstall", APP); adb("install", "-g", "tt.apk", ok=True); adb("install", "-g", "mf.apk", ok=True)
+start(*COPY); time.sleep(8); adb("shell", "am", "force-stop", APP)
+entry = lambda n: {"id": f"e{n}", "post": f"instagram:DAbcdef123{n}", "made": time.time() * 1000 - n * 1000, "account": "instagram:officebrand", "at": 9 - n, "bytes": 1, "video": True, "titles": [f"Garden path lights {n}"], "description": "Soft light on stone.", "hashtags": ["#garden"], "caption": "x", "ai": "ok", "media": [{"uri": uri, "mime": "video/mp4", "width": 1080, "height": 1920, "stays": True}]}
+data = {"entries": [entry(1), entry(2)], "settings": {"autopilot": "1"}, "offices": [{"id": "o1", "name": "Client Ali", "sources": ["instagram:officebrand"], "started": True, "yt": "", "fb": "", "page": "", "tt": APP, "kids": "", "auto": True, "ttDay": 1}]}
+Path("data.json").write_text(json.dumps(data)); adb("push", "data.json", "/data/local/tmp/data.json"); adb("shell", f"chmod 644 /data/local/tmp/data.json; run-as {MF} mkdir -p files; run-as {MF} cp /data/local/tmp/data.json files/data.json")
+adb("shell", f"am start -W -n {MF}/.MainActivity -d {uri} --grant-read-uri-permission"); adb("shell", "locksettings", "set-disabled", "true")
+adb("shell", "settings", "put", "secure", "enabled_accessibility_services", f"{MF}/{MF}.Poster"); adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
+sends = lambda: [(x["state"], x.get("text")) for x in json.loads(adb("shell", "run-as", MF, "cat", "files/data.json") or "{}").get("sends", [])]
+until(lambda: sends() and sends()[0][0] not in ("running", "waiting"), 200); now = sends(); shot("together")
+check(f"MultiFace had TT Studio post it without a hand: {now}", bool(now) and now[0][0] == "shared" and len(posts) == 1); said = urllib.parse.unquote(posts[0][0].split("c=")[1])
+check(f"the newest, with its words: {said!r}", "".join(said.split()) == "Gardenpathlights1Softlightonstone.#garden")
+time.sleep(6); check("TT Studio closed itself after the post", not adb("shell", "pidof", APP).strip())
+check("it knows the office's name without being opened for it", until(lambda: "Client Ali" in adb("shell", "run-as", APP, "cat", "shared_prefs/studio.xml"), 40))
+adb("shell", "settings", "put", "secure", "accessibility_enabled", "0"); adb("uninstall", MF); adb("shell", "pm", "clear", APP); start(); see("Which internet", 40); tap("Phone internet"); tap("Continue")
+
 # ---- TikTok itself, as far as it goes without an account
 start(); until(lambda: "Log in" in words() or "QR" in words(), 90); time.sleep(8); shot("tiktok"); print("     TikTok says", re.findall(r'text="([^"]+)"', words())[:40])
 mem = adb("shell", "dumpsys", "meminfo", APP); print("     memory of the app, KB:", re.findall(r"TOTAL PSS:\s+(\d+)", mem) or re.findall(r"TOTAL\s+(\d+)", mem)[:1])

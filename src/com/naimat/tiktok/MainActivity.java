@@ -124,7 +124,8 @@ public final class MainActivity extends Activity {
     super.onCreate(state);
     saved = getSharedPreferences("studio", MODE_PRIVATE);
     debug = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-    if (debug && getIntent().hasExtra("check")) site = getIntent().getStringExtra("check");
+    if (debug && getIntent().hasExtra("check")) saved.edit().putString("check", getIntent().getStringExtra("check")).apply();
+    if (debug) site = saved.getString("check", SITE);
     color = getColor(R.color.office);
     String net = Proxy.choice(this);
     // Signed in with version 0.1: that was the phone's internet.
