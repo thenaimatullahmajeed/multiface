@@ -108,8 +108,13 @@ record Proxy(String host, int port, String user, String pass) {
     return own.isEmpty() ? "" : own.iterator().next();
   }
 
-  /** Asks a public page, through the proxy, which country it is in. */
   static String country(int bridge) throws IOException {
+    return look(bridge)[0];
+  }
+
+  /** Asks a public page, through the proxy, which country and address the sites see. */
+  static String[] look(int bridge) throws IOException {
+    String ip = "";
     HttpURLConnection h =
         (HttpURLConnection)
             new URL("https://www.cloudflare.com/cdn-cgi/trace")
@@ -117,7 +122,10 @@ record Proxy(String host, int port, String user, String pass) {
     h.setConnectTimeout(20_000);
     h.setReadTimeout(20_000);
     try (BufferedReader r = new BufferedReader(new InputStreamReader(h.getInputStream(), StandardCharsets.UTF_8))) {
-      for (String l; (l = r.readLine()) != null; ) if (l.startsWith("loc=")) return l.substring(4).trim();
+      for (String l; (l = r.readLine()) != null; ) {
+        if (l.startsWith("ip=")) ip = l.substring(3).trim();
+        if (l.startsWith("loc=")) return new String[] {l.substring(4).trim(), ip};
+      }
     } finally {
       h.disconnect();
     }

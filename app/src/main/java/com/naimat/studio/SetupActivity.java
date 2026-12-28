@@ -73,7 +73,7 @@ public final class SetupActivity extends Activity {
 
     part = new LinearLayout(this);
     part.setOrientation(LinearLayout.VERTICAL);
-    add(part, text("Paste the proxy", 14, GREY, false), 18);
+    add(part, text("Paste the line from the proxy seller", 14, GREY, false), 18);
     box = box("", "host:port:user:password", true);
     add(part, box, 6);
     TextView paste = button("Paste", Color.parseColor("#E4E6EE"), INK);
@@ -204,10 +204,16 @@ public final class SetupActivity extends Activity {
             () -> {
               String c = "";
               String z = "";
+              String ip = "";
+              long from = android.os.SystemClock.elapsedRealtime();
+              long took = 0;
               Bridge b = null;
               try {
                 b = new Bridge(p);
-                c = Proxy.country(b.port());
+                String[] a = Proxy.look(b.port());
+                took = android.os.SystemClock.elapsedRealtime() - from;
+                c = a[0];
+                ip = a[1];
                 z = Proxy.zone(b.port(), c);
               } catch (Exception e) {
                 c = "";
@@ -216,15 +222,16 @@ public final class SetupActivity extends Activity {
               }
               String got = c;
               String clock = z;
+              String seen = (ip.isEmpty() ? "" : "\nSites see " + ip) + "\nAnswers in " + Math.max(1, took / 100) / 10f + " seconds" + (took > 6000 ? ", slow: videos will take long" : "");
               runOnUiThread(
                   () -> {
                     test.setEnabled(true);
-                    if (got.isEmpty()) show("This proxy does not work. Check the line and the password.", "#FDEBD3");
+                    if (got.isEmpty()) show("This proxy does not work. Check the line and the password, or if it has run out.", "#FDEBD3");
                     else {
                       tested = p;
                       country = got;
                       zone = clock;
-                      show(Proxy.name(got) + ", works" + (clock.isEmpty() ? "" : "\nTime zone " + clock.replace('_', ' ') + ", language en-" + got), "#DFF2E9");
+                      show(Proxy.name(got) + ", works" + (clock.isEmpty() ? "" : "\nTime zone " + clock.replace('_', ' ') + ", language en-" + got) + seen, "#DFF2E9");
                     }
                     draw();
                   });

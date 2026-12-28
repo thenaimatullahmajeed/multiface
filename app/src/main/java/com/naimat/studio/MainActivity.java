@@ -185,12 +185,32 @@ public final class MainActivity extends Activity {
     else session.loadUri(home);
   }
 
+  // ------------------------------------------------------------ the memory
+
+  /** Nobody looks at it and nothing goes up: after 3 minutes the phone gets its memory back. */
+  private final Runnable bye = this::finishAndRemoveTask;
+  private long upUntil;
+
+  @Override
+  protected void onStart() {
+    super.onStart();
+    main.removeCallbacks(bye);
+  }
+
+  @Override
+  protected void onStop() {
+    if (auto == null && !waiting && answer == null && SystemClock.uptimeMillis() > upUntil) main.postDelayed(bye, 3 * 60_000);
+    super.onStop();
+  }
+
   @Override
   protected void onDestroy() {
     main.removeCallbacksAndMessages(null);
     work.shutdown();
     if (session != null) session.close();
     super.onDestroy();
+    // The engine stays in the memory as long as its process does.
+    if (isFinishing() && runtime != null) new Handler(Looper.getMainLooper()).postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 1500);
   }
 
   private void setup() {
@@ -345,6 +365,7 @@ public final class MainActivity extends Activity {
     Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
     if (u == null) return false;
     int mine = ++turn;
+    main.removeCallbacks(bye);
     ended();
     auto = orders(i);
     if (auto != null) {
@@ -430,7 +451,10 @@ public final class MainActivity extends Activity {
     look(false);
     say("The video is in. Keep this app open until the upload is finished.");
     a.complete(p.confirm(this, Uri.fromFile(f)));
-    if (auto == null) return;
+    if (auto == null) {
+      upUntil = SystemClock.uptimeMillis() + 60 * 60_000L;
+      return;
+    }
     main.removeCallbacks(slow);
     filling = true;
     fill();
@@ -440,7 +464,11 @@ public final class MainActivity extends Activity {
 
   private final Runnable slow = () -> tell("failed", "Studio did not take the video. Is this Studio signed in?");
 
-  private final Runnable out = () -> tell("login", "Studio " + BuildConfig.OFFICE + " is signed out");
+  private final Runnable out =
+      () -> {
+        saved.edit().putInt("signed", 0).apply();
+        tell("login", "Studio " + BuildConfig.OFFICE + " is signed out");
+      };
 
   /** Only MultiFace itself, known by its signature, can ask for this. */
   private JSONObject orders(Intent i) {
@@ -477,6 +505,7 @@ public final class MainActivity extends Activity {
   /** Tells MultiFace how far it is, or how it ended. */
   private void tell(String state, String text) {
     if (auto == null) return;
+    boolean reply_ = reply != null;
     Log.i("Studio", state + ": " + text);
     say(text);
     if (reply != null) {
@@ -489,6 +518,8 @@ public final class MainActivity extends Activity {
     if (state.matches("shared|look|failed|login")) {
       waiting = false;
       ended();
+      // Done: the app closes itself, like with a swipe. A sign-in stays open for a member.
+      if (reply_ && !state.equals("login")) main.postDelayed(bye, state.equals("shared") ? 2500 : 4000);
     }
   }
 
@@ -617,12 +648,14 @@ public final class MainActivity extends Activity {
     m.getMenu().add(0, 3, 0, saved.getBoolean("phone", false) ? "Full Studio page" : "Phone size page");
     m.getMenu().add(0, 5, 0, bridge == null ? "Phone internet, change" : "Proxy, " + Proxy.name(saved.getString("country", "")) + ", change");
     m.getMenu().add(0, 4, 0, "Sign out of " + office());
+    m.getMenu().add(0, 6, 0, "New browser");
     m.setOnMenuItemClickListener(
         i -> {
           switch (i.getItemId()) {
             case 1 -> { if (ready()) session.loadUri(home); }
             case 2 -> { if (ready()) session.reload(); else ask(); }
             case 5 -> setup();
+            case 6 -> anew();
             case 3 -> {
               saved.edit().putBoolean("phone", !saved.getBoolean("phone", false)).apply();
               size(url);
@@ -633,6 +666,16 @@ public final class MainActivity extends Activity {
           return true;
         });
     m.show();
+  }
+
+  /** For another client: sign-in, cookies, proxy and all that sites have stored are gone, as if just installed. */
+  private void anew() {
+    new AlertDialog.Builder(this)
+        .setTitle("Start with a new browser?")
+        .setMessage("Only for giving this app to another client. " + office() + " is signed out, and its proxy, cookies and everything that sites stored here are deleted. Do not use it on an account that is running.")
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton("Delete all and start new", (d, w) -> getSystemService(android.app.ActivityManager.class).clearApplicationUserData())
+        .show();
   }
 
   private void signOut() {
@@ -647,7 +690,7 @@ public final class MainActivity extends Activity {
                     .clearData(StorageController.ClearFlags.ALL)
                     .accept(
                         x -> {
-                          saved.edit().remove("channel").apply();
+                          saved.edit().remove("channel").putInt("signed", 0).apply();
                           session.loadUri(home);
                         }))
         .show();
@@ -673,10 +716,11 @@ public final class MainActivity extends Activity {
     if (!ready()) return;
     if (url.contains("d=ud") && !u.contains("d=ud") && !waiting) say("");
     url = u;
+    if (BuildConfig.DEBUG && !home.equals(HOME) && u.startsWith(home)) saved.edit().putInt("signed", 1).apply();
     Matcher m = CHANNEL.matcher(u);
     if (m.find()) {
       boolean first = saved.getString("channel", "").isEmpty();
-      saved.edit().putString("channel", m.group(1)).apply();
+      saved.edit().putString("channel", m.group(1)).putInt("signed", 1).apply();
       // Signed in just now, with a video that was shared before.
       if (first && waiting) go(UPLOAD);
     }
@@ -883,6 +927,7 @@ public final class MainActivity extends Activity {
         data.getData(),
         f -> {
           say(f == null ? "This file could not be read. Choose it again." : "The file is in. Keep this app open until the upload is finished.");
+          if (f != null) upUntil = SystemClock.uptimeMillis() + 60 * 60_000L;
           a.complete(f == null ? p.dismiss() : p.confirm(this, Uri.fromFile(f)));
         });
   }
