@@ -27,11 +27,12 @@
   /** The middle of an element in the view's own pixels; "" until it stands still and nothing lies over it. */
   const spot = (b) => {
     let r = b.getBoundingClientRect();
-    if (r.top < 0 || r.bottom > innerHeight) {
-      b.scrollIntoView({ block: "center" });
+    // The phone may have zoomed into the caption: the button has to stand in the part that is seen.
+    const v = visualViewport, k = v.scale * devicePixelRatio, x = r.left + r.width / 2 - v.offsetLeft, y = r.top + r.height / 2 - v.offsetTop;
+    if (x < 4 || y < 4 || x > v.width - 4 || y > v.height - 4) {
+      b.scrollIntoView({ block: "center", inline: "center" });
       r = b.getBoundingClientRect();
     }
-    const v = visualViewport, k = v.scale * devicePixelRatio;
     const at = Math.round((r.left + r.width / 2 - v.offsetLeft) * k) + "," + Math.round((r.top + r.height / 2 - v.offsetTop) * k);
     const still = at === last;
     last = at;
