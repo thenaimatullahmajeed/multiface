@@ -78,7 +78,7 @@ public final class MainActivity extends Activity {
   private GeckoSession session;
   private ProgressBar line;
   private TextView note;
-  private final TextView[] tabs = new TextView[4];
+  private final TextView[] tabs = new TextView[5];
   private boolean canGoBack;
   private String url = "";
   private GeckoView page;
@@ -617,11 +617,12 @@ public final class MainActivity extends Activity {
     LinearLayout bar = new LinearLayout(this);
     bar.setBackgroundColor(getColor(R.color.bar));
     bar.setGravity(Gravity.CENTER_VERTICAL);
-    String[] names = {"Stats", "Videos", "Upload", "Earnings"};
-    String[] to = {"/analytics/tab-overview/period-default", "/videos/upload", "/videos/upload?d=ud", "/monetization"};
+    String[] names = {"Stats", "Shorts", "Videos", "Upload", "Earnings"};
+    String[] to = {"/analytics/tab-overview/period-default", "/videos/short", "/videos/upload", "/videos/upload?d=ud", "/monetization"};
     for (int i = 0; i < names.length; i++) {
       String path = to[i];
-      tabs[i] = text(names[i], 14);
+      tabs[i] = text(names[i], 13);
+      tabs[i].setMaxLines(1);
       tabs[i].setGravity(Gravity.CENTER);
       tabs[i].setTypeface(Typeface.DEFAULT_BOLD);
       tabs[i].setOnClickListener(v -> go(path));
@@ -726,7 +727,7 @@ public final class MainActivity extends Activity {
       // Signed in just now, with a video that was shared before.
       if (first && waiting) go(UPLOAD);
     }
-    int on = u.contains("/analytics") ? 0 : u.contains("d=ud") ? 2 : u.contains("/videos") ? 1 : u.contains("/monetization") ? 3 : -1;
+    int on = u.contains("/analytics") ? 0 : u.contains("/videos/short") ? 1 : u.contains("d=ud") ? 3 : u.contains("/videos") ? 2 : u.contains("/monetization") ? 4 : -1;
     for (int i = 0; i < tabs.length; i++) {
       tabs[i].setTextColor(i == on ? Color.WHITE : Color.parseColor("#B3BDC6"));
     }

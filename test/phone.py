@@ -51,10 +51,14 @@ fetch("/here", {method: "POST", body: JSON.stringify([Intl.DateTimeFormat().reso
 here = []
 
 
+asked = []
+
+
 class Site(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
     def do_GET(self):
+        asked.append(self.path)
         self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(HERE if "clock" in self.path else ("<!doctype html><title>Studio</title><body>" + FORM).encode() if "studio-" in self.path else PAGE)
 
     def do_POST(self):
@@ -131,6 +135,8 @@ check("no video shared: nothing is pressed", len(got) == 2); shot("byhand")
 check("the page's own button is there", tap("Select files"))
 check("the phone's file list opens", tap("Office clip"))
 check("a video chosen by hand goes in", wait(3) and got[2][2] == want); shot("chosen")
+for name, path in ("Shorts", "/videos/short"), ("Stats", "/analytics/tab-overview/period-default"), ("Videos", "/videos/upload"):
+    asked.clear(); tap(name + '"'); time.sleep(4); check(f"{name} opens its page at one tap: {asked[:1]}", path in asked); shot("tab-" + name.lower())
 
 # ---- the page's clock and language are those of the proxy's town
 adb("shell", "am", "force-stop", APP + "1"); adb("shell", "am", "start", "-W", "-n", f"{APP}1/com.naimat.studio.MainActivity", "--es", "check", "http://10.0.2.2:8000/clock", "--es", "zone", "Asia/Tokyo")
