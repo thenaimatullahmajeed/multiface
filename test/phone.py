@@ -13,7 +13,7 @@ PAGE = b"""<!doctype html><title>Upload</title><meta name=viewport content="widt
 setInterval(() => (w.textContent = "width " + innerWidth), 500);
 setTimeout(() => { document.body.insertAdjacentHTML("beforeend", '<div style="margin:300px 300px 900px"><div><input type=file accept="video/*" style="display:none"><div><button data-e2e=select_video_button style="padding:12px 40px">Select video</button></div></div></div>');
   const i = document.querySelector("input"); document.querySelector("[data-e2e]").onclick = () => i.click();
-  i.onchange = async () => { const f = i.files[0]; document.querySelector("h1").textContent = "got " + f.name; await fetch("/got?" + encodeURIComponent(f.name) + "&w=" + innerWidth, {method: "POST", body: f}); }; }, 2500);
+  i.onchange = async () => { const f = i.files[0]; document.querySelector("h1").textContent = "got " + f.name; const send = (n) => fetch("/got?" + encodeURIComponent(f.name) + "&w=" + innerWidth, {method: "POST", body: f}).catch(() => n && new Promise((r) => setTimeout(r, 1500)).then(() => send(n - 1))); await send(3); }; }, 2500);
 </script>"""
 got, posts, mode = [], [], "ok"
 # The upload page once it has the video: an editor filled with the file's name, a tip over the page, a slow upload, and Post.
@@ -182,13 +182,14 @@ for src, to in ((sys.argv[1], "tt.apk"), (glob.glob("multiface/apk/debug/MultiFa
 MF = "com.naimat.multiface.save"; mode = "ok"; posts.clear(); got.clear()
 adb("uninstall", APP); adb("install", "-g", "tt.apk", ok=True); adb("install", "-g", "mf.apk", ok=True)
 start(*COPY); time.sleep(8); adb("shell", "am", "force-stop", APP)
-entry = lambda n: {"id": f"e{n}", "post": f"instagram:DAbcdef123{n}", "made": time.time() * 1000 - n * 1000, "account": "instagram:officebrand", "at": 9 - n, "bytes": 1, "video": True, "titles": [f"Garden path lights {n}"], "description": "Soft light on stone.", "hashtags": ["#garden"], "caption": "x", "ai": "ok", "media": [{"uri": uri, "mime": "video/mp4", "width": 1080, "height": 1920, "stays": True}]}
+entry = lambda n: {"id": f"e{n}", "post": f"instagram:DAbcdef123{n}", "made": time.time() * 1000 - n * 1000, "account": "instagram:officebrand", "at": 9 - n, "bytes": 1, "video": True, "titles": [f"Garden path lights {n}"], "description": "Soft light on stone.", "hashtags": ["#garden"], "caption": "x", "ai": "ok", "media": [{"uri": "content://com.naimat.multiface.save.files/office.mp4", "mime": "video/mp4", "width": 1080, "height": 1920, "stays": True}]}
 data = {"entries": [entry(1), entry(2)], "settings": {"autopilot": "1"}, "offices": [{"id": "o1", "name": "Client Ali", "sources": ["instagram:officebrand"], "started": True, "yt": "", "fb": "", "page": "", "tt": APP, "kids": "", "auto": True, "ttDay": 1}]}
 Path("data.json").write_text(json.dumps(data)); adb("push", "data.json", "/data/local/tmp/data.json"); adb("shell", f"chmod 644 /data/local/tmp/data.json; run-as {MF} mkdir -p files; run-as {MF} cp /data/local/tmp/data.json files/data.json")
-adb("shell", f"am start -W -n {MF}/.MainActivity -d {uri} --grant-read-uri-permission"); adb("shell", "locksettings", "set-disabled", "true")
+adb("push", "Office clip.mp4", "/data/local/tmp/office.mp4"); adb("shell", f"chmod 644 /data/local/tmp/office.mp4; run-as {MF} mkdir -p files/videos; run-as {MF} cp /data/local/tmp/office.mp4 files/videos/office.mp4")
+adb("shell", f"am start -W -n {MF}/.MainActivity"); adb("shell", "locksettings", "set-disabled", "true")
 adb("shell", "settings", "put", "secure", "enabled_accessibility_services", f"{MF}/{MF}.Poster"); adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
 sends = lambda: [(x["state"], x.get("text")) for x in json.loads(adb("shell", "run-as", MF, "cat", "files/data.json") or "{}").get("sends", [])]
-until(lambda: sends() and sends()[0][0] not in ("running", "waiting"), 200); now = sends(); shot("together")
+until(lambda: sends() and sends()[0][0] not in ("running", "waiting"), 200); now = sends(); shot("together"); print("     bad", re.findall(r'"(?:bad|aside|places|stopped)":\{[^}]*\}', adb("shell", "run-as", MF, "cat", "files/data.json")))
 check(f"MultiFace had TT Studio post it without a hand: {now}", bool(now) and now[0][0] == "shared" and len(posts) == 1); said = urllib.parse.unquote(posts[0][0].split("c=")[1])
 check(f"the newest, with its words: {said!r}", "".join(said.split()) == "Gardenpathlights1Softlightonstone.#garden")
 time.sleep(6); check("TT Studio closed itself after the post", not adb("shell", "pidof", APP).strip())
