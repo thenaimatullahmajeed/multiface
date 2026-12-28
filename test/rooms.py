@@ -13,11 +13,13 @@ def until(f, secs=60):
         if (r := f()): return r
         time.sleep(1)
     return f()
-up = {8881: True, 8882: True}; seen = {8881: [], 8882: []}
+tubes = []; up = {8881: True, 8882: True}; seen = {8881: [], 8882: []}
 def pipe(a, b):
     try:
-        while d := a.recv(65536): b.sendall(d)
-    except OSError: pass
+        while d := a.recv(65536):
+            if a in tubes and not up[8881]: break
+            b.sendall(d)
+    except (OSError, ValueError): pass
     for x in (a, b):
         try: x.close()
         except OSError: pass
@@ -29,7 +31,7 @@ def serve(c, port):
             d = c.recv(4096)
             if not d: return c.close()
             h += d
-        host, p = h.split()[1].decode().rsplit(":", 1); o = socket.create_connection((host, int(p)), 15); seen[port].append(host); c.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+        host, p = h.split()[1].decode().rsplit(":", 1); o = socket.create_connection((host, int(p)), 15); seen[port].append(host); c.sendall(b"HTTP/1.1 200 OK\r\n\r\n"); tubes.extend((c, o)) if port == 8881 else None
         threading.Thread(target=pipe, args=(c, o), daemon=True).start(); pipe(o, c)
     except OSError: c.close()
 def listen(port):
@@ -63,7 +65,11 @@ check("each has the clock of its country", A[1] == "Europe/Oslo" and B[1] == "As
 service("probe", office="o1abc", url="https://example.com/?2"); a = until(lambda: len(x := log(r"probe o1abc: (.*)")) > 1 and x, 60); check("its cookie is there again", "seen=1" in a[-1])
 service("probe", office="o2def", url="https://example.com/?3"); b = until(lambda: len(x := log(r"probe o2def: (.*)")) > 1 and x, 60); check("and not in the other office", "seen=1" not in b[-1])
 service("probe", office="o4bad", url="https://example.com/"); check("a room without a good proxy stays shut", until(lambda: log(r"error o4bad.*"), 60) and not log("probe o4bad"))
-up[8881] = False; service("probe", office="o1abc", url="https://example.com/?4"); check("proxy gone: its page does not open", until(lambda: log(r"error o1abc.*"), 60)); check(f"and nothing goes around it: {leaks()} packets", leaks() == 0)
+up[8881] = False
+for t in tubes:
+    try: t.shutdown(socket.SHUT_RDWR)
+    except OSError: pass
+time.sleep(3); service("probe", office="o1abc", url="https://example.com/?4"); check("proxy gone: its page does not open", until(lambda: log(r"error o1abc.*"), 60)); check(f"and nothing goes around it: {leaks()} packets", leaks() == 0)
 print("     memory", re.findall(r"([\d,]+)K: (\S*multiface\S*)", adb("shell", "dumpsys", "meminfo"))[:14])
 log_ = adb("logcat", "-d", "-s", "AndroidRuntime:E"); check("no crash", APP not in log_)
 print("ROOMS OK")
