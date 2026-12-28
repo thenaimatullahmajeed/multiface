@@ -8,6 +8,7 @@
   }
  },
  "permissions": [
+  "proxy",
   "nativeMessaging",
   "nativeMessagingFromContent",
   "geckoViewAddons",
@@ -41,6 +42,7 @@
     "https://studio.youtube.com/*"
    ],
    "js": [
+    "kit.js",
     "yt.js"
    ],
    "run_at": "document_idle"
@@ -50,6 +52,7 @@
     "https://www.tiktok.com/*"
    ],
    "js": [
+    "kit.js",
     "tt.js"
    ],
    "run_at": "document_idle"
@@ -60,6 +63,7 @@
     "https://business.facebook.com/*"
    ],
    "js": [
+    "kit.js",
     "fb.js"
    ],
    "run_at": "document_idle"

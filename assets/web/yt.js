@@ -1,9 +1,5 @@
-// Tells the app where Studio's own "Select files" button is, only while the app
-// holds a video that was just shared. The app then presses it like a finger.
-const app = browser.runtime.connectNative("site");
-let timer = 0;
-let last = "";
-
+// YouTube Studio: presses "Select files", writes the words, waits for YouTube's
+// own check and publishes.
 function* all(root) {
   for (const e of root.querySelectorAll("*")) {
     yield e;
@@ -33,43 +29,7 @@ function button() {
 
 function look() {
   const b = button();
-  if (!b) return;
-  const r = b.getBoundingClientRect();
-  const v = window.visualViewport;
-  const k = v.scale * window.devicePixelRatio;
-  const at = {
-    x: (r.left + r.width / 2 - v.offsetLeft) * k,
-    y: (r.top + r.height / 2 - v.offsetTop) * k,
-  };
-  // The window slides in: it counts once it stands still.
-  const now = Math.round(at.x) + "," + Math.round(at.y);
-  if (now === last) app.postMessage(at);
-  last = now;
-}
-
-// ---- fills in and publishes the video that MultiFace sent, step by step
-let job = null;
-let step = "";
-let since = 0;
-let told = "";
-let toldAt = 0;
-
-const shown = (e) => {
-  const r = e.getBoundingClientRect();
-  return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden";
-};
-const words = (e) => (e ? e.innerText || e.textContent || "" : "").replace(/\s+/g, " ").trim();
-const plain = (s) => s.replace(/\s+/g, "");
-
-function tell(state, text) {
-  if (state === "step" && text === told && Date.now() - toldAt < 60000) return;
-  told = text;
-  toldAt = Date.now();
-  app.postMessage({ state, text });
-  if (state === "shared" || state === "look" || state === "failed") {
-    clearInterval(timer);
-    job = null;
-  }
+  if (b) press(b);
 }
 
 /** All that is on the page now, looked through once per turn. */
@@ -90,7 +50,7 @@ function page() {
   };
 }
 
-function write(box, text) {
+function type(box, text) {
   box.focus();
   document.execCommand("selectAll");
   text.split("\n").forEach((line, n) => {
@@ -100,16 +60,7 @@ function write(box, text) {
   });
 }
 
-const off = (e) => e.hasAttribute("disabled") || e.getAttribute("aria-disabled") === "true";
 const chosen = (e) => e.getAttribute("aria-checked") === "true" || e.hasAttribute("checked");
-
-function go(name) {
-  if (step !== name) {
-    step = name;
-    since = Date.now();
-  }
-  return Date.now() - since;
-}
 
 function publish() {
   const p = page();
@@ -131,13 +82,13 @@ function publish() {
     if (plain(words(title)) !== plain(job.title)) {
       if (go("title") > 90000) return tell("failed", "The title could not be written");
       tell("step", "Writing the title");
-      return write(title, job.title);
+      return type(title, job.title);
     }
     const more = p.box("description-textarea");
     if (more && plain(words(more)) !== plain(job.description)) {
       if (go("description") > 60000) return tell("failed", "The description could not be written");
       tell("step", "Writing the description");
-      return write(more, job.description);
+      return type(more, job.description);
     }
     const kids = p.radio(job.kids ? "VIDEO_MADE_FOR_KIDS_MFK" : "VIDEO_MADE_FOR_KIDS_NOT_MFK");
     if (!kids) return go("kids") > 60000 ? tell("failed", "The question about kids was not found") : undefined;
@@ -170,13 +121,4 @@ function publish() {
   setTimeout(() => done.click(), 1500);
 }
 
-app.onMessage.addListener((m) => {
-  clearInterval(timer);
-  job = null;
-  if (m.look) timer = setInterval(look, 500);
-  if (m.publish) {
-    job = m.publish;
-    step = told = "";
-    timer = setInterval(publish, 1200);
-  }
-});
+listen(look, publish);

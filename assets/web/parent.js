@@ -9,12 +9,14 @@ const nowhere = pps.newProxyInfo("http", "127.0.0.1", 9, "", "", 0, 5, null);
 let rules = {};
 /** The last decisions, for the report. */
 const saw = [];
+let calls = 0;
 
 const doors = {
   QueryInterface: ChromeUtils.generateQI(["nsIProtocolProxyChannelFilter"]),
   applyFilter(channel, was, answer) {
     let to = nowhere;
     let who = "";
+    calls++;
     try {
       who = channel.loadInfo.originAttributes.geckoViewSessionContextId;
       const r = rules[who];
@@ -23,6 +25,7 @@ const doors = {
       if (r) to = r.port ? pps.newProxyInfo("http", "127.0.0.1", r.port, "", "", 0, 30, null) : null;
     } catch (e) {
       // Not a page of an office.
+      saw.push(["", String(e), -1]);
     }
     answer.onProxyFilterResult(to);
   },
@@ -66,6 +69,7 @@ this.office = class extends ExtensionAPI {
   onStartup() {}
 
   onShutdown() {
+    saw.push(["shutdown", "", 0]);
     pps.unregisterFilter(doors);
     Services.obs.removeObserver(born, "browsing-context-attached");
   }
@@ -73,6 +77,7 @@ this.office = class extends ExtensionAPI {
   getAPI() {
     if (!this.on) {
       this.on = true;
+      saw.push(["start", "", 0]);
       pps.registerChannelFilter(doors, 0);
       Services.obs.addObserver(born, "browsing-context-attached");
     }
@@ -84,7 +89,7 @@ this.office = class extends ExtensionAPI {
           return Object.keys(rules).length;
         },
         async seen() {
-          return JSON.stringify({ saw, have: Object.keys(rules) });
+          return JSON.stringify({ calls, saw, have: Object.keys(rules) });
         },
         /** Only whether the site's own mark of a sign-in is there. */
         async signed(office) {

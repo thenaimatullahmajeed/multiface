@@ -43,7 +43,7 @@ public final class Web extends Service {
         @Override
         public org.mozilla.geckoview.GeckoResult<String> onLoadError(GeckoSession q, String u, org.mozilla.geckoview.WebRequestError e) {
           Log.i("Office", "error " + office + ": " + u + " " + e.code + " " + e.category);
-          r.ask("seen", x -> Log.i("Office", "seen " + x));
+          r.ask("seen", x -> { for (int i = 0; x != null && i < x.toString().length(); i += 900) Log.i("Office", "seen " + x.toString().substring(i, Math.min(x.toString().length(), i + 900))); });
           return null;
         }
       });
