@@ -26,6 +26,7 @@ final class Feed {
   private JSONObject data;
   private String reading = "";
   private int rounds;
+  private String tester = "";
   private long started;
   private boolean loaded;
   private String script;
@@ -135,7 +136,7 @@ final class Feed {
       File part = new File(faces, to.getName() + ".part");
       part.delete();
       try {
-        Net.download(site(source), url, engine.agent, part, (a, b) -> {});
+        Net.download(site(source), url, engine.agent, "", part, (a, b) -> {});
         android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(part.getPath());
         if (b == null) return;
         int n = Math.min(b.getWidth(), b.getHeight());
@@ -159,6 +160,8 @@ final class Feed {
     this.rounds = rounds;
     started = System.currentTimeMillis();
     loaded = false;
+    tester = engine.testers.reader(source);
+    s.as(tester);
     String user = source.substring(source.indexOf(':') + 1);
     s.open(Net.base(site(source)) + (source.startsWith(Links.TT) ? "/@" + user : "/" + user + "/reels/"));
     main.postDelayed(this::look, 1200);
@@ -183,7 +186,7 @@ final class Feed {
     if (script == null) script = engine.asset("feed.js");
     String site = site(reading);
     s.ask(
-        script.replace("$SITE", site).replace("$USER", reading.substring(site.length() + 1)).replace("$SIGNED", String.valueOf(Engine.signedIn(site)))
+        script.replace("$SITE", site).replace("$USER", reading.substring(site.length() + 1)).replace("$SIGNED", String.valueOf(Engine.signedIn(site, tester)))
             .replace("$READY", String.valueOf(loaded)).replace("$ROUNDS", String.valueOf(rounds)),
         this::answer);
   }
@@ -244,7 +247,7 @@ final class Feed {
         // Plain words always go in.
       }
       save();
-      stop(source, error);
+      stop(source, tester, error);
     }
     engine.pilot.pulled();
     if (engine.page() != null) engine.page().rest();
@@ -252,13 +255,13 @@ final class Feed {
   }
 
   /** A sign-in or a check needs a hand; nothing is asked of that site before. */
-  private void stop(String source, String state) {
-    if (state.equals("login") || state.equals("check")) engine.pilot.siteStopped(site(source), state);
+  private void stop(String source, String tester, String state) {
+    if (state.equals("login") || state.equals("check")) engine.pilot.siteStopped(site(source), tester, state);
   }
 
   /** A video for the backup that did not come. */
-  void failed(String source, String post, String state, String error) {
-    stop(source, state);
+  void failed(String source, String tester, String post, String state, String error) {
+    stop(source, tester, state);
     if (state.equals("failed")) {
       boolean hopeless = error.equals("photo") || error.equals("gone");
       boolean site = error.equals("refused") || error.startsWith("pause") || !engine.pilot.online();

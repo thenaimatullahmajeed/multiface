@@ -59,6 +59,8 @@ public final class MainActivity extends Activity implements Engine.Screen {
   /** The site in front, or empty. */
   private String showing = "";
   private boolean wasSigned;
+  /** The testing account whose page is in front. */
+  private String tester = "";
   private boolean drawing;
   private boolean uiReady;
   private String shared = "";
@@ -73,12 +75,12 @@ public final class MainActivity extends Activity implements Engine.Screen {
       Net.ig = host + ":8101";
       Net.tt = host + ":8102";
       Net.groq = host + ":8103";
+      Rounds.test = host + ":8104";
     }
     WebView.setWebContentsDebuggingEnabled(debug);
     if (tooOld()) return;
     engine = Engine.get(this);
     FrameLayout root = new FrameLayout(this);
-    site = new WebView(this);
     front = new LinearLayout(this);
     buildSite();
     root.addView(front, fill());
@@ -90,6 +92,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
     askPermissions();
     engine.attach(this);
     if (state == null) take(getIntent());
+    WorkService.show(this);
   }
 
   /** Both pages need a browser part from 2020 or later; the Play Store has it. */
@@ -127,9 +130,23 @@ public final class MainActivity extends Activity implements Engine.Screen {
 
   /** A link shared from Instagram or TikTok. */
   private void take(Intent i) {
+    if (ui != null && i.hasExtra("more")) wants = "more:" + i.getStringExtra("more");
+    if (ui != null && "needs".equals(i.getStringExtra("open"))) wants = "needs";
+    i.removeExtra("more");
+    i.removeExtra("open");
+    if (uiReady) takeWants();
     if (ui == null || !Intent.ACTION_SEND.equals(i.getAction())) return;
     shared = String.valueOf(i.getStringExtra(Intent.EXTRA_TEXT));
     if (uiReady) takeShared();
+  }
+
+  private String wants = "";
+
+  /** A notice or the office browser asked for a certain page. */
+  private void takeWants() {
+    if (wants.equals("needs")) run("show('needs')");
+    if (wants.matches("more:\\w+")) run("extra('" + wants.substring(5) + "')");
+    wants = "";
   }
 
   private void takeShared() {
@@ -156,7 +173,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
     engine.detach(this);
     main.removeCallbacksAndMessages(null);
     ui.destroy();
-    site.destroy();
+    if (site != null) site.destroy();
     super.onDestroy();
   }
 
@@ -208,6 +225,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
             uiReady = true;
             changed();
             takeShared();
+            main.postDelayed(MainActivity.this::takeWants, 400);
           }
         });
   }
@@ -222,6 +240,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
           return new WebResourceResponse("image/jpeg", null, new FileInputStream(f));
         }
         if (path.startsWith("/pic/")) return picture(path.substring(5));
+        if (path.startsWith("/face/")) return new WebResourceResponse("image/jpeg", null, new FileInputStream(engine.feed.face(path.substring(6))));
         if (path.startsWith("/app/")) return face(path.substring(5));
         if (path.equals("/index.html")) return asset("index.html", "text/html");
         if (path.equals("/icon.png")) return asset("icon.png", "image/png");
@@ -260,7 +279,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
         if (url.isEmpty()) throw new IOException("No picture");
         f.getParentFile().mkdirs();
         File part = File.createTempFile("pic", null, f.getParentFile());
-        Net.download(post.substring(0, post.indexOf(':')), url, engine.agent, part, (a, b) -> {});
+        Net.download(post.substring(0, post.indexOf(':')), url, engine.agent, "", part, (a, b) -> {});
         if (!part.renameTo(f)) throw new IOException("Not kept");
       } catch (InterruptedException | java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
         throw new IOException(e);
@@ -344,16 +363,15 @@ public final class MainActivity extends Activity implements Engine.Screen {
       engine.take(all, picking, pickingAbout);
     }
     if (code == 6 && i.getData() != null) {
-      String wrong;
       try (InputStream in = getContentResolver().openInputStream(i.getData())) {
-        wrong = engine.pilot.restore(Engine.text(in));
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        Gallery.copy(in, o);
+        file = o.toByteArray();
       } catch (IOException | RuntimeException e) {
-        wrong = "This file could not be read.";
+        file = null;
       }
-      toast(wrong.isEmpty() ? "restored" : wrong);
-      if (wrong.isEmpty()) run("finishSetup()");
-      engine.pilot.tick();
-      changed();
+      if (file != null && Vault.locked(file)) run("password('open')");
+      else taken(file == null ? null : new String(file, java.nio.charset.StandardCharsets.UTF_8));
     }
     if (code == 8 && i.getData() != null && ready != null) {
       try (java.io.OutputStream o = getContentResolver().openOutputStream(i.getData(), "wt")) {
@@ -369,6 +387,25 @@ public final class MainActivity extends Activity implements Engine.Screen {
     }
   }
 
+  /** The backup that was chosen, until its password is there. */
+  private byte[] file;
+
+  private void taken(String text) {
+    String wrong = text == null ? "This file could not be read." : engine.pilot.restore(text);
+    if (wrong.isEmpty() && file != null && Vault.locked(file)) {
+      try {
+        Vault.refill(engine, new JSONObject(text));
+      } catch (JSONException e) {
+        wrong = "This file could not be read.";
+      }
+    }
+    file = null;
+    toast(wrong.isEmpty() ? "restored" : wrong);
+    if (wrong.isEmpty()) run("finishSetup()");
+    engine.pilot.tick();
+    changed();
+  }
+
   /** The file for a new phone, while its place is chosen. */
   private byte[] ready;
   private boolean leaving;
@@ -379,7 +416,6 @@ public final class MainActivity extends Activity implements Engine.Screen {
 
   // -------------------------------------------------------------- the site
 
-  @SuppressLint("SetJavaScriptEnabled")
   private void buildSite() {
     front.setOrientation(LinearLayout.VERTICAL);
     front.setBackgroundColor(Color.parseColor("#0E1020"));
@@ -400,6 +436,19 @@ public final class MainActivity extends Activity implements Engine.Screen {
     bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
     bar.addView(close);
     front.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+  }
+
+  /** A page for this testing account; each one has its own sign-in, so each gets its own page. */
+  @SuppressLint("SetJavaScriptEnabled")
+  private void page(String who) {
+    if (site != null) {
+      if (who.equals(tester)) return;
+      front.removeView(site);
+      site.destroy();
+    }
+    tester = who;
+    site = new WebView(this);
+    Testers.dress(site, who);
     front.addView(site, new LinearLayout.LayoutParams(-1, 0, 1));
 
     WebSettings s = site.getSettings();
@@ -410,8 +459,8 @@ public final class MainActivity extends Activity implements Engine.Screen {
     s.setMediaPlaybackRequiresUserGesture(true);
     s.setBlockNetworkImage(true);
     engine.agent = s.getUserAgentString();
-    CookieManager.getInstance().setAcceptCookie(true);
-    CookieManager.getInstance().setAcceptThirdPartyCookies(site, true);
+    Testers.cookies(who).setAcceptCookie(true);
+    Testers.cookies(who).setAcceptThirdPartyCookies(site, true);
     site.setWebViewClient(
         new WebViewClient() {
           @Override
@@ -428,7 +477,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
 
           @Override
           public void onPageFinished(WebView v, String url) {
-            CookieManager.getInstance().flush();
+            Testers.cookies(who).flush();
             engine.pageLoaded(MainActivity.this);
           }
         });
@@ -436,13 +485,15 @@ public final class MainActivity extends Activity implements Engine.Screen {
 
   @Override
   public void open(String url) {
+    page("");
     site.getSettings().setBlockNetworkImage(true);
     site.loadUrl(url);
   }
 
   @Override
   public void ask(String script, Consumer<String> answer) {
-    site.evaluateJavascript(script, answer::accept);
+    if (site == null) answer.accept(null);
+    else site.evaluateJavascript(script, answer::accept);
   }
 
   @Override
@@ -453,15 +504,17 @@ public final class MainActivity extends Activity implements Engine.Screen {
     return !showing.isEmpty();
   }
 
-  private void showSite(String name, boolean login) {
+  private void showSite(String name, String who, boolean login) {
+    page(who);
     showing = name;
-    wasSigned = Engine.signedIn(name);
+    wasSigned = Engine.signedIn(name, who);
     site.getSettings().setBlockNetworkImage(false);
     if (login) {
       String path = name.equals(Links.TT) ? "/login" : "/accounts/login/";
       site.loadUrl(Net.base(name) + path);
     } else {
-      site.reload();
+      if (site.getUrl() == null) site.loadUrl(Net.base(name) + "/");
+      else site.reload();
     }
     ui.setVisibility(View.INVISIBLE);
     watchLogin(name);
@@ -470,7 +523,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
   /** Goes back to the app by itself the moment the sign-in is through. */
   private void watchLogin(String name) {
     if (!showing.equals(name)) return;
-    if (!wasSigned && Engine.signedIn(name)) {
+    if (!wasSigned && Engine.signedIn(name, tester)) {
       main.postDelayed(
           () -> {
             if (showing.equals(name)) hideSite();
@@ -484,10 +537,10 @@ public final class MainActivity extends Activity implements Engine.Screen {
   private void hideSite() {
     String name = showing;
     showing = "";
-    CookieManager.getInstance().flush();
+    Testers.cookies(tester).flush();
     ui.setVisibility(View.VISIBLE);
-    engine.siteReady(name);
-    if (!wasSigned && Engine.signedIn(name)) toast("signed");
+    engine.siteReady(name, tester);
+    if (!wasSigned && Engine.signedIn(name, tester)) toast("signed");
   }
 
   private void signOut(String name) {
@@ -579,17 +632,169 @@ public final class MainActivity extends Activity implements Engine.Screen {
 
     @JavascriptInterface
     public void signIn(String name) {
-      act(() -> showSite(name, true));
+      act(() -> showSite(name, "", true));
     }
 
     @JavascriptInterface
     public void look(String name) {
-      act(() -> showSite(name, false));
+      act(() -> showSite(name, "", false));
     }
 
     @JavascriptInterface
     public void signOut(String name) {
       act(() -> MainActivity.this.signOut(name));
+    }
+
+    @JavascriptInterface
+    public void tester(String site, String id, String what) {
+      act(
+          () -> {
+            switch (what) {
+              case "add" -> {
+                if (Testers.many()) showSite(site, engine.testers.add(site), true);
+                else toast("Update Android System WebView in the Play Store first. Then more than one account can be signed in.");
+              }
+              case "drop" -> {
+                if (id.isEmpty()) MainActivity.this.signOut(site);
+                else {
+                  if (id.equals(tester)) page("");
+                  engine.testers.drop(site, id);
+                }
+              }
+              case "look" -> showSite(site, id, false);
+              default -> showSite(site, id, true);
+            }
+            changed();
+          });
+    }
+
+    // ----------------------------------------------------- offices inside
+
+    /** Asks through the proxy what a site would see; the line itself never goes back to the page. */
+    @JavascriptInterface
+    public void proxy(String line, String office) {
+      act(
+          () -> {
+            Proxy p = Proxy.read(line);
+            if (p == null) {
+              run("proxied(" + new JSONObject().put("ok", false).put("why", "Write it as host:port:user:password") + ")");
+              return;
+            }
+            new Thread(
+                    () -> {
+                      JSONObject r = new JSONObject();
+                      com.naimat.multiface.save.Bridge b = null;
+                      try {
+                        long t = System.currentTimeMillis();
+                        b = new com.naimat.multiface.save.Bridge(p);
+                        String[] at = Proxy.look(b.port());
+                        long ms = System.currentTimeMillis() - t;
+                        r.put("ok", true).put("country", at[0]).put("land", Proxy.name(at[0])).put("ip", at[1]).put("ms", ms).put("zone", Proxy.zone(b.port(), at[0])).put("proxy", p.seal());
+                      } catch (Exception e) {
+                        try {
+                          r.put("ok", false).put("why", "It does not answer. Look at the line, or ask the seller.");
+                        } catch (JSONException x) {
+                          return;
+                        }
+                      } finally {
+                        if (b != null) b.close();
+                      }
+                      main.post(
+                          () -> {
+                            try {
+                              r.put("used", engine.pilot.sameLine(p, r.optString("ip"), office));
+                            } catch (JSONException e) {
+                              return;
+                            }
+                            run("proxied(" + r + ")");
+                          });
+                    })
+                .start();
+          });
+    }
+
+    @JavascriptInterface
+    public void browse(String office, String to, String path) {
+      act(() -> engine.pilot.rounds.browse(MainActivity.this, office, to, path));
+    }
+
+    /** Small changes of an office that need no Save button. */
+    @JavascriptInterface
+    public void patch(String office, String json) {
+      pilot(() -> engine.pilot.patch(office, new JSONObject(json)));
+    }
+
+    @JavascriptInterface
+    public void begin(String office, String age) {
+      pilot(() -> engine.pilot.begin(office, age));
+    }
+
+    @JavascriptInterface
+    public void empty(String office) {
+      pilot(() -> engine.pilot.empty(office));
+    }
+
+    @JavascriptInterface
+    public void stopOffice(String office) {
+      act(() -> engine.pilot.rounds.stop(Rounds.group(engine.pilot.office(office))));
+    }
+
+    /** Reads a profile before its office is there: its name, its picture and how many videos it has. */
+    @JavascriptInterface
+    public void meet(String source) {
+      pilot(() -> engine.pilot.want(source));
+    }
+
+    // --------------------------------------------------- the locked backup
+
+    @JavascriptInterface
+    public String vault() {
+      try {
+        android.content.SharedPreferences p = getSharedPreferences("copy", 0);
+        return new JSONObject().put("at", p.getLong("vaultAt", 0)).put("size", p.getLong("vaultSize", 0)).put("set", engine.pilot.vaulted()).put("posts", engine.store.register.count(Register.SHARED)).toString();
+      } catch (JSONException e) {
+        return "{}";
+      }
+    }
+
+    /** Keeps the password, sealed on this phone, and saves at once. */
+    @JavascriptInterface
+    public void lock(String password, boolean moving) {
+      act(
+          () -> {
+            if (!password.isEmpty()) engine.pilot.vaultKey(password);
+            engine.pilot.vault(
+                ok -> {
+                  if (ok && moving) engine.store.edit(d -> Store.map(d, "settings").put("autopilot", "0"));
+                  run("vaulted(" + ok + "," + moving + ")");
+                  changed();
+                });
+          });
+    }
+
+    @JavascriptInterface
+    public void unlock(String password) {
+      act(
+          () -> {
+            byte[] b = file;
+            if (b == null) return;
+            new Thread(
+                    () -> {
+                      String text;
+                      try {
+                        text = new String(Vault.open(b, password.toCharArray()), java.nio.charset.StandardCharsets.UTF_8);
+                      } catch (java.security.GeneralSecurityException | IOException e) {
+                        text = "";
+                      }
+                      String got = text;
+                      main.post(
+                          () -> {
+                            if (got.isEmpty()) run("password('wrong')");
+                            else taken(got);
+                          });
+                    })
+                .start();
+          });
     }
 
     @JavascriptInterface
@@ -705,7 +910,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
             changed();
             showDetail(entry);
             if (wrong.equals("again")) run("twice()");
-            else toast(wrong.equals("back") ? "back" : !wrong.isEmpty() ? wrong : Poster.me == null ? "helper" : "lined");
+            else toast(wrong.equals("back") ? "back" : !wrong.isEmpty() ? wrong : Poster.me == null && !Rounds.in(engine.pilot.office(office), to) ? "helper" : "lined");
           });
     }
 
@@ -942,6 +1147,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
           () -> {
             if (Poster.me != null) Poster.me.pause(on);
             else getSharedPreferences("auto", 0).edit().putBoolean("paused", on).commit();
+            engine.pilot.tick();
             changed();
           });
     }
@@ -1000,6 +1206,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
           () -> {
             edit(d -> Store.map(d, "settings").put(name, value));
             if (Poster.me != null) Poster.me.awake();
+            WorkService.show(MainActivity.this);
             engine.pilot.tick();
           });
     }

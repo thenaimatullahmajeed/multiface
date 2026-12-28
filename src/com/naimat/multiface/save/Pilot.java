@@ -403,6 +403,7 @@ final class Pilot {
     }
     sweep(now);
     keepCopy(now);
+    nightly(now);
     boolean idle = p == null || !p.busy();
     if (idle && !engine.busy()) engine.moveIn();
     rounds.step(now, on);
@@ -412,7 +413,7 @@ final class Pilot {
       return;
     }
     rewrite(now);
-    if (p != null && p.free() && (engine.behind() || !engine.opening())) {
+    if (p != null && p.free()) {
       if (!p.locked() && !tests.isEmpty() && test(p)) return;
       JSONArray force = list(d(), "force");
       int mine = -1;
@@ -810,20 +811,18 @@ final class Pilot {
     pulledAt = System.currentTimeMillis();
   }
 
-  void siteStopped(String site, String state) {
-    store.edit(d -> Store.map(d, "stopped").put(site, state));
+  void siteStopped(String site, String tester, String state) {
+    store.edit(d -> Store.map(d, "stopped").put(Testers.key(site, tester), state));
     store.flush();
-    {
-      Call.tell(app, "site" + site, site.equals(Links.IG) ? "Instagram needs you" : "TikTok needs you", "The testing account has to sign in again. Posting goes on from the backup, but no new video comes.");
-    }
+    Call.tell(app, "site" + Testers.key(site, tester), site.equals(Links.IG) ? "Instagram needs you" : "TikTok needs you", "A testing account has to sign in again. Posting goes on from the backup, but its offices get no new video.");
   }
 
   private boolean closed(String source, long now) {
     String site = Feed.site(source);
-    JSONObject stopped = d().optJSONObject("stopped");
-    if (stopped != null && stopped.has(site)) return true;
-    if (site.equals(Links.IG) && !Engine.signedIn(site)) return true;
-    return store.pausedUntil(site) > now;
+    String tester = engine.testers.reader(source);
+    if (engine.testers.stopped(site, tester)) return true;
+    if (site.equals(Links.IG) && !Engine.signedIn(site, tester)) return true;
+    return store.pausedUntil(Testers.key(site, tester)) > now;
   }
 
   private void pull(List<Plan.Place> places, long now) {
@@ -832,8 +831,6 @@ final class Pilot {
     for (Engine.Job j : engine.jobs) if (j.state.equals("waiting")) return;
     if (wanted.isEmpty() && full()) return;
     if (engine.page() == null || engine.showingSite()) return;
-    // Behind a post the profiles are read all the same; without the helper only while the app is in front.
-    if (!engine.behind() && !engine.screen().front()) return;
     Runnable work = work(places, now);
     if (work != null) work.run();
   }
@@ -1249,7 +1246,96 @@ final class Pilot {
     return "";
   }
 
+  // ------------------------------------------------------- the locked backup
+
+  boolean vaulted() {
+    return !app.getSharedPreferences("copy", 0).getString("vault", "").isEmpty();
+  }
+
+  void vaultKey(String password) {
+    try {
+      app.getSharedPreferences("copy", 0).edit().putString("vault", Store.seal(password)).commit();
+    } catch (Exception e) {
+      android.util.Log.w("MultiFaceSave", "vault", e);
+    }
+  }
+
+  private boolean vaulting;
+
+  /** Everything into one file that only the password opens. */
+  void vault(java.util.function.Consumer<Boolean> done) {
+    if (vaulting) return;
+    vaulting = true;
+    Vault.gather(engine, all -> new Thread(() -> {
+      long size = -1;
+      try {
+        if (all != null) size = Vault.write(app, Vault.lock(all.toString().getBytes(StandardCharsets.UTF_8), Store.open(app.getSharedPreferences("copy", 0).getString("vault", "")).toCharArray()));
+      } catch (Exception e) {
+        android.util.Log.w("MultiFaceSave", "vault", e);
+      }
+      long n = size;
+      new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+        vaulting = false;
+        if (n > 0) app.getSharedPreferences("copy", 0).edit().putLong("vaultAt", System.currentTimeMillis()).putLong("vaultSize", n).apply();
+        else Call.tell(app, "vault", "The backup was not saved", "Look at the free space of the phone, then save it once by hand.");
+        done.accept(n > 0);
+      });
+    }).start());
+  }
+
+  /** Every night after three, when nothing is being posted. */
+  private void nightly(long now) {
+    if (vaulting || !vaulted() || store.setting("nightly").equals("0") || !rounds.runs.isEmpty()) return;
+    java.time.LocalTime t = java.time.LocalTime.now();
+    if (t.getHour() < 3 || t.getHour() > 6 || now - app.getSharedPreferences("copy", 0).getLong("vaultAt", 0) < 20 * HOUR) return;
+    vault(ok -> {});
+  }
+
+  /** The name of another office that uses this proxy or its address, "" when nobody does. */
+  String sameLine(Proxy p, String ip, String office) {
+    JSONObject me = office(office);
+    for (JSONObject o : offices()) {
+      if (o.optString("id").equals(office) || me != null && Rounds.group(me).equals(Rounds.group(o))) continue;
+      JSONObject r = o.optJSONObject("room");
+      if (r == null || !r.optString("net").equals("proxy")) continue;
+      Proxy x = Proxy.open(r.optString("proxy"));
+      if (x != null && x.line().equals(p.line()) || !ip.isEmpty() && ip.equals(r.optString("ip"))) return o.optString("name");
+    }
+    return "";
+  }
+
   // ------------------------------------------------------ what a member decides
+
+  private static final Set<String> SMALL = Set.of("inDay", "when", "off", "order", "page", "kids", "tail", "auto", "name", "warmed");
+
+  void patch(String id, JSONObject with) throws JSONException {
+    JSONObject o = office(id);
+    if (o == null) return;
+    store.edit(d -> {
+      for (java.util.Iterator<String> i = with.keys(); i.hasNext(); ) {
+        String k = i.next();
+        if (SMALL.contains(k)) o.put(k, with.get(k));
+      }
+      if (with.has("page") || with.has("kids")) o.remove("wrong");
+    });
+    if (with.has("page") && kind(key(id, "fb")).equals("page")) release(id, "fb");
+    rounds.write();
+  }
+
+  /** The office starts: a new account grows for three weeks, one that was used for long rests three days. */
+  void begin(String id, String age) {
+    JSONObject o = office(id);
+    if (o == null) return;
+    store.edit(d -> o.put("age", age.equals("long") ? "long" : "new").put("since", System.currentTimeMillis()).put("auto", true));
+  }
+
+  /** Signs the office out everywhere and empties its profile; the office itself stays. */
+  void empty(String id) {
+    JSONObject o = office(id);
+    if (o == null) return;
+    rounds.stop(Rounds.group(o));
+    rounds.wipe(id);
+  }
 
   /** Keeps an office; the answer is "", "past" or what is missing. One app belongs to one office only. */
   String save(JSONObject o) throws JSONException {
@@ -1637,7 +1723,7 @@ final class Pilot {
       if (!busy && f.optLong("deep") == 0) read = false;
       if (!busy && !f.optString("error").isEmpty()) error = f.optString("error");
       if (closed(source, System.currentTimeMillis())) error = "login";
-      if (store.pausedUntil(Feed.site(source)) > System.currentTimeMillis()) error = "pause";
+      if (store.pausedUntil(Testers.key(Feed.site(source), engine.testers.reader(source))) > System.currentTimeMillis()) error = "pause";
       for (JSONObject x : all(f, "items")) {
         String post = x.optString("p");
         boolean old = false;

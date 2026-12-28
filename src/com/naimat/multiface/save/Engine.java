@@ -38,6 +38,9 @@ final class Engine {
 
   /** The page that posts and profiles are read with: behind everything with the helper, else the screen's own. */
   interface Page {
+    /** Which testing account the next page is read with. */
+    default void as(String tester) {}
+
     void open(String url);
 
     void ask(String script, Consumer<String> answer);
@@ -74,6 +77,8 @@ final class Engine {
     volatile long done;
     volatile long total;
     volatile long speed;
+    /** The testing account it is read with. */
+    String tester = "";
     /** The office's account this one is fetched for without a hand; "" when a member asked for it. */
     String source = "";
     /** Taken off the list; its download stops at the next piece. */
@@ -92,6 +97,7 @@ final class Engine {
   final Store store;
   final Pilot pilot;
   final Feed feed;
+  final Testers testers;
   /** The browser's own name, as the sites saw it when the post was opened. */
   String agent = "";
   private final Context app;
@@ -114,6 +120,7 @@ final class Engine {
   private Engine(Context app) {
     this.app = app;
     store = new Store(app);
+    testers = new Testers(store);
     feed = new Feed(this, app);
     pilot = new Pilot(this, app);
     reader = new Reader(app, this);
@@ -162,10 +169,6 @@ final class Engine {
     return reader != null ? reader : screen;
   }
 
-  boolean behind() {
-    return reader != null;
-  }
-
 
   /** A member signs in right now: the site is not opened a second time meanwhile. */
   boolean showingSite() {
@@ -207,11 +210,6 @@ final class Engine {
   /** Room for one more video beside those that come in already. */
   boolean open() {
     return current == null && loading < LOADS && !feed.reading();
-  }
-
-  /** The page is being read right now, which needs it in front. */
-  boolean opening() {
-    return feed.reading() || current != null && current.state.equals("opening");
   }
 
   Screen screen() {
@@ -264,18 +262,24 @@ final class Engine {
   }
 
   static boolean signedIn(String site) {
-    String c = CookieManager.getInstance().getCookie(Net.base(site));
+    return signedIn(site, "");
+  }
+
+  /** The site's own mark of a sign-in, of one testing account. */
+  static boolean signedIn(String site, String tester) {
+    String c = Testers.cookies(tester).getCookie(Net.base(site));
     if (c == null) return false;
     return (" " + c).contains(site.equals(Links.TT) ? " sessionid=" : " ds_user_id=");
   }
 
   /** After a sign-in: posts that waited for it go on, and the site's rest is over. */
-  void siteReady(String site) {
+  void siteReady(String site, String tester) {
+    String k = Testers.key(site, tester);
     store.edit(
         d -> {
-          Store.map(d, "pause").remove(site);
-          Store.map(d, "refusals").remove(site);
-          if (signedIn(site)) Store.map(d, "stopped").remove(site);
+          Store.map(d, "pause").remove(k);
+          Store.map(d, "refusals").remove(k);
+          if (signedIn(site, tester)) Store.map(d, "stopped").remove(k);
         });
     for (Job j : jobs) {
       boolean waits = j.state.equals("login") || j.state.equals("check");
@@ -313,7 +317,7 @@ final class Engine {
     if (!j.source.isEmpty() && !state.isEmpty()) {
       // Nobody waits for this one: it goes off the list, and the feed remembers why.
       jobs.remove(j);
-      feed.failed(j.source, j.post.id(), state, error);
+      feed.failed(j.source, j.tester, j.post.id(), state, error);
     }
     j.state = state;
     j.error = error;
@@ -326,7 +330,8 @@ final class Engine {
 
   private void open(Job j) {
     String site = j.post.site();
-    long left = store.pausedUntil(site) - System.currentTimeMillis();
+    j.tester = j.source.isEmpty() ? testers.any(site) : testers.reader(j.source);
+    long left = store.pausedUntil(Testers.key(site, j.tester)) - System.currentTimeMillis();
     if (left > 0) {
       finish(j, "failed", "pause:" + (left / 60000 + 1));
       return;
@@ -338,6 +343,7 @@ final class Engine {
     if (Net.check) {
       url = url.replaceFirst("^https://(\\w+)\\.(instagram|tiktok)\\.com", Net.base(site));
     }
+    page().as(j.tester);
     page().open(url);
     main.postDelayed(() -> look(j), 900);
   }
@@ -358,7 +364,7 @@ final class Engine {
     String run =
         script()
             .replace("$SITE", site)
-            .replace("$SIGNED", String.valueOf(signedIn(site)))
+            .replace("$SIGNED", String.valueOf(signedIn(site, j.tester)))
             .replace("$READY", String.valueOf(j.loaded));
     page().ask(run, raw -> answer(j, raw));
   }
@@ -385,7 +391,7 @@ final class Engine {
         finish(j, "failed", "gone");
         break;
       case "refused":
-        rest(j.post.site());
+        rest(Testers.key(j.post.site(), j.tester));
         finish(j, "failed", "refused");
         break;
       default:
@@ -578,6 +584,7 @@ final class Engine {
         j.post.site(),
         url,
         agent,
+        j.tester,
         to,
         (done, total) -> {
           if (j.gone) throw new IllegalStateException("stopped");
@@ -600,7 +607,7 @@ final class Engine {
           JSONArray list = new JSONArray().put(e);
           for (int i = 0; i < old.length(); i++) list.put(old.get(i));
           d.put("entries", list);
-          Store.map(d, "refusals").remove(j.post.site());
+          Store.map(d, "refusals").remove(Testers.key(j.post.site(), j.tester));
         });
     store.register.put(j.post.id(), Register.SAVED);
     if (pilot.arrived(e)) return;
@@ -922,6 +929,25 @@ final class Engine {
     return writing.contains(id);
   }
 
+  /** Each testing account: is it signed in, does it wait, and whose profiles it reads. */
+  private JSONArray testers() throws JSONException {
+    JSONArray out = new JSONArray();
+    long now = System.currentTimeMillis();
+    for (String site : new String[] {Links.IG, Links.TT}) {
+      for (String id : testers.of(site)) {
+        JSONArray own = new JSONArray();
+        for (JSONObject o : pilot.offices()) {
+          JSONArray s = o.optJSONArray("sources");
+          for (int i = 0; s != null && i < s.length(); i++) if (Feed.site(s.optString(i)).equals(site) && testers.reader(s.optString(i)).equals(id)) own.put(s.optString(i));
+        }
+        String k = Testers.key(site, id);
+        long pause = store.pausedUntil(k);
+        out.put(new JSONObject().put("site", site).put("id", id).put("signed", signedIn(site, id)).put("stopped", Store.map(store.live(), "stopped").optString(k)).put("pause", pause > now ? pause : 0).put("reads", own));
+      }
+    }
+    return out;
+  }
+
   /** All the page needs to draw itself; the sealed keys stay out. */
   JSONObject view() {
     JSONObject v = new JSONObject();
@@ -939,6 +965,7 @@ final class Engine {
       v.put("keys", keys);
       v.put("settings", Store.map(d, "settings"));
       v.put("signed", new JSONObject().put(Links.IG, signedIn(Links.IG)).put(Links.TT, signedIn(Links.TT)));
+      v.put("testers", testers());
       v.put("version", app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName);
       pilot.view(v);
     } catch (JSONException | android.content.pm.PackageManager.NameNotFoundException e) {

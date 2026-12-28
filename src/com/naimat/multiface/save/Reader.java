@@ -12,7 +12,6 @@ import android.media.ImageReader;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
-import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -29,6 +28,7 @@ final class Reader implements Engine.Page {
   private final Engine engine;
   private final Handler main = new Handler(Looper.getMainLooper());
   private WebView page;
+  private String tester = "";
   private ImageReader paper;
   private VirtualDisplay display;
   private Presentation stage;
@@ -44,6 +44,7 @@ final class Reader implements Engine.Page {
     main.removeCallbacks(sleep);
     if (page != null) return page;
     page = new WebView(c);
+    Testers.dress(page, tester);
     WebSettings s = page.getSettings();
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
@@ -52,7 +53,7 @@ final class Reader implements Engine.Page {
     s.setMediaPlaybackRequiresUserGesture(true);
     s.setBlockNetworkImage(true);
     engine.agent = s.getUserAgentString();
-    CookieManager.getInstance().setAcceptThirdPartyCookies(page, true);
+    Testers.cookies(tester).setAcceptThirdPartyCookies(page, true);
     page.setWebViewClient(
         new WebViewClient() {
           @Override
@@ -63,7 +64,7 @@ final class Reader implements Engine.Page {
 
           @Override
           public void onPageFinished(WebView v, String url) {
-            CookieManager.getInstance().flush();
+            Testers.cookies(tester).flush();
             engine.pageLoaded(Reader.this);
           }
 
@@ -91,6 +92,14 @@ final class Reader implements Engine.Page {
     stage.setContentView(page);
     stage.show();
     return page;
+  }
+
+  /** Another testing account has another profile, so it gets a page of its own. */
+  @Override
+  public void as(String who) {
+    if (who.equals(tester)) return;
+    close();
+    tester = who;
   }
 
   @Override

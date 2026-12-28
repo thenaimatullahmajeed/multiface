@@ -83,7 +83,6 @@ public final class Poster extends AccessibilityService {
     Engine.get(this).changed();
   }
 
-  private Reader reader;
 
   /** After the phone or the app started again: goes on with the post that was open. */
   private void carryOn() {
@@ -230,7 +229,6 @@ public final class Poster extends AccessibilityService {
   public void onDestroy() {
     me = null;
     hush(false);
-    Engine.get(this).reader(null);
     Watch.look(this);
     clocks.removeCallbacksAndMessages(null);
     getSystemService(ConnectivityManager.class).unregisterNetworkCallback(net);

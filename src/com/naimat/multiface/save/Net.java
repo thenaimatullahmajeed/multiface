@@ -1,6 +1,5 @@
 package com.naimat.multiface.save;
 
-import android.webkit.CookieManager;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -42,12 +41,12 @@ final class Net {
   }
 
   /** Downloads to `to`, going on where a broken connection stopped. */
-  static void download(String site, String url, String agent, File to, Progress p) throws IOException {
+  static void download(String site, String url, String agent, String tester, File to, Progress p) throws IOException {
     IOException last = null;
     for (int attempt = 0; attempt < 5; attempt++) {
       if (attempt > 0) sleep(1500L * attempt);
       try {
-        part(site, url, agent, to, p);
+        part(site, url, agent, tester, to, p);
         return;
       } catch (Refused e) {
         // A "no" is an answer, not a hiccup.
@@ -60,7 +59,7 @@ final class Net {
     throw last;
   }
 
-  private static void part(String site, String address, String agent, File to, Progress p)
+  private static void part(String site, String address, String agent, String tester, File to, Progress p)
       throws IOException {
     long have = to.length();
     URL url = new URL(address);
@@ -75,7 +74,7 @@ final class Net {
       c.setRequestProperty("User-Agent", agent);
       c.setRequestProperty("Referer", base(site) + "/");
       c.setRequestProperty("Accept-Encoding", "identity");
-      String cookie = CookieManager.getInstance().getCookie(url.toString());
+      String cookie = Testers.cookies(tester).getCookie(url.toString());
       if (cookie != null) c.setRequestProperty("Cookie", cookie);
       if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
       int s = c.getResponseCode();
