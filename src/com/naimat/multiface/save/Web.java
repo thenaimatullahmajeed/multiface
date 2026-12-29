@@ -108,6 +108,13 @@ public final class Web extends Service {
     }
   }
 
+  /** The person went out of the office; its sign-ins may be new. */
+  static void left() {
+    person = "";
+    signed();
+    main.postDelayed(() -> { if (person.isEmpty()) tell("person", ""); }, 700);
+  }
+
   static void tell(String what, String office, String... more) {
     Bundle b = new Bundle();
     for (int i = 0; i + 1 < more.length; i += 2) b.putString(more[i], more[i + 1]);

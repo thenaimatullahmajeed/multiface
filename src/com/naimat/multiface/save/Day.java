@@ -53,15 +53,18 @@ public final class Day {
           pos -= long_;
         }
       }
-      for (int i = 1; i < n; i++) at[i] = fit(Math.max(at[i], at[i - 1] + gap), parts);
-      if (at[n - 1] < 0) {
+      int[] wish = at.clone();
+      boolean ok = true;
+      for (int i = 1; i < n && ok; i++) ok = (at[i] = fit(Math.max(at[i], at[i - 1] + gap), parts)) >= 0;
+      if (!ok) {
         // Too late in the day: from its end backwards.
-        at[n - 1] = parts.get(parts.size() - 1)[1] - 1;
-        for (int i = n - 2; i >= 0; i--) at[i] = back(Math.min(at[i] < 0 ? Integer.MAX_VALUE : at[i], at[i + 1] - gap), parts);
+        at = wish;
+        ok = true;
+        for (int i = n - 2; i >= 0 && ok; i--) ok = (at[i] = back(Math.min(at[i], at[i + 1] - gap), parts)) >= 0;
       }
-      if (at[0] < 0) continue;
+      if (!ok) continue;
       List<Long> out = new ArrayList<>();
-      for (int m : at) out.add(day.atStartOfDay(zone).plusMinutes(m).toInstant().toEpochMilli());
+      for (int m : at) out.add(day.atTime(m / 60, m % 60).atZone(zone).toInstant().toEpochMilli());
       return out;
     }
     return List.of();

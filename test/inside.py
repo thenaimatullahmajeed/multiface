@@ -64,7 +64,9 @@ class Page:
             if not again: raise
             self.__init__(); time.sleep(2); return self.js(code, False)
 ui = None
-def shot(n): (SHOTS / f"i-{n}.png").write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+def calm():
+    if "Not Responding" in sh("shell", "dumpsys", "window"): sh("shell", "am", "force-stop", "com.google.android.apps.nexuslauncher"); time.sleep(3)
+def shot(n): calm(); (SHOTS / f"i-{n}.png").write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
 def check(what, good, more=""):
     print("ok  " if good else "FAIL", what, more, flush=True)
     if not good:
@@ -96,7 +98,7 @@ for i, o in enumerate(("o1", "o2", "o3")):
     ui.js(f"app.browse('{o}','fb','')"); until(f"{o} opens as its own browser", lambda: len(who) == i + 1, 90); time.sleep(4)
     if not i:
         shot("4-browser"); check("a person is in it: the autopilot stays out", ui.js("S.person==='o1'"))
-    sh("shell", "input", "keyevent", "4"); until("it is signed in, inside", f"!!S.offices[{i}].signed?.fb&&S.offices[{i}].fb==='in'&&S.offices[{i}].tt==='in'&&!S.person", 30)
+    calm(); sh("shell", "input", "keyevent", "4"); until("it is signed in, inside", f"!!S.offices[{i}].signed?.fb&&S.offices[{i}].fb==='in'&&S.offices[{i}].tt==='in'&&!S.person", 30)
 check("each office is somebody else to the site", len(set(who)) == 3, str(who))
 bad.add("w1"); ui.js("tab('home');show('work')"); time.sleep(1); shot("5-work"); ui.js("tab('home');setIt('autopilot','1')")
 until("two offices work at the same time", "S.runs.length===2", 60); ui.js("tab('home')"); time.sleep(5); shot("6-running"); ui.js("tab('line')"); time.sleep(1); shot("7-line")

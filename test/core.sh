@@ -8,6 +8,7 @@ P=src/com/naimat/multiface/save
 javac -d "$W/c" $P/Links.java $P/Captions.java $P/Plan.java $P/Mp4Cleaner.java $P/ImageCleaner.java $P/Joiner.java test/CoreTest.java
 run() { java -cp "$W/c" CoreTest "$@"; }
 run text
+javac -d "$W/c" -cp "$W/c" $P/Day.java test/DayTest.java && java -cp "$W/c" DayTest
 
 NOW=$(date +%s)
 SRC=(-f lavfi -i testsrc=s=360x640:d=2 -f lavfi -i sine=d=2 -c:v libx264 -pix_fmt yuv420p -c:a aac)

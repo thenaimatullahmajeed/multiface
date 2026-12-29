@@ -932,7 +932,7 @@ final class Pilot {
       for (int n = 0; n < items.length(); n++) {
         JSONObject x = items.optJSONObject(n);
         String post = x.optString("p");
-        if (x.optInt("f") >= 2 || register.has(post)) continue;
+        if (x.optInt("f") >= 2 || register.has(post) || engine.coming(post)) continue;
         boolean open = false;
         for (String to : PLACES) open |= (per(o, to) > 0 || Rounds.sites(o).contains(to)) && !done(o, to, post);
         if (!open) continue;

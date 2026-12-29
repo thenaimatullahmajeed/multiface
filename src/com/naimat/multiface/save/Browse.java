@@ -155,9 +155,7 @@ public final class Browse extends Activity {
   @Override
   protected void onStop() {
     super.onStop();
-    Web.person = "";
-    Web.signed();
-    main.postDelayed(() -> { if (Web.person.isEmpty()) Web.tell("person", ""); }, 700);
+    Web.left();
   }
 
   @Override
@@ -217,6 +215,8 @@ public final class Browse extends Activity {
     words.setPadding(dp(12), 0, 0, 0);
     name = text("", 17, Color.WHITE, true);
     under = text("", 13, SOFT, false);
+    name.setGravity(Gravity.START);
+    under.setGravity(Gravity.START);
     words.addView(name);
     words.addView(under);
     bar.addView(words, new LinearLayout.LayoutParams(0, -1, 1));

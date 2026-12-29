@@ -81,6 +81,8 @@ final class Engine {
     String tester = "";
     /** The office's account this one is fetched for without a hand; "" when a member asked for it. */
     String source = "";
+    /** The post it was started for. */
+    String want = "";
     /** Taken off the list; its download stops at the next piece. */
     volatile boolean gone;
 
@@ -198,8 +200,15 @@ final class Engine {
   void bring(String source, String post, String url) {
     Job j = new Job(++count, new Links.Post(source.substring(0, source.indexOf(':')), post.substring(post.indexOf(':') + 1), url));
     j.source = source;
+    j.want = post;
     jobs.add(j);
     next();
+  }
+
+  /** This post is on the list already. */
+  boolean coming(String post) {
+    for (Job j : jobs) if (j.post.id().equals(post) || !j.source.isEmpty() && post.equals(j.want)) return true;
+    return false;
   }
 
   /** The page is in use, or a file is on its way. */
