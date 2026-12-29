@@ -45,8 +45,14 @@ def leaks():
     rows = [l.split() for t in ("iptables", "ip6tables") for l in adb("shell", t, "-nvxL", "OUTPUT").splitlines() if "leak" in l]; assert len(rows) == 2, rows
     return sum(int(r[0]) for r in rows)
 def service(action, **x):
-    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"); adb("shell", "am", "start", "-n", f"{APP}/.MainActivity"); time.sleep(2)
-    r = subprocess.run(["adb", "shell", "am", "startservice", "-n", f"{APP}/.Web", "-a", action, *[y for k, v in x.items() for y in ("--es", k, f"'{v}'")]], capture_output=True, text=True); print("     >", action, x.get("office", ""), (r.stdout + r.stderr).strip().replace("\n", " / ")[-160:], flush=True)
+    for _ in range(6):
+        # The emulator's own launcher may hang in front of the app.
+        if "Not Responding" in adb("shell", "dumpsys", "window"): adb("shell", "am", "force-stop", "com.google.android.apps.nexuslauncher"); time.sleep(3)
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"); adb("shell", "am", "start", "-n", f"{APP}/.MainActivity"); time.sleep(3)
+        r = subprocess.run(["adb", "shell", "am", "startservice", "-n", f"{APP}/.Web", "-a", action, *[y for k, v in x.items() for y in ("--es", k, f"'{v}'")]], capture_output=True, text=True); out = r.stdout + r.stderr
+        if "Error" not in out: break
+        time.sleep(5)
+    print("     >", action, x.get("office", ""), out.strip().replace("\n", " / ")[-160:], flush=True)
 def log(p): return re.findall(p, adb("logcat", "-d", "-s", "Office:I"))
 adb("shell", "am", "start", "-n", f"{APP}/.MainActivity"); time.sleep(12)
 service("seal", a="10.0.2.2:8881", b="10.0.2.2:8882")

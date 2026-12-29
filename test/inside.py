@@ -42,6 +42,21 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         b = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); b.setdefault("who", self.me()); b.setdefault("to", "yt"); b.setdefault("text", b.get("title", "") + "\n" + b.get("description", "")); b["t"] = time.time(); done.append(b); print("     posted", b["who"], b["to"], b["text"].split("\n")[0], flush=True); self.out("{}")
 for port in (8104,): threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", port), H).serve_forever, daemon=True).start()
+def tube(a, b):
+    try:
+        while d := a.recv(65536): b.sendall(d)
+    except OSError: pass
+    for x in (a, b): x.close()
+def door():
+    s = socket.create_server(("", 8881))
+    while True:
+        c, _ = s.accept()
+        def one(c=c):
+            try:
+                h = c.recv(4096).split()[1].decode().rsplit(":", 1); o = socket.create_connection((h[0], int(h[1])), 15); c.sendall(b"HTTP/1.1 200 OK\r\n\r\n"); threading.Thread(target=tube, args=(c, o), daemon=True).start(); tube(o, c)
+            except (OSError, IndexError): c.close()
+        threading.Thread(target=one, daemon=True).start()
+threading.Thread(target=door, daemon=True).start()
 class Page:
     def __init__(self):
         for _ in range(90):
@@ -120,12 +135,18 @@ sh("root"); time.sleep(4); sh("wait-for-device"); [sh("shell", "kill", "-9", p) 
 until("after a kill nothing is running that is not there", "S.runs.length===0||S.runs.every(r=>r.text)", 30); time.sleep(3)
 said = ui.js("JSON.stringify(S.offices.map(o=>[o.name,o.fbNow]))"); print("     ", said, len(done) - n)
 ui.js("app.post('v5','o2','fb',true)"); until("and it goes again on a press", lambda: any(d["who"] == "w1" and d["text"].startswith("Clip 5") for d in done[n:]), 200)
+# A new office through the page itself, with a proxy of its own.
+ui.js("adding();N.name='Austria Client';SHEETS.add();$('n-line').value='10.0.2.2:9:a:b';testLine()"); until("a dead proxy is told", "N.got&&!N.got.ok&&$('add').textContent.includes('It does not work')", 60)
+ui.js("$('n-line').value='10.0.2.2:8881:client:secretword';testLine()"); until("a good one says its country and address", "N.got?.ok&&!!N.got.ip&&N.got.country.length===2", 60); time.sleep(1); shot("14-add")
+check("its password never comes back to the page", "secretword" not in ui.js("JSON.stringify([S,N.got])")); ui.js("made()"); until("the office is made", "S.offices.length===4&&open==='brand'", 20); time.sleep(1.5); shot("15-made")
+check("nothing posts before it is started, and its proxy is not on the screen", ui.js("!S.offices[3].auto&&!('proxy' in S.offices[3].room)&&S.offices[3].room.net==='proxy'")); check("sealed in the file too", "secretword" not in me("cat", "files/data.json", "files/rooms.json"))
+ui.js("adding();N.name='Twin';SHEETS.add();$('n-line').value='10.0.2.2:8881:client:secretword';testLine()"); until("a second office with the same proxy is warned", "N.got?.used==='Austria Client'", 60); ui.js("back();tab('home')")
 # The locked backup, and a phone that knows nothing.
 ui.js("app.lock('correct horse',false)"); until("a locked backup is saved", "JSON.parse(app.vault()).at>0", 90); ui.js("show('vault')"); time.sleep(1); shot("10-backup")
 f = sh("shell", "ls /sdcard/Download/MultiFace/*.mfb").split()[-1]; sh("pull", f, "backup.mfb"); raw = Path("backup.mfb").read_bytes(); check(f"{len(raw)} bytes, and nothing can be read in it", raw.startswith(b"MULTIFACE3") and b"c_user" not in raw and b"Casa" not in raw)
 sh("uninstall", APP); sh("install", "-r", "-g", APK); sh("push", "backup.mfb", "/data/local/tmp/backup.mfb"); sh("shell", f"chmod 644 /data/local/tmp/backup.mfb; run-as {APP} mkdir files; run-as {APP} cp /data/local/tmp/backup.mfb files/backup.mfb")
 start("--es", "backup", "backup.mfb"); check("the new phone knows nothing", ui.js("S.offices.length===0")); ui.js("app.unlock('wrong word')"); until("a wrong password opens nothing", "$('ask').open&&$('ask').textContent.includes('does not open')", 30)
-ui.js("app.unlock('correct horse')"); until("the offices are back", "S.offices.length===3", 40); until("and signed in, without a password", "S.offices.every(o=>o.signed?.fb&&o.signed?.tt)", 90); time.sleep(1); shot("11-welcome")
+ui.js("app.unlock('correct horse')"); until("the offices are back", "S.offices.length===4", 40); until("and signed in, without a password", "S.offices.slice(0,3).every(o=>o.signed?.fb&&o.signed?.tt)", 90); time.sleep(1); shot("11-welcome"); check("the proxy came along, sealed anew", "secretword" not in me("cat", "files/data.json") and me("cat", "files/rooms.json").count('"net":"proxy","proxy":"') == 1 and '"proxy":""' not in me("cat", "files/rooms.json"))
 ui.js("tab('home');app.browse('o1','fb','')"); time.sleep(12); shot("12-browser"); check("the site still knows it", len(set(who)) == 3, str(who)); sh("shell", "input", "keyevent", "4"); time.sleep(2)
 # The phone goes off and on.
 if sh("shell", "getprop", "ro.build.version.sdk").strip() == "31":

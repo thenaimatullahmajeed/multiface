@@ -1,13 +1,17 @@
 # MultiFace
 
-Android app for a team without laptops: paste a link to a post of the office's
-own Instagram or TikTok account, and it is saved to the Gallery in the largest
-size the site has, with its metadata removed. Groq writes titles, a caption and
-hashtags to copy with one press.
+One Android app for an office team and its clients. Every office has one closed
+browser profile with its own sign-ins, proxy, clock and language. A new video of
+the office's own Instagram or TikTok is fetched once, cleaned of its metadata and
+posted to Facebook, YouTube and TikTok, one after the other. Several offices work
+at the same time, also with the screen off.
 
-- `./build.sh debug` or `./build.sh release` builds it (Android SDK 35, Java 17).
-- `test/core.sh` checks links, captions and the metadata cleaner.
-- `test/phone.py` runs the whole app on an emulator against copies of the sites.
-
-Metadata means tags, location, device, dates and ids. The picture and the sound
-stay as they are.
+- `src/` the app. `Web`, `Rooms`, `Worker` and `Browse` run in the process `:web`
+  around GeckoView; `Rounds` and `Day` decide what is posted when.
+- `assets/web/` the engine's part: `parent.js` gives each office its own way out,
+  `fb.js`, `yt.js` and `tt.js` fill in the sites' upload pages.
+- `gradle assembleArmRelease -Pgecko=<GeckoView version>` builds it.
+- `test/core.sh` links, captions, day plan, metadata cleaner.
+- `test/rooms.py` two proxies at once, nothing gets out beside them.
+- `test/inside.py` the whole way with three offices, a kill, a restart, a backup.
+- `test/phone.py` downloads, and offices that still post through apps of their own.
