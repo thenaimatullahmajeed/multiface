@@ -1,0 +1,24 @@
+// a small stand-in for Google's side, enough to run the script for real
+const fs=require('fs'); const book={}, props={}; let zone='America/New_York', hidden={};
+const mk=(name,max)=>({name,max,cells:{},
+ getLastRow(){let m=0;for(const k in this.cells){const[r]=k.split(',');if(this.cells[k]!=='')m=Math.max(m,+r)}return m},
+ getMaxRows(){return this.max}, insertRowsAfter(a,n){this.max+=n}, showRows(a,n){(hidden[this.name]??=[]).push(['show',a,n])}, hideRows(a,n){hidden[this.name].push(['hide',a,n])},
+ deleteRows(a,n){const c={};for(const k in this.cells){const[r,x]=k.split(',').map(Number);if(r<a)c[k]=this.cells[k];else if(r>=a+n)c[(r-n)+','+x]=this.cells[k]}this.cells=c}, deleteRow(a){this.deleteRows(a,1)},
+ getRange(r,c,h=1,w=1){const s=this; if(r+h-1>s.max)throw Error('outside '+s.name);return{getValues:()=>Array.from({length:h},(_,i)=>Array.from({length:w},(_,j)=>s.cells[(r+i)+','+(c+j)]??'')),getValue(){return this.getValues()[0][0]},
+  setValues(v){if(v.length!==h||v.some(x=>x.length!==w))throw Error('size');v.forEach((x,i)=>x.forEach((y,j)=>{if(typeof y==='string'&&/^=/.test(y))throw Error('formula '+y);s.cells[(r+i)+','+(c+j)]=typeof y==='string'?y.replace(/^'/,''):y}));return this},setValue(v){return this.setValues([[v]])},setNumberFormat(){return this}}}});
+for(const[n,m]of[['Links',1000],['Plan',1000],['Offices',60],['Daily',60],['Monthly',60],['Dashboard',80]]){book[n]=mk(n,m)} for(let c=1;c<11;c++)book.Links.cells['1,'+c]='h'; for(let c=1;c<6;c++)book.Plan.cells['1,'+c]='h';
+const ss={getSheetByName:n=>book[n]||null,insertSheet:n=>book[n]=mk(n,1000),getSpreadsheetTimeZone:()=>zone,setSpreadsheetTimeZone:z=>zone=z,getName:()=>'x'};
+global.SpreadsheetApp={getActiveSpreadsheet:()=>ss,flush(){}}; global.LockService={getScriptLock:()=>({waitLock(){},releaseLock(){}})}; global.ContentService={MimeType:{JSON:1},createTextOutput:t=>({setMimeType:()=>t})};
+global.Utilities={formatDate:(d,z)=>new Intl.DateTimeFormat('en-CA',{timeZone:z,year:'numeric',month:'2-digit',day:'2-digit'}).format(d)}; global.PropertiesService={getDocumentProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>props[k]=v})};
+(0,eval)(fs.readFileSync('MultiFace-Sheet-Script.gs','utf8'));
+const send=o=>JSON.parse(doPost({postData:{contents:JSON.stringify(o)}})); const T='2026-12-29', ok=(n,g,m)=>console.log(g?'ok  ':'FAIL',n,g?'':JSON.stringify(m));
+sampleOn(); let n=rows(book.Links,10).length; ok('samples',n===126,n); sampleOff(); ok('samples are gone',!rows(book.Links,10).length&&!rows(book.Plan,5).length&&!book.Offices.getRange(6,1).getValue()); 
+const day=k=>{const d=new Date(Date.UTC(2026,11,29-k));return d.toISOString().slice(0,10)};
+const O=[['o1','Nordlicht Haus',2,2,2],['o2','Casa Verde',2,1,0],['o3','=Evil*',1,1,1]];
+const P=[],Q=[]; for(let k=230;k>=0;k--)for(const[id,name,...t]of O){if(id==='o3'&&k>20)continue;Q.push({day:day(k),office:name,fb:t[0],yt:t[1],tt:t[2]});['fb','yt','tt'].forEach((s,i)=>{for(let j=0;j<t[i];j++){if(id==='o2'&&s==='yt'&&k<3)continue;if(k===0&&j===1)continue;P.push({id:id+s+k+j,day:day(k),time:(9+j*5)+':0'+i,office:name,site:s,kind:s==='fb'&&j?'pictures':'video',title:j?'=HYPERLINK("x")':'Small bath ✨',link:'https://example.com/'+id+s+k+j,state:'posted'})}})}
+delete props.old; let r; for(let i=0;i<P.length;i+=900)r=send({zone:'Asia/Karachi',offices:O.map(([id,name])=>({id,name,since:day(id==='o3'?20:230)})),plan:i?[]:Q,posts:P.slice(i,i+900)}); ok('all taken',r.ok,r);
+delete props.old; console.log(send({}), new Date().toISOString()); ok('older ones moved to their own tab',book['Old links']&&rows(book['Old links'],8).length>0&&rows(book.Links,10).every(x=>x[0]>=serial(T)-200-1),rows(book.Links,1)[0]);
+n=rows(book.Links,10).length; send({posts:[{id:'late',day:T,time:'15:10',office:'Casa Verde',site:'yt',title:'Late one',state:'posted'}]}); send({posts:[{id:'late',day:T,time:'15:10',office:'Casa Verde',site:'yt',title:'Late one',link:'https://example.com/late',state:'missing'},{id:'f',day:T,time:'16:20',office:'Nordlicht Haus',site:'tt',title:'x',state:'failed'},{id:'bad',day:'x',site:'yt',state:'posted'}]});
+const L=rows(book.Links,10); ok('a post keeps its one row and gets its link',L.length===n+2&&L.filter(x=>x[8]==='late').length===1&&L.find(x=>x[8]==='late')[6].endsWith('/late')&&L.find(x=>x[8]==='late')[7]==='Not found',[n,L.length]);
+send({offices:[{id:'o2',name:'Casa Nueva'}]}); ok('a new name goes everywhere',!rows(book.Links,3).some(x=>x[2]==='Casa Verde')&&!rows(book.Plan,2).some(x=>x[1]==='Casa Verde')); ok('broken data is refused softly',send(null).ok===false); ok('zone',zone==='Asia/Karachi'); console.log(hidden.Dashboard.slice(-2),hidden.Offices.slice(-2),hidden.Daily.slice(-2));
+fs.writeFileSync('/tmp/dump.json',JSON.stringify({Links:rows(book.Links,10),Plan:rows(book.Plan,5),Offices:book.Offices.getRange(6,1,40,14).getValues(),hidden}));
