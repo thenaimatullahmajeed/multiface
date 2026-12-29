@@ -26,6 +26,8 @@ final class Feed {
   private JSONObject data;
   private String reading = "";
   private int rounds;
+  /** The page with the pictures is read now, after the one with the videos. */
+  private boolean grid;
   private String tester = "";
   private long started;
   private boolean loaded;
@@ -41,6 +43,65 @@ final class Feed {
     } catch (Exception e) {
       data = new JSONObject();
     }
+    for (java.util.Iterator<String> i = data.keys(); i.hasNext(); ) seen(i.next());
+  }
+
+  /** A file of a folder does not say its own date: it counts from the day it was seen first. */
+  private void seen(String source) {
+    if (!Drive.is(source)) return;
+    JSONArray a = items(source);
+    for (int i = 0; i < a.length(); i++) Plan.SEEN.put(a.optJSONObject(i).optString("p"), a.optJSONObject(i).optLong("at"));
+  }
+
+  /** The picture and name of this profile were never read, or long ago. */
+  boolean faceless(String source, long now) {
+    return !Drive.is(source) && !face(source).exists() && now - of(source).optLong("met") > (Net.check ? 60_000L : 3 * 3600_000L);
+  }
+
+  void tried(String source) {
+    try {
+      data.put(source, of(source).put("at", System.currentTimeMillis()));
+    } catch (JSONException e) {
+      // A number always goes in.
+    }
+  }
+
+  void wrong(String source, String error) {
+    try {
+      data.put(source, of(source).put("error", error).put("at", System.currentTimeMillis() - Pilot.FRESH + 30 * 60_000L));
+    } catch (JSONException e) {
+      // Plain words always go in.
+    }
+    save();
+    engine.changed();
+  }
+
+  /** What lies in a shared folder now; what is new stands first. */
+  void folder(String source, String name, java.util.List<JSONObject> got) {
+    try {
+      JSONObject f = of(source);
+      java.util.Map<String, JSONObject> old = new java.util.HashMap<>();
+      JSONArray was = items(source);
+      for (int i = 0; i < was.length(); i++) old.put(was.getJSONObject(i).optString("p"), was.getJSONObject(i));
+      long now = System.currentTimeMillis();
+      java.util.List<JSONObject> list = new java.util.ArrayList<>();
+      for (int i = 0; i < got.size(); i++) {
+        JSONObject x = got.get(i);
+        JSONObject o = old.get(x.optString("p"));
+        x.put("at", o == null ? now - i * 60_000L : o.optLong("at"));
+        if (o != null && o.has("f")) x.put("f", o.optInt("f"));
+        if (o != null && x.optString("text").isEmpty()) x.put("text", o.optString("text"));
+        list.add(x);
+      }
+      list.sort((a, b) -> Long.compare(b.optLong("at"), a.optLong("at")));
+      if (!name.isBlank()) f.put("name", name.trim());
+      data.put(source, f.put("items", new JSONArray(list)).put("at", now).put("deep", now).put("end", true).put("error", ""));
+      seen(source);
+      save();
+      engine.changed();
+    } catch (JSONException e) {
+      android.util.Log.w("MultiFaceSave", "folder", e);
+    }
   }
 
   static String site(String source) {
@@ -48,6 +109,7 @@ final class Feed {
   }
 
   static String link(String source, String code) {
+    if (Drive.is(source)) return "https://drive.google.com/file/d/" + code + "/view";
     return source.startsWith(Links.TT)
         ? "https://www.tiktok.com/@" + source.substring(source.indexOf(':') + 1) + "/video/" + code
         : "https://www.instagram.com/p/" + code + "/";
@@ -154,8 +216,17 @@ final class Feed {
   }
 
   void check(String source, int rounds) {
+    if (Drive.is(source)) {
+      engine.drive.read(source);
+      return;
+    }
+    check(source, rounds, source.startsWith(Links.IG) && !engine.pilot.wants(source, false) && engine.pilot.wants(source, true));
+  }
+
+  private void check(String source, int rounds, boolean grid) {
     Engine.Page s = engine.page();
     if (reading() || s == null) return;
+    this.grid = grid;
     reading = source;
     this.rounds = rounds;
     started = System.currentTimeMillis();
@@ -163,7 +234,7 @@ final class Feed {
     tester = engine.testers.reader(source);
     s.as(tester);
     String user = source.substring(source.indexOf(':') + 1);
-    s.open(Net.base(site(source)) + (source.startsWith(Links.TT) ? "/@" + user : "/" + user + "/reels/"));
+    s.open(Net.base(site(source)) + (source.startsWith(Links.TT) ? "/@" + user : "/" + user + (grid ? "/" : "/reels/")));
     main.postDelayed(this::look, 1200);
     engine.changed();
   }
@@ -187,7 +258,7 @@ final class Feed {
     String site = site(reading);
     s.ask(
         script.replace("$SITE", site).replace("$USER", reading.substring(site.length() + 1)).replace("$SIGNED", String.valueOf(Engine.signedIn(site, tester)))
-            .replace("$READY", String.valueOf(loaded)).replace("$ROUNDS", String.valueOf(rounds)),
+            .replace("$READY", String.valueOf(loaded)).replace("$ROUNDS", String.valueOf(rounds)).replace("$GRID", String.valueOf(grid)),
         this::answer);
   }
 
@@ -205,7 +276,19 @@ final class Feed {
     else if (s.equals("feed")) {
       take(v);
       done("");
-    } else done(s);
+    } else {
+      // No video there says nothing about its name and its picture.
+      if (v != null && s.equals("empty")) {
+        try {
+          JSONObject f = of(reading);
+          meet(reading, v, f);
+          data.put(reading, f);
+        } catch (JSONException e) {
+          // Plain words always go in.
+        }
+      }
+      done(s);
+    }
   }
 
   private void take(JSONObject v) {
@@ -220,13 +303,13 @@ final class Feed {
         JSONObject g = got.getJSONObject(i);
         String post = site + ":" + g.getString("code");
         JSONObject x = all.computeIfAbsent(post, k -> new JSONObject());
-        x.put("p", post).put("i", g.optString("pic"));
+        x.put("p", post).put("i", g.optString("pic")).put("k", g.optBoolean("photo") ? "p" : "v");
       }
       java.util.List<JSONObject> list = new java.util.ArrayList<>(all.values());
       list.sort((a, b) -> Long.compare(Plan.posted(b.optString("p")), Plan.posted(a.optString("p"))));
       f.put("items", new JSONArray(list)).put("at", System.currentTimeMillis()).put("error", "");
       if (rounds > 0) f.put("deep", System.currentTimeMillis());
-      if (v.optBoolean("end")) f.put("end", true);
+      if (v.optBoolean("end")) f.put(grid ? "endPics" : "end", true);
       meet(reading, v, f);
       data.put(reading, f);
       save();
@@ -239,6 +322,17 @@ final class Feed {
   private void done(String error) {
     String source = reading;
     reading = "";
+    try {
+      if (data.optJSONObject(source) != null || !error.isEmpty()) data.put(source, of(source).put("met", System.currentTimeMillis()));
+    } catch (JSONException e) {
+      // A number always goes in.
+    }
+    // The pictures stand on a page of their own.
+    if (!grid && source.startsWith(Links.IG) && (error.isEmpty() || error.equals("empty")) && engine.page() != null && engine.pilot.wants(source, true)) {
+      check(source, rounds, true);
+      return;
+    }
+    if (grid && error.equals("empty") && items(source).length() > 0) error = "";
     if (!error.isEmpty()) {
       try {
         // Tried again in 30 minutes, not at once.

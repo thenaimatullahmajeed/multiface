@@ -68,6 +68,10 @@ public final class Browse extends Activity {
   private TextView under;
   private TextView address;
   private TextView size;
+  /** Name and address of the account that is signed in here, to be copied. */
+  private LinearLayout card;
+  private TextView whose;
+  private JSONObject signed = new JSONObject();
   private ProgressBar line;
   private GeckoSession.PromptDelegate.FilePrompt asked;
   private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> answer;
@@ -85,6 +89,7 @@ public final class Browse extends Activity {
     root.addView(top(), new LinearLayout.LayoutParams(-1, dp(60)));
     root.addView(sites(), new LinearLayout.LayoutParams(-1, dp(50)));
     root.addView(where(), new LinearLayout.LayoutParams(-1, dp(54)));
+    root.addView(card(), new LinearLayout.LayoutParams(-1, dp(46)));
     line = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
     root.addView(line, new LinearLayout.LayoutParams(-1, dp(3)));
     middle = new FrameLayout(this);
@@ -220,6 +225,14 @@ public final class Browse extends Activity {
     words.addView(name);
     words.addView(under);
     bar.addView(words, new LinearLayout.LayoutParams(0, -1, 1));
+    TextView set = text("⚙", 21, Color.WHITE, false);
+    set.setContentDescription("Settings of this office");
+    set.setOnClickListener(
+        v -> {
+          startActivity(new Intent(this, MainActivity.class).putExtra("set", office).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
+          finish();
+        });
+    bar.addView(set, new LinearLayout.LayoutParams(dp(48), -1));
     TextView more = text("▾", 20, Color.WHITE, false);
     more.setContentDescription("Another office");
     bar.addView(more, new LinearLayout.LayoutParams(dp(48), -1));
@@ -289,6 +302,43 @@ public final class Browse extends Activity {
     return bar;
   }
 
+  private View card() {
+    card = new LinearLayout(this);
+    card.setGravity(Gravity.CENTER_VERTICAL);
+    card.setPadding(dp(16), 0, dp(10), 0);
+    card.setBackgroundColor(Color.parseColor("#E4DEFF"));
+    whose = text("", 14, Color.parseColor("#2A1A7C"), true);
+    whose.setGravity(Gravity.CENTER_VERTICAL);
+    whose.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+    card.addView(whose, new LinearLayout.LayoutParams(0, -1, 1));
+    TextView copy = text("Copy", 14, Color.WHITE, true);
+    copy.setBackground(round(VIOLET, dp(17)));
+    copy.setPadding(dp(16), 0, dp(16), 0);
+    copy.setOnClickListener(
+        v -> {
+          getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("text", mail()));
+          copy.setText("Copied");
+          main.postDelayed(() -> copy.setText("Copy"), 1500);
+        });
+    card.addView(copy, new LinearLayout.LayoutParams(-2, dp(34)));
+    card.setVisibility(View.GONE);
+    return card;
+  }
+
+  private String mail() {
+    Rooms.Room r = rooms.rooms.get(office);
+    return r == null ? "" : r.mail.optString(to);
+  }
+
+  /** While nobody is signed in here, it says which account belongs to this place. */
+  private void tell() {
+    Rooms.Room r = rooms.rooms.get(office);
+    String name_ = r == null ? "" : r.names.optString(to);
+    String text = (name_.isEmpty() ? "" : name_ + "  ") + mail();
+    whose.setText(text);
+    card.setVisibility(!mail().isEmpty() && !signed.optBoolean(to) ? View.VISIBLE : View.GONE);
+  }
+
   private boolean phone() {
     return getPreferences(MODE_PRIVATE).getBoolean("phone" + to, false);
   }
@@ -309,6 +359,8 @@ public final class Browse extends Activity {
     name.setText(r.name);
     under.setText(r.proxy ? (r.country.isEmpty() ? "Own proxy" : Proxy.name(r.country)) + ", proxy locked" : "Phone internet");
     face.setImageBitmap(picture(r));
+    for (String t : Sites.ALL) tabs.get(t).setVisibility(r.gone.optBoolean(t) ? View.GONE : View.VISIBLE);
+    tell();
     lights();
   }
 
@@ -340,6 +392,8 @@ public final class Browse extends Activity {
         "signed",
         x -> {
           if (!(x instanceof JSONObject o) || isDestroyed()) return;
+          signed = o;
+          tell();
           for (String t : Sites.ALL) {
             GradientDrawable dot = new GradientDrawable();
             dot.setShape(GradientDrawable.OVAL);
@@ -422,7 +476,10 @@ public final class Browse extends Activity {
 
   /** Shows a site of this office, but only after its own internet has answered. */
   private void go(String site, String path) {
+    Rooms.Room own = rooms.rooms.get(office);
+    if (own != null && own.gone.optBoolean(site)) for (String t : Sites.ALL) if (!own.gone.optBoolean(t)) site = t;
     to = site;
+    tell();
     for (String t : Sites.ALL) tabs.get(t).setBackground(t.equals(to) ? under() : null);
     bar();
     address.setText(urls.getOrDefault(to, Sites.base(to)).replaceFirst("https?://(www\\.)?", ""));
@@ -480,6 +537,7 @@ public final class Browse extends Activity {
   }
 
   private String full(String path) {
+    if (path.startsWith("https://drive.google.com/")) return path;
     if (!to.equals("yt")) return rooms.base(office, to) + path;
     String channel = getSharedPreferences("web", 0).getString("channel" + office, "");
     return channel.isEmpty() ? door() : Sites.base(to) + "/channel/" + channel + path;

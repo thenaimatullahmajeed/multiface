@@ -40,6 +40,11 @@ final class Rooms {
     String sealed = "";
     String country = "";
     String zone = "";
+    /** Names and addresses of its accounts, for whoever signs in. */
+    JSONObject names = new JSONObject();
+    JSONObject mail = new JSONObject();
+    /** Sites that this office does not have. */
+    JSONObject gone = new JSONObject();
     boolean proxy;
     /** Test builds only: where the copies of the sites are. */
     String test = "";
@@ -230,6 +235,9 @@ final class Rooms {
       r.test = debug ? o.optString("test") : "";
       r.country = o.optString("country");
       r.zone = o.optString("zone");
+      r.names = o.optJSONObject("names") == null ? new JSONObject() : o.optJSONObject("names");
+      r.mail = o.optJSONObject("mail") == null ? new JSONObject() : o.optJSONObject("mail");
+      r.gone = o.optJSONObject("gone") == null ? new JSONObject() : o.optJSONObject("gone");
       boolean proxy = o.optString("net").equals("proxy");
       String sealed = o.optString("proxy");
       if (r.bridge != null && (!proxy || !sealed.equals(r.sealed))) {

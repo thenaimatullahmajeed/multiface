@@ -100,6 +100,7 @@ final class Engine {
   final Pilot pilot;
   final Feed feed;
   final Testers testers;
+  final Drive drive = new Drive(this);
   /** The browser's own name, as the sites saw it when the post was opened. */
   String agent = "";
   private final Context app;
@@ -136,7 +137,7 @@ final class Engine {
         4000);
   }
 
-  private File work() {
+  File work() {
     File d = new File(app.getCacheDir(), "work");
     d.mkdirs();
     return d;
@@ -207,13 +208,14 @@ final class Engine {
 
   /** This post is on the list already. */
   boolean coming(String post) {
+    if (drive.coming(post)) return true;
     for (Job j : jobs) if (j.post.id().equals(post) || !j.source.isEmpty() && post.equals(j.want)) return true;
     return false;
   }
 
   /** The page is in use, or a file is on its way. */
   boolean busy() {
-    return current != null || loading > 0 || feed.reading();
+    return current != null || loading > 0 || feed.reading() || drive.busy();
   }
 
   /** Room for one more video beside those that come in already. */
@@ -446,7 +448,7 @@ final class Engine {
     if (media == null || media.length() == 0 || v.optString("user").isEmpty()) {
       j.item = null;
       finish(j, "failed", "empty");
-    } else if (!j.source.isEmpty() && (media.length() != 1 || !media.optJSONObject(0).optBoolean("video"))) {
+    } else if (!j.source.isEmpty() && (media.length() != 1 || !media.optJSONObject(0).optBoolean("video")) && !pilot.wants(j.source, true)) {
       finish(j, "failed", "photo");
     } else if (j.source.isEmpty() && !store.hasAccount(account(j))) {
       finish(j, "confirm", "");
@@ -548,7 +550,7 @@ final class Engine {
         String kind = Gallery.clean(ready, video);
         if (!pictured) {
           pictured = Gallery.thumb(ready, video, new File(thumbs(), id + ".jpg"));
-          if (pictured && video) print = Gallery.print(ready, new File(thumbs(), id + ".jpg"));
+          if (pictured) print = video ? Gallery.print(ready, new File(thumbs(), id + ".jpg")) : Gallery.look(ready, media.length());
         }
         bytes += ready.length();
         Gallery.Saved s = Gallery.save(app, ready, kind, media.length() > 1 ? i + 1 : 0, hidden());
@@ -577,7 +579,7 @@ final class Engine {
         .put("at", System.currentTimeMillis())
         .put("bytes", bytes)
         .put("media", saved)
-        .put("video", anyVideo)
+        .put("video", anyVideo && media.length() == 1)
         .put("thumb", pictured)
         .put("caption", caption)
         .put("titles", title.isEmpty() ? new JSONArray() : new JSONArray().put(title))
@@ -633,21 +635,34 @@ final class Engine {
     String caption = e.optString("caption");
     JSONObject first = e.optJSONArray("media") == null ? null : e.optJSONArray("media").optJSONObject(0);
     String film = first != null && first.optString("mime").startsWith("video") ? first.optString("uri") : "";
+    String picture = first != null && first.optString("mime").startsWith("image") ? first.optString("uri") : "";
+    JSONArray before = new JSONArray();
+    for (JSONObject x : pilot.entries()) if (x != e && x.optString("account").equals(e.optString("account")) && x.optJSONArray("titles") != null && before.length() < 8) before.put(x.optJSONArray("titles").optString(0));
+    boolean about = !e.has("about");
     writer.execute(
         () -> {
           JSONObject v = null;
+          String tells = "";
           try {
-            if (Captions.wordless(caption)) {
+            if (!picture.isEmpty() && Captions.wordless(caption)) {
+              v = Net.picture(store.keys(), Gallery.small(app, picture), store.setting("language"), store.setting("style"), before.toString());
+            } else if (Captions.wordless(caption)) {
               // The caption's own emojis, else some that fit the video.
               String own = Captions.emojis(Captions.clean(caption), 5);
               if (own.isEmpty()) own = Net.emojis(store.keys(), film.isEmpty() ? null : Gallery.scenes(app, film));
               v = new JSONObject().put("titles", new JSONArray().put(own)).put("description", "").put("hashtags", new JSONArray()).put("ai", "emoji");
             } else v = Net.captions(store.keys(), caption, store.setting("language"), store.setting("style"));
+            // Two lines about what is seen; they help later when somebody asks something under it.
+            if (about) tells = Net.about(store.keys(), film.isEmpty() ? Gallery.small(app, picture) : Gallery.scenes(app, film), Captions.clean(caption));
           } catch (Exception x) {
             android.util.Log.w("MultiFaceSave", "titles failed", x);
           }
           JSONObject r = v;
-          main.post(() -> written(id, r));
+          String told = tells;
+          main.post(() -> {
+            if (!told.isEmpty()) store.edit(d -> { if (store.entry(id) != null) store.entry(id).put("about", told); });
+            written(id, r);
+          });
         });
   }
 
@@ -683,8 +698,125 @@ final class Engine {
     changed();
   }
 
+  /** Asks Groq or Gemini something beside the titles; the answer is null when that failed. */
+  interface Thought {
+    JSONObject of(String[] keys) throws Exception;
+  }
+
+  private final ExecutorService thinker = Executors.newFixedThreadPool(2);
+
+  void think(Thought t, Consumer<JSONObject> then) {
+    thinker.execute(() -> {
+      JSONObject r = null;
+      try {
+        r = t.of(store.keys());
+      } catch (Exception e) {
+        android.util.Log.w("MultiFaceSave", "thought", e);
+      }
+      JSONObject got = r;
+      main.post(() -> then.accept(got));
+    });
+  }
+
+  /** The files of one post, cleaned and kept: everything but where it belongs. */
+  private JSONObject made(String id, List<File> parts, boolean[] video, String about) throws Exception {
+    JSONArray media = new JSONArray();
+    String print = "";
+    boolean pictured = false;
+    long bytes = 0;
+    for (int i = 0; i < parts.size(); i++) {
+      File f = parts.get(i);
+      String kind = Gallery.clean(f, video[i]);
+      if (i == 0) {
+        File thumb = new File(thumbs(), id + ".jpg");
+        pictured = Gallery.thumb(f, video[i], thumb);
+        print = video[i] ? Gallery.print(f, thumb) : Gallery.look(f, parts.size());
+      }
+      bytes += f.length();
+      Gallery.Saved s = Gallery.save(app, f, kind, parts.size() > 1 ? i + 1 : 0, hidden());
+      media.put(new JSONObject().put("uri", s.uri()).put("mime", s.mime()).put("width", s.width()).put("height", s.height()));
+    }
+    String title = Captions.title(about, 90);
+    return new JSONObject().put("id", id).put("at", System.currentTimeMillis()).put("bytes", bytes).put("video", parts.size() == 1 && video[0]).put("thumb", pictured).put("print", print)
+        .put("media", media).put("caption", about).put("titles", title.isEmpty() ? new JSONArray() : new JSONArray().put(title))
+        .put("description", Captions.description(about)).put("hashtags", new JSONArray(Captions.hashtags(about))).put("ai", "");
+  }
+
+  private void keep(JSONObject e) {
+    store.edit(d -> d.put("entries", front(e, Store.list(d, "entries"))));
+    if (!pilot.arrived(e)) write(e.optString("id"));
+  }
+
+  /** The files of a shared folder are here: they become one post. */
+  void come(String source, JSONObject item, List<File> parts, Consumer<Boolean> then) {
+    files.execute(() -> {
+      JSONObject e = null;
+      try {
+        boolean[] video = new boolean[parts.size()];
+        if (item.optString("k").equals("v")) java.util.Arrays.fill(video, true);
+        String id = item.optString("p").replaceAll("[^\\w-]", "_") + "_" + System.currentTimeMillis();
+        e = made(id, parts, video, item.optString("text").trim());
+        e.put("post", item.optString("p")).put("account", source).put("owner", source).put("made", item.optLong("at"));
+      } catch (Exception x) {
+        android.util.Log.w("MultiFaceSave", "folder file", x);
+      } finally {
+        for (File f : parts) f.delete();
+      }
+      JSONObject got = e;
+      main.post(() -> {
+        if (got == null) feed.failed(source, "", item.optString("p"), "failed", "file");
+        else {
+          store.register.put(item.optString("p"), Register.SAVED);
+          keep(got);
+        }
+        then.accept(got != null);
+        changed();
+      });
+    });
+  }
+
+  private boolean picture(Uri u) {
+    return String.valueOf(app.getContentResolver().getType(u)).startsWith("image");
+  }
+
+  /** Pictures that were chosen together are one post, like an album. */
+  private void album(List<Uri> all, String office, String about) {
+    waiting++;
+    changed();
+    files.execute(() -> {
+      List<File> parts = new ArrayList<>();
+      JSONObject e = null;
+      try {
+        for (Uri u : all) {
+          File f = new File(work(), "own" + System.nanoTime());
+          parts.add(f);
+          try (InputStream in = app.getContentResolver().openInputStream(u); java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {
+            Gallery.copy(in, o);
+          }
+        }
+        String id = "phone_" + System.currentTimeMillis();
+        e = made(id, parts, new boolean[parts.size()], about).put("post", "phone:" + id).put("account", "phone:" + office).put("made", System.currentTimeMillis());
+      } catch (Exception x) {
+        android.util.Log.w("MultiFaceSave", "own pictures", x);
+      } finally {
+        for (File f : parts) f.delete();
+      }
+      JSONObject got = e;
+      main.post(() -> {
+        waiting--;
+        if (got == null) pilot.fileFailed();
+        else keep(got);
+        changed();
+      });
+    });
+  }
+
   /** A client's own file from the phone: a copy is cleaned and joins the line of that office. */
-  void take(List<Uri> files_, String office, String about) {
+  void take(List<Uri> chosen, String office, String about) {
+    List<Uri> pictures = new ArrayList<>();
+    List<Uri> files_ = new ArrayList<>();
+    for (Uri u : chosen) (picture(u) ? pictures : files_).add(u);
+    if (!pictures.isEmpty()) album(pictures.subList(0, Math.min(40, pictures.size())), office, about);
     for (Uri u : files_) {
       waiting++;
       changed();
@@ -697,18 +829,7 @@ final class Engine {
                 Gallery.copy(in, o);
               }
               String id = "phone_" + System.currentTimeMillis();
-              String kind = Gallery.clean(f, true);
-              File thumb = new File(thumbs(), id + ".jpg");
-              boolean pictured = Gallery.thumb(f, true, thumb);
-              long length = f.length();
-              String print = Gallery.print(f, thumb);
-              Gallery.Saved s = Gallery.save(app, f, kind, 0, hidden());
-              String title = Captions.title(about, 90);
-              e = new JSONObject().put("id", id).put("post", "phone:" + id).put("account", "phone:" + office).put("at", System.currentTimeMillis())
-                  .put("made", System.currentTimeMillis()).put("bytes", length).put("video", true).put("thumb", pictured).put("print", print)
-                  .put("media", new JSONArray().put(new JSONObject().put("uri", s.uri()).put("mime", s.mime()).put("width", s.width()).put("height", s.height())))
-                  .put("caption", about).put("titles", title.isEmpty() ? new JSONArray() : new JSONArray().put(title))
-                  .put("description", Captions.description(about)).put("hashtags", new JSONArray(Captions.hashtags(about))).put("ai", "");
+              e = made(id, List.of(f), new boolean[] {true}, about).put("post", "phone:" + id).put("account", "phone:" + office).put("made", System.currentTimeMillis());
             } catch (Exception x) {
               android.util.Log.w("MultiFaceSave", "own file", x);
             } finally {
@@ -719,10 +840,7 @@ final class Engine {
                 () -> {
                   waiting--;
                   if (got == null) pilot.fileFailed();
-                  else {
-                    store.edit(d -> d.put("entries", front(got, Store.list(d, "entries"))));
-                    if (!pilot.arrived(got)) write(got.optString("id"));
-                  }
+                  else keep(got);
                   changed();
                 });
           });

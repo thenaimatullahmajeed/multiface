@@ -1,0 +1,14 @@
+<!doctype html><title>Studio</title><body><h1>Studio lists</h1><div id="r"></div><script>
+// Copies of Studio's list of videos and of its comments.
+const r = document.getElementById("r"), esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+if (/comments/.test(location.pathname)) fetch("/comments?to=yt").then((x) => x.json()).then((all) => {
+  r.innerHTML = all.map((c, i) => `<ytcp-comment-thread style="display:block;padding:9px"><ytcp-comment style="display:block"><a id="name">${esc(c.who)}</a> <a id="published-time-text">${c.when}</a><yt-formatted-string id="content-text" style="display:block">${esc(c.text)}</yt-formatted-string><ytcp-button id="reply-button" role="button" style="display:inline-block;padding:6px">Reply</ytcp-button><div class="box"></div></ytcp-comment><ytcp-comment-video-thumbnail style="display:block"><a href="/video/abcdefghij${i}/edit"><span id="video-title">${esc(c.video)}</span></a></ytcp-comment-video-thumbnail></ytcp-comment-thread>`).join("");
+  document.querySelectorAll("ytcp-comment").forEach((e, i) => (e.querySelector("#reply-button").onclick = () => {
+    e.querySelector(".box").innerHTML = '<textarea style="width:90%"></textarea><ytcp-button id="cancel-button" role="button" style="display:inline-block;padding:6px">Cancel</ytcp-button><ytcp-button id="submit-button" role="button" style="display:inline-block;padding:6px" disabled>Reply</ytcp-button>';
+    const t = e.querySelector("textarea"), b = e.querySelector("#submit-button");
+    t.oninput = () => (window.text = t.value, b.toggleAttribute("disabled", !t.value));
+    b.onclick = () => { if (b.hasAttribute("disabled")) return; window.n = (window.n || 0) + 1; window.answered = [all[i].who, t.value]; window.done && fetch("/answer", { method: "POST", body: JSON.stringify({ to: "yt", who: all[i].who, text: t.value }) }); e.querySelector(".box").innerHTML = ""; };
+  }));
+});
+else fetch("/posts?to=yt").then((x) => x.json()).then((all) => (r.innerHTML = all.map((p) => `<ytcp-video-row style="display:block"><a href="/video/${p.id}/edit"><img style="width:80px;height:50px"></a><div><a id="video-title" href="/video/${p.id}/edit">${esc(p.text)}</a><span>Public</span></div></ytcp-video-row>`).join("")));
+</script>

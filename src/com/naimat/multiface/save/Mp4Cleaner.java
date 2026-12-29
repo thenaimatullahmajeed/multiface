@@ -11,7 +11,8 @@ import java.util.Set;
 
 /**
  * Removes everything an MP4 or MOV says about where it came from: tags,
- * location, phone, app, dates, ids. The picture and the sound are not touched.
+ * location, phone, app, dates, ids, and the note that an encoder leaves inside
+ * the picture stream. The picture and the sound are not touched.
  *
  * Works in place: a box that must go becomes an empty "free" box of the same
  * size, so nothing moves, no quality is lost and it takes a moment even on a
@@ -128,6 +129,7 @@ public final class Mp4Cleaner {
       drop(trak);
       return;
     }
+    if (kind.equals("vide")) notes(mdia);
     for (Box b : boxes(trak.body, trak.end)) {
       if (!TRAK.contains(b.type)) drop(b);
       else if (b.type.equals("tkhd")) times(b);
@@ -167,7 +169,124 @@ public final class Mp4Cleaner {
     }
   }
 
+  private interface Part {
+    void at(long from, long to) throws IOException;
+  }
+
   private void wipeSamples(Box mdia) throws IOException {
+    samples(mdia, this::zero);
+  }
+
+  /** x264 and others write their name and settings between the pictures; every such note becomes filler. */
+  private void notes(Box mdia) throws IOException {
+    Box minf = find(mdia, "minf");
+    Box stbl = minf == null ? null : find(minf, "stbl");
+    Box stsd = stbl == null ? null : find(stbl, "stsd");
+    List<Box> kinds = stsd == null ? List.of() : boxes(stsd.body + 8, stsd.end);
+    if (kinds.isEmpty()) return;
+    Box kind = kinds.get(0);
+    boolean hevc = Set.of("hvc1", "hev1").contains(kind.type);
+    if (!hevc && !Set.of("avc1", "avc3").contains(kind.type)) return;
+    Box setup = null;
+    for (Box b : boxes(kind.body + 78, kind.end)) if (b.type.equals(hevc ? "hvcC" : "avcC")) setup = b;
+    if (setup == null) return;
+    int wide = (read(setup.body + (hevc ? 21 : 4), 1)[0] & 3) + 1;
+    if (hevc) {
+      // The setup of this kind may hold a copy of the note.
+      byte[] b = read(setup.body, (int) (setup.end - setup.body));
+      int at = 23;
+      for (int kinds_ = b.length > 22 ? b[22] & 0xff : 0; kinds_ > 0 && at + 3 <= b.length; kinds_--) {
+        int type = b[at] & 63;
+        int n = (b[at + 1] & 0xff) << 8 | b[at + 2] & 0xff;
+        at += 3;
+        for (; n > 0 && at + 2 <= b.length; n--) {
+          int size = (b[at] & 0xff) << 8 | b[at + 1] & 0xff;
+          if (at + 2 + size > b.length) return;
+          if (type == 39 || type == 40) note(setup.body + at + 2, size, true);
+          at += 2 + size;
+        }
+      }
+    }
+    samples(mdia, (from, to) -> {
+      for (long at = from; at + wide < to; ) {
+        byte[] head = read(at, (int) Math.min(wide + 2, to - at));
+        long size = 0;
+        for (int i = 0; i < wide; i++) size = size << 8 | head[i] & 0xff;
+        long body = at + wide;
+        if (size < 2 || body + size > to || head.length < wide + 2) return;
+        int type = hevc ? head[wide] >> 1 & 63 : head[wide] & 31;
+        if (hevc ? type == 39 || type == 40 : type == 6) note(body, (int) size, hevc);
+        at = body + size;
+      }
+    });
+  }
+
+  /** One unit of notes: only the free text of an encoder goes, what a player needs stays. */
+  private void note(long at, int size, boolean hevc) throws IOException {
+    if (size > 1 << 20) return;
+    byte[] b = read(at, size);
+    int head = hevc ? 2 : 1;
+    // The bytes as they are meant, each with its place; a 3 after two zeros is only a guard.
+    int[] place = new int[size];
+    int n = 0;
+    for (int i = head, zeros = 0; i < size; i++) {
+      if (zeros >= 2 && b[i] == 3) {
+        zeros = 0;
+        continue;
+      }
+      zeros = b[i] == 0 ? zeros + 1 : 0;
+      place[n++] = i;
+    }
+    boolean free = false;
+    boolean other = false;
+    byte[] now = b.clone();
+    for (int p = 0; p + 2 < n && (b[place[p]] & 0xff) != 0x80; ) {
+      int type = 0;
+      while (p < n && b[place[p]] == -1) {
+        type += 255;
+        p++;
+      }
+      if (p >= n) return;
+      type += b[place[p++]] & 0xff;
+      int length = 0;
+      while (p < n && b[place[p]] == -1) {
+        length += 255;
+        p++;
+      }
+      if (p >= n) return;
+      length += b[place[p++]] & 0xff;
+      if (p + length > n) return;
+      if (type == 5) {
+        for (int i = 0; i < length; i++) {
+          // Two zeros before a guard stay, or the unit could not be read any more.
+          boolean stays = p + i + 1 < n && place[p + i + 1] - place[p + i] == 2 || p + i + 2 < n && place[p + i + 2] - place[p + i + 1] == 2;
+          if (stays || b[place[p + i]] == -1) continue;
+          free = true;
+          now[place[p + i]] = -1;
+        }
+      } else other = true;
+      p += length;
+    }
+    if (!free) return;
+    if (leaks != null) {
+      leaks.add("encoder note");
+      return;
+    }
+    if (!other) {
+      // Nothing else in it: the whole unit becomes filler, which every player passes over.
+      java.util.Arrays.fill(now, (byte) 0xff);
+      if (hevc) {
+        now[0] = (byte) (b[0] & 0x81 | 38 << 1);
+        now[1] = b[1];
+      } else now[0] = 12;
+      now[size - 1] = (byte) 0x80;
+    }
+    f.seek(at);
+    f.write(now);
+  }
+
+  /** Every single picture or sound of a track, where it lies in the file. */
+  private void samples(Box mdia, Part part) throws IOException {
     Box minf = find(mdia, "minf");
     Box stbl = minf == null ? null : find(minf, "stbl");
     if (stbl == null) return;
@@ -190,11 +309,11 @@ public final class Mp4Cleaner {
       while (run + 1 < runCount && runs.getInt(8 + (run + 1) * 12) <= c + 1) run++;
       int per = runCount == 0 ? 0 : runs.getInt(8 + run * 12 + 4);
       long offset = wide ? at.getLong(8 + c * 8) : at.getInt(8 + c * 4) & 0xffffffffL;
-      long bytes = 0;
       for (int i = 0; i < per && sample < samples; i++, sample++) {
-        bytes += fixed != 0 ? fixed : size.getInt(12 + sample * 4);
+        long bytes = fixed != 0 ? fixed : size.getInt(12 + sample * 4) & 0xffffffffL;
+        if (offset >= 0 && offset + bytes <= f.length()) part.at(offset, offset + bytes);
+        offset += bytes;
       }
-      if (offset >= 0 && offset + bytes <= f.length()) zero(offset, offset + bytes);
     }
   }
 

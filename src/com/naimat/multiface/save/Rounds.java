@@ -44,6 +44,7 @@ final class Rounds {
     final String entry;
     final List<String> sites;
     final boolean auto;
+    final boolean pictures;
     final long since = System.currentTimeMillis();
     final Map<String, String> state = new HashMap<>();
     int at = -1;
@@ -52,7 +53,8 @@ final class Rounds {
     String text = "Starting";
     long heard = System.currentTimeMillis();
 
-    Run(String office, String entry, List<String> sites, boolean auto) {
+    Run(String office, String entry, List<String> sites, boolean auto, boolean pictures) {
+      this.pictures = pictures;
       this.office = office;
       this.entry = entry;
       this.sites = sites;
@@ -106,8 +108,14 @@ final class Rounds {
     for (int i = 0; order != null && i < order.length(); i++) if (Sites.ALL.contains(order.optString(i)) && !out.contains(order.optString(i))) out.add(order.optString(i));
     for (String to : Sites.ALL) if (!out.contains(to)) out.add(to);
     JSONObject off = o.optJSONObject("off");
-    out.removeIf(to -> !in(o, to) || off != null && off.optBoolean(to));
+    out.removeIf(to -> !in(o, to) || gone(o, to) || off != null && off.optBoolean(to));
     return out;
+  }
+
+  /** The office does not have this site: a member took it out. */
+  static boolean gone(JSONObject o, String to) {
+    JSONObject g = o.optJSONObject("gone");
+    return g != null && g.optBoolean(to);
   }
 
   /** Its internet: an account that was added to an office uses the office's own, unless it has another one. */
@@ -144,13 +152,27 @@ final class Rounds {
     return Math.min(most, Day.warm(o.optLong("since"), !o.optString("age").equals("long"), now));
   }
 
+  /** Posts with pictures a day, beside the videos; the care for the account holds for them too. */
+  int pics(JSONObject o, long now) {
+    if (!in(o, "fb") || !pilot.takes(o, true)) return 0;
+    return Math.min(o.optInt("pics", 1), Day.warm(o.optLong("since"), !o.optString("age").equals("long"), now));
+  }
+
   int when(JSONObject o) {
     return store.setting("asleep").equals("1") ? Day.ALWAYS : o.optInt("when", 7);
   }
 
   List<Long> did(JSONObject o) {
+    return did(o, false);
+  }
+
+  private static String log(boolean pictures) {
+    return pictures ? "didPics" : "did";
+  }
+
+  List<Long> did(JSONObject o, boolean pictures) {
     List<Long> out = new ArrayList<>();
-    JSONArray a = o.optJSONArray("did");
+    JSONArray a = o.optJSONArray(log(pictures));
     for (int i = 0; a != null && i < a.length(); i++) out.add(a.optLong(i));
     return out;
   }
@@ -161,9 +183,18 @@ final class Rounds {
   }
 
   /** The first video that can start this moment; one whose only site has to wait does not hold up the others. */
-  private JSONObject first(JSONObject o, long now) {
-    for (JSONObject e : line(o, now)) if (!open(o, e, now).isEmpty()) return e;
+  private JSONObject first(JSONObject o, long now, boolean pictures) {
+    for (JSONObject e : line(o, now)) if (Pilot.pictures(e) == pictures && !open(o, e, now).isEmpty()) return e;
     return null;
+  }
+
+  /** 0 when the next video, or the next post with pictures, may start now. The two keep an hour between them. */
+  private long due(JSONObject o, JSONObject e, long now) {
+    boolean p = Pilot.pictures(e);
+    int per = p ? pics(o, now) : per(o, now);
+    List<Long> other = did(o, !p);
+    if (per <= 0 || !other.isEmpty() && now - other.get(other.size() - 1) < Math.min(60, gap()) * MINUTE) return -1;
+    return Day.due(now, zone(o), per, when(o), gap(), o.optString("id") + (p ? "p" : ""), did(o, p), pilot.young(e, now));
   }
 
   /** The videos of an office in their order; each one still has a site to go to. */
@@ -190,15 +221,20 @@ final class Rounds {
     List<Plan.Slot> out = new ArrayList<>();
     for (JSONObject o : pilot.offices()) {
       if (!works(o)) continue;
-      List<JSONObject> line = line(o, now);
-      int fresh = 0;
-      while (fresh < line.size() && pilot.young(line.get(fresh), now)) fresh++;
+      List<JSONObject> all = line(o, now);
       Run r = runs.get(group(o));
-      if (r != null && r.office.equals(o.optString("id"))) line.removeIf(e -> e.optString("id").equals(r.entry));
-      List<Long> at = Day.forecast(now, zone(o), t -> per(o, t), when(o), gap(), o.optString("id"), did(o), fresh, Math.min(max, line.size()));
-      for (int i = 0; i < at.size(); i++) {
-        JSONObject e = line.get(i);
-        for (String to : sites(o)) if (ready(o, to) && !pilot.held(o, to, now) && !pilot.done(o, to, e.optString("post"))) out.add(new Plan.Slot(o.optString("id") + "|" + to, e.optString("id"), at.get(i)));
+      if (r != null && r.office.equals(o.optString("id"))) all.removeIf(e -> e.optString("id").equals(r.entry));
+      for (boolean p : new boolean[] {false, true}) {
+        List<JSONObject> line = new ArrayList<>(all);
+        line.removeIf(e -> Pilot.pictures(e) != p);
+        if (line.isEmpty()) continue;
+        int fresh = 0;
+        while (fresh < line.size() && pilot.young(line.get(fresh), now)) fresh++;
+        List<Long> at = Day.forecast(now, zone(o), t -> p ? pics(o, t) : per(o, t), when(o), gap(), o.optString("id") + (p ? "p" : ""), did(o, p), fresh, Math.min(max, line.size()));
+        for (int i = 0; i < at.size(); i++) {
+          JSONObject e = line.get(i);
+          for (String to : sites(o)) if ((!p || to.equals("fb")) && ready(o, to) && !pilot.held(o, to, now) && !pilot.done(o, to, e.optString("post"))) out.add(new Plan.Slot(o.optString("id") + "|" + to, e.optString("id"), at.get(i)));
+        }
       }
     }
     out.sort((a, b) -> Long.compare(a.at(), b.at()));
@@ -277,29 +313,30 @@ final class Rounds {
     int room = allowed() - runs.size();
     while (room-- > 0) {
       JSONObject best = null;
+      JSONObject what = null;
       long rank = Long.MAX_VALUE;
       for (JSONObject o : pilot.offices()) {
         if (!works(o) || busy(o) || o.optLong("later") > now) continue;
-        JSONObject e = first(o, now);
-        if (e == null) continue;
-        boolean fresh = pilot.young(e, now);
-        List<Long> did = did(o);
-        if (Day.due(now, zone(o), per(o, now), when(o), gap(), o.optString("id"), did, fresh) != 0) continue;
-        long r = (did.isEmpty() ? 0 : did.get(did.size() - 1)) - (fresh ? Plan.DAY * 365 : 0);
-        if (r < rank) {
-          rank = r;
-          best = o;
+        for (boolean p : new boolean[] {false, true}) {
+          JSONObject e = first(o, now, p);
+          if (e == null || due(o, e, now) != 0) continue;
+          List<Long> did = did(o, p);
+          long r = (did.isEmpty() ? 0 : did.get(did.size() - 1)) - (pilot.young(e, now) ? Plan.DAY * 365 : 0);
+          if (r < rank) {
+            rank = r;
+            best = o;
+            what = e;
+          }
         }
       }
       if (best == null) return;
-      JSONObject e = first(best, now);
-      start(best, e, open(best, e, now), true);
+      start(best, what, open(best, what, now), true);
     }
   }
 
   /** At work already, or a person is in there. */
-  private boolean busy(JSONObject o) {
-    if (runs.containsKey(group(o))) return true;
+  boolean busy(JSONObject o) {
+    if (runs.containsKey(group(o)) || pilot.errands.in(group(o))) return true;
     JSONObject p = person.isEmpty() ? null : pilot.office(person);
     return p != null && group(p).equals(group(o));
   }
@@ -316,11 +353,11 @@ final class Rounds {
       pilot.note("A video was set aside", "Its file is not on the phone any more");
       return;
     }
-    Run r = new Run(id, e.optString("id"), new ArrayList<>(sites), auto);
+    Run r = new Run(id, e.optString("id"), new ArrayList<>(sites), auto, Pilot.pictures(e));
     runs.put(group(o), r);
     if (auto) {
       store.edit(d -> {
-        JSONArray did = Store.list(o, "did");
+        JSONArray did = Store.list(o, log(r.pictures));
         did.put(r.since);
         while (did.length() > 12) did.remove(0);
       });
@@ -351,7 +388,8 @@ final class Rounds {
     b.putString("caption", words[1]);
     b.putString("page", o.optString("page"));
     b.putBoolean("kids", o.optString("kids").equals("yes"));
-    b.putString("video", Pilot.file(e));
+    b.putStringArray("files", Pilot.files(e));
+    b.putBoolean("pictures", r.pictures);
     write();
     ask(Web.POST, b);
     pilot.changed();
@@ -364,7 +402,7 @@ final class Rounds {
     if (r.auto && !any) {
       JSONObject o = pilot.office(r.office);
       if (o != null) store.edit(d -> {
-        JSONArray did = Store.list(o, "did");
+        JSONArray did = Store.list(o, log(r.pictures));
         for (int i = did.length() - 1; i >= 0; i--) if (did.optLong(i) == r.since) did.remove(i);
         o.put("later", System.currentTimeMillis() + (Net.check ? 4000 : 10 * MINUTE));
       });
@@ -388,6 +426,10 @@ final class Rounds {
     for (Run x : runs.values()) if (x.no == no) r = x;
     if (r == null) return;
     r.heard = System.currentTimeMillis();
+    if (state.equals("link")) {
+      pilot.posts.link(no, text);
+      return;
+    }
     if (state.matches("step|publish")) {
       r.text = text;
       if (state.equals("publish")) {
@@ -459,7 +501,7 @@ final class Rounds {
         pilot.finished(s.optInt("no"), "wait", "The phone started again");
         JSONObject o = pilot.office(s.optString("office"));
         if (o != null) store.edit(d -> {
-          JSONArray did = Store.list(o, "did");
+          JSONArray did = Store.list(o, log(store.entry(s.optString("entry")) != null && Pilot.pictures(store.entry(s.optString("entry")))));
           if (did.length() > 0 && now - did.optLong(did.length() - 1) < Plan.HOUR) did.remove(did.length() - 1);
         });
       }
@@ -524,6 +566,7 @@ final class Rounds {
       else heard(r.no, "net", "Android took the memory, it is tried again");
     }
     person = "";
+    pilot.errands.lost();
     for (String k : new ArrayList<>(waits.keySet())) answer(k, "");
   }
 
@@ -549,6 +592,7 @@ final class Rounds {
     String office = b.getString("office", "");
     switch (b.getString("what", "")) {
       case "state" -> heard(b.getInt("no"), b.getString("state", ""), b.getString("text", ""));
+      case "errand" -> pilot.errands.heard(b.getInt("no"), b.getString("text", "{}"));
       case "signed" -> signed(office, b.getString("text", "{}"));
       case "cookies" -> answer("cookies" + office, b.getString("text", ""));
       case "report" -> Report.page(app, office, b.getString("text", ""));
@@ -558,7 +602,7 @@ final class Rounds {
         if (office.isEmpty()) main.post(pilot::tick);
       }
       case "bye" -> {
-        if (runs.isEmpty() && waits.isEmpty() && queue.isEmpty()) unbind();
+        if (runs.isEmpty() && pilot.errands.now == null && waits.isEmpty() && queue.isEmpty()) unbind();
       }
       default -> {}
     }
@@ -576,6 +620,7 @@ final class Rounds {
       store.edit(d -> o.put("signed", now));
       for (String to : Sites.ALL) {
         String k = office + "|" + to;
+        if (gone(o, to)) continue;
         if (now.optBoolean(to)) {
           if (!in(o, to)) {
             // From now on this site is posted inside; the app that did it before is not asked any more.
@@ -640,7 +685,7 @@ final class Rounds {
       for (JSONObject o : pilot.offices()) {
         JSONObject r = room(o);
         if (r == null) continue;
-        all.put(new JSONObject().put("id", o.optString("id")).put("name", o.optString("name")).put("net", r.optString("net")).put("proxy", r.optString("proxy")).put("country", r.optString("country")).put("zone", r.optString("zone")).put("face", pilot.face(o)).put("test", test));
+        all.put(new JSONObject().put("id", o.optString("id")).put("name", o.optString("name")).put("net", r.optString("net")).put("proxy", r.optString("proxy")).put("country", r.optString("country")).put("zone", r.optString("zone")).put("face", pilot.face(o)).put("names", o.optJSONObject("names")).put("mail", o.optJSONObject("mail")).put("gone", o.optJSONObject("gone")).put("test", test));
       }
     } catch (JSONException e) {
       return;
@@ -679,8 +724,10 @@ final class Rounds {
     ZoneId z = zone(o);
     int per = per(o, now);
     JSONArray at = new JSONArray();
+    JSONArray pics = new JSONArray();
     for (long t : Day.starts(Day.of(now, z).plusDays(1), z, per, when(o), gap(), o.optString("id"))) at.put(t);
-    return new JSONObject().put("zone", z.getId()).put("per", per).put("warm", Day.day(o.optLong("since"), now)).put("tomorrow", at)
+    for (long t : Day.starts(Day.of(now, z).plusDays(1), z, pics(o, now), when(o), gap(), o.optString("id") + "p")) pics.put(t);
+    return new JSONObject().put("zone", z.getId()).put("per", per).put("pics", pics(o, now)).put("tomorrowPics", pics).put("warm", Day.day(o.optLong("since"), now)).put("tomorrow", at)
         .put("due", works(o) ? Day.due(now, z, per, when(o), gap(), o.optString("id"), did(o), false) : -1);
   }
 }

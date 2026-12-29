@@ -147,8 +147,12 @@ public final class Plan {
     return out;
   }
 
+  /** Files of shared folders with the time they were seen first. */
+  static final java.util.Map<String, Long> SEEN = new java.util.concurrent.ConcurrentHashMap<>();
+
   /** When a post was made, which its own number says; 0 if it does not. */
   public static long posted(String post) {
+    if (post.startsWith("drive:")) return SEEN.getOrDefault(post, 0L);
     String code = post.substring(post.indexOf(':') + 1);
     try {
       if (post.startsWith(Links.TT)) return (Long.parseLong(code) >>> 32) * 1000;

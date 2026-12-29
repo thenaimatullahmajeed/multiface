@@ -171,7 +171,7 @@ final class Net {
     for (String key : scenes == null ? new String[0] : keys) {
       if (key.isEmpty()) continue;
       try {
-        String eyes = model(key, "(?i).*(vision|-vl|scout|maverick|qwen3\\.\\d+-\\d+b|muse-spark).*");
+        String eyes = model(key, EYES);
         if (eyes.isEmpty()) continue;
         JSONArray parts =
             new JSONArray()
@@ -189,8 +189,89 @@ final class Net {
     return "\uD83D\uDD25\uD83D\uDD25";
   }
 
+  private static final String EYES = "(?i).*(vision|-vl|scout|maverick|qwen3\\.\\d+-\\d+b|muse-spark|gemini-[\\d.]+-flash).*";
+
+  /** Asks each key in turn; a picture goes along when there is one. The answer is the JSON that was asked for. */
+  private static JSONObject ask(String[] keys, String text, byte[] picture, double heat) throws Exception {
+    if (keys.length == 0) return new JSONObject().put("error", "nokey");
+    String error = "net";
+    for (String key : keys) {
+      if (key.isEmpty()) continue;
+      try {
+        String model = picture == null ? model(key) : model(key, EYES);
+        if (model.isEmpty()) {
+          error = "groq";
+          continue;
+        }
+        Object said = text;
+        if (picture != null) {
+          said = new JSONArray()
+              .put(new JSONObject().put("type", "text").put("text", text))
+              .put(new JSONObject().put("type", "image_url").put("image_url", new JSONObject().put("url", "data:image/jpeg;base64," + android.util.Base64.encodeToString(picture, android.util.Base64.NO_WRAP))));
+        }
+        JSONObject ask = new JSONObject().put("model", model).put("temperature", heat).put("response_format", new JSONObject().put("type", "json_object"))
+            .put("messages", new JSONArray().put(new JSONObject().put("role", "user").put("content", said)));
+        String got = new JSONObject(json(key, "/chat/completions", ask.toString())).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
+        got = got.substring(got.lastIndexOf("</think>") + 1);
+        return new JSONObject(got.substring(Math.max(0, got.indexOf('{')), got.lastIndexOf('}') + 1));
+      } catch (Refused e) {
+        error = e.status == 429 ? "limit" : e.status == 401 || e.status == 403 ? "badkey" : "groq";
+      } catch (IOException e) {
+        error = "net";
+      } catch (org.json.JSONException | IndexOutOfBoundsException e) {
+        error = "groq";
+      }
+    }
+    return new JSONObject().put("error", error);
+  }
+
+  /** Words for a picture that came without any, in the voice of its owner. */
+  static JSONObject picture(String[] keys, byte[] jpeg, String language, String style, String before) throws Exception {
+    if (jpeg == null) return new JSONObject().put("error", "groq");
+    for (int again = 0; again < 2; again++) {
+      JSONObject v = ask(keys, Captions.picture(language, style, before), jpeg, 0.9);
+      if (v.has("error")) return v;
+      JSONArray titles = new JSONArray();
+      for (String t : strings(v.optJSONArray("titles"))) {
+        String title = Captions.title(t, 120);
+        if (!title.isEmpty() && !Captions.dirty(t) && !Captions.bait(t) && !before.contains(title) && titles.length() < 3) titles.put(title);
+      }
+      if (titles.length() == 0) continue;
+      String more = Captions.clean(v.optString("description"));
+      return new JSONObject().put("titles", titles).put("description", Captions.bait(more) ? "" : more).put("hashtags", new JSONArray(Captions.tags(strings(v.optJSONArray("hashtags")), 6)));
+    }
+    return new JSONObject().put("error", "groq");
+  }
+
+  /** What is seen in a video or picture, in two or three plain lines; "" when nobody can tell. */
+  static String about(String[] keys, byte[] scenes, String caption) {
+    if (scenes == null || keys.length == 0) return "";
+    try {
+      return ask(keys, "The picture shows a post, or three scenes of a video side by side. Its caption: \"" + caption + "\". Describe in 2 or 3 short English sentences only what is seen for certain: things, place, colours, action. No guesses about who a person is, their age or body. Answer only JSON: {\"about\":\"...\"}", scenes, 0.2).optString("about").trim();
+    } catch (Exception e) {
+      return "";
+    }
+  }
+
+  /** Answers to choose from for one comment. */
+  static JSONObject answers(String[] keys, String office, String about, String who, String comment, String before) throws Exception {
+    JSONObject v = ask(keys, Captions.answers(office, about, who, comment, before), null, 0.8);
+    if (v.has("error")) return v;
+    JSONArray out = new JSONArray();
+    StringBuilder all = new StringBuilder(before);
+    JSONArray got = v.optJSONArray("replies");
+    for (int i = 0; got != null && i < got.length() && out.length() < 3; i++) {
+      JSONObject r = got.optJSONObject(i);
+      if (r == null || r.optString("text").isBlank()) continue;
+      out.put(new JSONObject().put("text", r.optString("text").trim()).put("english", r.optString("english").trim()));
+      all.append(all.length() == 0 ? "" : " | ").append(r.optString("text").trim());
+    }
+    if (out.length() == 0) return new JSONObject().put("error", "groq");
+    return new JSONObject().put("replies", out).put("meaning", v.optString("meaning").trim()).put("person", v.optBoolean("person")).put("all", all.substring(Math.max(0, all.length() - 1500)));
+  }
+
   static String model(String key) throws Exception {
-    String m = model(key, ".*gpt-oss-120b.*", ".*llama.*70b.*", ".*");
+    String m = model(key, ".*gpt-oss-120b.*", ".*llama.*70b.*", ".*gemini-[\\d.]+-flash(-lite)?", ".*gemini.*flash.*", ".*");
     if (m.isEmpty()) throw new Refused(404);
     return m;
   }
@@ -201,7 +282,7 @@ final class Net {
     List<String> ids = new ArrayList<>();
     for (int i = 0; i < all.length(); i++) {
       String id = all.getJSONObject(i).optString("id");
-      if (!id.matches("(?i).*(whisper|tts|guard|orpheus).*")) ids.add(id);
+      if (!id.matches("(?i).*(whisper|tts|guard|orpheus|embedding|image|audio|live|veo|imagen).*")) ids.add(id);
     }
     for (String want : wanted) {
       for (String id : ids) if (id.matches(want)) return id;
@@ -216,7 +297,9 @@ final class Net {
   }
 
   private static String json(String key, String path, String body) throws IOException {
-    HttpURLConnection c = (HttpURLConnection) new URL(groq + path).openConnection();
+    // A key of Google AI Studio works in the same way at Google's own address.
+    String base = !check && key.startsWith("AIza") ? "https://generativelanguage.googleapis.com/v1beta/openai" : groq;
+    HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
     c.setConnectTimeout(20000);
     c.setReadTimeout(60000);
     c.setRequestProperty("Authorization", "Bearer " + key);

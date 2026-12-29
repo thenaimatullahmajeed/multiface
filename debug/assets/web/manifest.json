@@ -39,7 +39,9 @@
   {
    "matches": [
     "https://studio.youtube.com/*",
-    "http://10.0.2.2/yt*"
+    "http://10.0.2.2/yt*",
+    "http://10.0.2.2/videos/*",
+    "http://10.0.2.2/comments/*"
    ],
    "js": [
     "kit.js",
@@ -50,7 +52,7 @@
   {
    "matches": [
     "https://www.tiktok.com/*",
-    "http://10.0.2.2/tiktokstudio/upload*"
+    "http://10.0.2.2/tiktokstudio/*"
    ],
    "js": [
     "kit.js",
@@ -62,11 +64,24 @@
    "matches": [
     "https://www.facebook.com/*",
     "https://business.facebook.com/*",
-    "http://10.0.2.2/reels/create/*"
+    "http://10.0.2.2/reels/create/*",
+    "http://10.0.2.2/me/*",
+    "http://10.0.2.2/professional_dashboard/*"
    ],
    "js": [
     "kit.js",
     "fb.js"
+   ],
+   "run_at": "document_idle"
+  },
+  {
+   "matches": [
+    "https://drive.google.com/embeddedfolderview*",
+    "http://10.0.2.2/embeddedfolderview*"
+   ],
+   "js": [
+    "kit.js",
+    "drive.js"
    ],
    "run_at": "document_idle"
   },

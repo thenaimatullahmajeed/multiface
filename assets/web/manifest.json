@@ -66,6 +66,16 @@
     "fb.js"
    ],
    "run_at": "document_idle"
+  },
+  {
+   "matches": [
+    "https://drive.google.com/embeddedfolderview*"
+   ],
+   "js": [
+    "kit.js",
+    "drive.js"
+   ],
+   "run_at": "document_idle"
   }
  ]
 }

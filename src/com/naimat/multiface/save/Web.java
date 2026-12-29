@@ -19,7 +19,7 @@ import org.json.JSONObject;
  * memory back as soon as nothing runs and nobody looks at a page.
  */
 public final class Web extends Service {
-  static final int POST = 1, STOP = 2, LOOK = 3, COOKIES = 4, PUT = 5, WIPE = 6, HELLO = 7;
+  static final int POST = 1, STOP = 2, LOOK = 3, COOKIES = 4, PUT = 5, WIPE = 6, HELLO = 7, VISIT = 8;
   private static final long IDLE = 2 * 60_000;
   static Web me;
   /** The office that a person has open, "" when none. */
@@ -27,6 +27,7 @@ public final class Web extends Service {
   private static Messenger ear;
   private static final Handler main = new Handler(Looper.getMainLooper());
   private final List<Worker> workers = new ArrayList<>();
+  private final List<Visit> visits = new ArrayList<>();
   private Rooms rooms;
 
   @Override
@@ -60,6 +61,18 @@ public final class Web extends Service {
       case STOP -> {
         for (Worker w : new ArrayList<>(workers)) if (w.no == b.getInt("no")) w.stop();
       }
+      case VISIT -> {
+        main.removeCallbacks(bye);
+        rooms.ready(() -> {
+          try {
+            Visit v = new Visit(rooms, b, this::back);
+            visits.add(v);
+            v.start();
+          } catch (org.json.JSONException e) {
+            Log.w("Office", "visit", e);
+          }
+        });
+      }
       case LOOK -> {
         rest();
         rooms.ready(() -> signed());
@@ -87,13 +100,22 @@ public final class Web extends Service {
 
   private void heard(Worker w, String state, String text) {
     Log.i("Office", w.no + " " + w.office + " " + w.to + " " + state + ": " + text);
-    if (!state.matches("step|publish")) workers.remove(w);
+    if (!state.matches("step|publish|link")) workers.remove(w);
     Bundle b = new Bundle();
     b.putInt("no", w.no);
     b.putString("state", state);
     b.putString("text", text);
     send("state", w.office, b);
     if (state.equals("shared")) signed();
+    rest();
+  }
+
+  private void back(Visit v, JSONObject answer) {
+    visits.remove(v);
+    Bundle b = new Bundle();
+    b.putInt("no", v.no);
+    b.putString("text", answer.toString());
+    send("errand", v.office, b);
     rest();
   }
 
@@ -147,7 +169,7 @@ public final class Web extends Service {
 
   private static final Runnable bye =
       () -> {
-        if (!person.isEmpty() || Browse.alive || me != null && !me.workers.isEmpty()) return;
+        if (!person.isEmpty() || Browse.alive || me != null && !(me.workers.isEmpty() && me.visits.isEmpty())) return;
         tell("bye", "");
       };
 

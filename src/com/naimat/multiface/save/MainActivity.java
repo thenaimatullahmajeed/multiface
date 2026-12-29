@@ -141,6 +141,8 @@ public final class MainActivity extends Activity implements Engine.Screen {
   private void take(Intent i) {
     if (ui != null && i.hasExtra("more")) wants = "more:" + i.getStringExtra("more");
     if (ui != null && "needs".equals(i.getStringExtra("open"))) wants = "needs";
+    if (ui != null && i.hasExtra("set")) wants = "set:" + i.getStringExtra("set");
+    i.removeExtra("set");
     i.removeExtra("more");
     i.removeExtra("open");
     if (uiReady) takeWants();
@@ -155,6 +157,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
   private void takeWants() {
     if (wants.equals("needs")) run("show('needs')");
     if (wants.matches("more:\\w+")) run("extra('" + wants.substring(5) + "')");
+    if (wants.matches("set:\\w+")) run("brand('" + wants.substring(4) + "')");
     wants = "";
   }
 
@@ -733,6 +736,104 @@ public final class MainActivity extends Activity implements Engine.Screen {
       pilot(() -> engine.pilot.patch(office, new JSONObject(json)));
     }
 
+    /** Takes a site out of an office, or back in. */
+    @JavascriptInterface
+    public void site(String office, String to, boolean on) {
+      pilot(() -> engine.pilot.site(office, to, on));
+    }
+
+    // ------------------------------------------------- comments and answers
+
+    @JavascriptInterface
+    public void talk() {
+      act(() -> run("talked(" + engine.pilot.talk.list() + ")"));
+    }
+
+    @JavascriptInterface
+    public void talkNow(String office) {
+      act(
+          () -> {
+            int n = engine.pilot.talk.refresh(office);
+            toast(n > 0 ? "They are read one office after the other. New ones show up here." : "No account is signed in for this, or they are being read already.");
+            changed();
+          });
+    }
+
+    @JavascriptInterface
+    public void reply(String id, String text) {
+      act(
+          () -> {
+            String wrong = engine.pilot.talk.reply(id, text);
+            toast(wrong.isEmpty() ? "It goes out from the office's own account." : wrong);
+            run("talked(" + engine.pilot.talk.list() + ")");
+          });
+    }
+
+    @JavascriptInterface
+    public void talkMark(String id, String state) {
+      act(
+          () -> {
+            engine.pilot.talk.mark(id, state);
+            run("talked(" + engine.pilot.talk.list() + ")");
+          });
+    }
+
+    @JavascriptInterface
+    public void ideas(String id, boolean anew) {
+      act(() -> engine.pilot.talk.ideas(id, anew, r -> run("ideas(" + JSONObject.quote(id) + "," + r + ")")));
+    }
+
+    // ------------------------------------------------------ what went out
+
+    @JavascriptInterface
+    public void go(String url) {
+      act(() -> start(new Intent(Intent.ACTION_VIEW, Uri.parse(url))));
+    }
+
+    /** The member looked for a post that its list did not show. */
+    @JavascriptInterface
+    public void found(int no, boolean there) {
+      pilot(() -> engine.pilot.posts.answer(no, there));
+    }
+
+    /** The week of an office as one picture with the addresses as text, for its client. */
+    @JavascriptInterface
+    public void paper(String office, int days) {
+      act(
+          () -> {
+            JSONObject o = engine.pilot.office(office);
+            Paper p = new Paper(o, engine.pilot.posts.since(office, System.currentTimeMillis() - days * Plan.DAY), engine.pilot.face(o), days);
+            new Thread(
+                    () -> {
+                      Uri u = null;
+                      try {
+                        u = p.write(MainActivity.this);
+                      } catch (IOException e) {
+                        android.util.Log.w("MultiFaceSave", "paper", e);
+                      }
+                      Uri at = u;
+                      main.post(
+                          () -> {
+                            if (at == null) {
+                              toast("oops");
+                              return;
+                            }
+                            Intent i = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, at).putExtra(Intent.EXTRA_TEXT, p.text()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            i.setClipData(ClipData.newRawUri("", at));
+                            MainActivity.this.copy(p.text());
+                            start(Intent.createChooser(i, null));
+                          });
+                    })
+                .start();
+          });
+    }
+
+    /** Plain words to WhatsApp or wherever the member wants. */
+    @JavascriptInterface
+    public void say(String text) {
+      act(() -> start(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)));
+    }
+
     @JavascriptInterface
     public void begin(String office, String age) {
       pilot(() -> engine.pilot.begin(office, age));
@@ -886,7 +987,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
 
     @JavascriptInterface
     public String account(String text, String site) {
-      return Links.account(text, site);
+      return site.equals(Drive.SITE) ? Drive.source(text) : Links.account(text, site);
     }
 
     @JavascriptInterface
@@ -982,7 +1083,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
             picking = office;
             pickingAbout = about;
             startActivityForResult(
-                new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/mp4").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 5);
+                new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"video/mp4", "image/*"}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 5);
           });
     }
 

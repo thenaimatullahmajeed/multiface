@@ -64,7 +64,8 @@ public final class ImageCleaner {
               || marker == 0xe0 && text(b, at + 4, 4).equals("JFIF")
               || marker == 0xe2 && text(b, at + 4, 11).equals("ICC_PROFILE")
               || marker == 0xee && text(b, at + 4, 5).equals("Adobe");
-      if (keep) out.write(b, at, next - at);
+      if (keep && marker == 0xe2) out.write(colours(b, at, next, at + 18), 0, next - at);
+      else if (keep) out.write(b, at, next - at);
       at = next;
       if (marker == 0xda) {
         int from = at;
@@ -73,6 +74,41 @@ public final class ImageCleaner {
       }
     }
     return out.toByteArray();
+  }
+
+  /**
+   * The same colours, but the profile no longer says who made it or when: its maker,
+   * its program, its date and its words are emptied, its numbers stay.
+   */
+  private static byte[] colours(byte[] b, int from, int to, int icc) {
+    byte[] out = java.util.Arrays.copyOfRange(b, from, to);
+    int at = icc - from;
+    if (at + 132 > out.length || out[at + 36] != 'a' || out[at + 37] != 'c' || out[at + 38] != 's' || out[at + 39] != 'p') return out;
+    ByteBuffer t = ByteBuffer.wrap(out);
+    // Program 4, date 24, system 40, maker and model 48 to 56, creator 80, its own number 84.
+    for (int[] gone : new int[][] {{4, 8}, {24, 36}, {40, 44}, {48, 56}, {80, 100}}) for (int i = gone[0]; i < gone[1]; i++) out[at + i] = 0;
+    int n = t.getInt(at + 128);
+    for (int i = 0; i >= 0 && i < Math.min(n, 100) && at + 144 + i * 12 <= out.length; i++) {
+      String tag = text(out, at + 132 + i * 12, 4);
+      int where = t.getInt(at + 136 + i * 12);
+      int size = t.getInt(at + 140 + i * 12);
+      if (!Set.of("cprt", "desc", "dmnd", "dmdd", "vued", "targ", "meta", "dscm", "mmod", "calt", "tech").contains(tag)) continue;
+      if (where < 128 || size < 9 || size > 1 << 20 || at + where + size > out.length) continue;
+      String kind = text(out, at + where, 4);
+      int skip = switch (kind) {
+        case "text", "sig " -> 8;
+        // The length of the words stays, so that the profile can still be read.
+        case "desc" -> 12;
+        case "mluc" -> 16 + 12 * Math.min(200, Math.max(0, t.getInt(at + where + 8)));
+        default -> 8;
+      };
+      for (int k = skip; k < size; k++) out[at + where + k] = 0;
+    }
+    return out;
+  }
+
+  private static byte[] iccp(byte[] profile) {
+    return colours(profile, 0, profile.length, 0);
   }
 
   private static boolean restart(byte marker) {
@@ -112,11 +148,39 @@ public final class ImageCleaner {
       if (len < 0) return null;
       String type = text(b, at + 4, 4);
       int next = at + 12 + len;
-      if (!drop.contains(type)) out.write(b, at, next - at);
+      if (type.equals("iCCP")) iccp(b, at + 8, len, out);
+      else if (!drop.contains(type)) out.write(b, at, next - at);
       at = next;
       if (type.equals("IEND")) break;
     }
     return out.toByteArray();
+  }
+
+  /** In a PNG the profile lies packed, behind a name of its own. */
+  private static void iccp(byte[] b, int at, int len, ByteArrayOutputStream out) {
+    int name = at;
+    while (name < at + len && b[name] != 0) name++;
+    try {
+      ByteArrayOutputStream open = new ByteArrayOutputStream();
+      try (java.util.zip.InflaterInputStream in = new java.util.zip.InflaterInputStream(new java.io.ByteArrayInputStream(b, name + 2, at + len - name - 2))) {
+        byte[] part = new byte[8192];
+        for (int n; (n = in.read(part)) > 0; ) open.write(part, 0, n);
+      }
+      ByteArrayOutputStream chunk = new ByteArrayOutputStream();
+      chunk.write("iCCPicc".getBytes(StandardCharsets.ISO_8859_1));
+      chunk.write(new byte[2]);
+      try (java.util.zip.DeflaterOutputStream z = new java.util.zip.DeflaterOutputStream(chunk)) {
+        z.write(iccp(open.toByteArray()));
+      }
+      byte[] c = chunk.toByteArray();
+      java.util.zip.CRC32 sum = new java.util.zip.CRC32();
+      sum.update(c);
+      out.write(ByteBuffer.allocate(4).putInt(c.length - 4).array());
+      out.write(c);
+      out.write(ByteBuffer.allocate(4).putInt((int) sum.getValue()).array());
+    } catch (java.io.IOException e) {
+      // A profile that cannot be read is left out: the picture then counts as normal colours.
+    }
   }
 
   private static byte[] webp(byte[] b) {
@@ -132,7 +196,9 @@ public final class ImageCleaner {
       int next = at + 8 + len + (len & 1);
       if (type.equals("VP8X")) flags = out.size() + 8;
       if (!type.equals("EXIF") && !type.equals("XMP ")) {
-        out.write(b, at, Math.min(next, b.length) - at);
+        int until = Math.min(next, b.length);
+        if (type.equals("ICCP") && at + 8 + len <= until) out.write(colours(b, at, until, at + 8), 0, until - at);
+        else out.write(b, at, until - at);
       }
       at = next;
     }

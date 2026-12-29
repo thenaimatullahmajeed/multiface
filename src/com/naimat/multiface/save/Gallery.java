@@ -191,6 +191,54 @@ final class Gallery {
     }
   }
 
+  /** What a picture looks like, fine enough to know it again in another size; an album also by how many it has. */
+  static String look(File f, int many) {
+    BitmapFactory.Options o = new BitmapFactory.Options();
+    o.inJustDecodeBounds = true;
+    BitmapFactory.decodeFile(f.getPath(), o);
+    o.inSampleSize = Math.max(1, Math.min(o.outWidth, o.outHeight) / 200);
+    o.inJustDecodeBounds = false;
+    Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
+    if (b == null) return "";
+    Bitmap s = Bitmap.createScaledBitmap(b, 17, 16, true);
+    StringBuilder bits = new StringBuilder("p" + many + ":");
+    int spread = 0;
+    for (int y = 0; y < 16; y++) {
+      int row = 0;
+      for (int x = 0; x < 16; x++) {
+        int d = light(s.getPixel(x, y)) - light(s.getPixel(x + 1, y));
+        spread += Math.abs(d);
+        row = row << 1 | (d > 0 ? 1 : 0);
+      }
+      bits.append(String.format("%04x", row));
+    }
+    return spread < 600 ? "" : bits.toString();
+  }
+
+  /** A picture small enough to be looked at by Groq; null if it cannot be read. */
+  static byte[] small(Context c, String uri) {
+    try {
+      BitmapFactory.Options o = new BitmapFactory.Options();
+      o.inJustDecodeBounds = true;
+      try (InputStream in = c.getContentResolver().openInputStream(Uri.parse(uri))) {
+        BitmapFactory.decodeStream(in, null, o);
+      }
+      o.inSampleSize = Math.max(1, Math.max(o.outWidth, o.outHeight) / 900);
+      o.inJustDecodeBounds = false;
+      Bitmap b;
+      try (InputStream in = c.getContentResolver().openInputStream(Uri.parse(uri))) {
+        b = BitmapFactory.decodeStream(in, null, o);
+      }
+      if (b == null) return null;
+      float s = Math.min(1f, 900f / Math.max(b.getWidth(), b.getHeight()));
+      java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+      Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * s)), Math.max(1, Math.round(b.getHeight() * s)), true).compress(Bitmap.CompressFormat.JPEG, 82, out);
+      return out.toByteArray();
+    } catch (IOException | RuntimeException e) {
+      return null;
+    }
+  }
+
   /** Three scenes of a video side by side in one small picture; null if it cannot be read. */
   static byte[] scenes(Context c, String uri) {
     MediaMetadataRetriever m = new MediaMetadataRetriever();
@@ -231,6 +279,10 @@ final class Gallery {
     String[] x = a.split(":");
     String[] y = b.split(":");
     if (x.length != 2 || y.length != 2) return false;
+    if (a.startsWith("p") || b.startsWith("p")) {
+      if (!x[0].equals(y[0]) || x[1].length() != y[1].length()) return false;
+      return new java.math.BigInteger(x[1], 16).xor(new java.math.BigInteger(y[1], 16)).bitCount() <= 22;
+    }
     return Math.abs(Long.parseLong(x[0]) - Long.parseLong(y[0])) < 700
         && Long.bitCount(Long.parseUnsignedLong(x[1], 16) ^ Long.parseUnsignedLong(y[1], 16)) <= 7;
   }

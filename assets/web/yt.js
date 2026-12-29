@@ -66,7 +66,11 @@ function publish() {
   const p = page();
   if (step === "pressed") {
     // From here on nothing is pressed again.
-    if (p.outside("ytcp-video-share-dialog") || !p.dialog) return tell("shared", "Published on YouTube");
+    if (p.outside("ytcp-video-share-dialog") || !p.dialog) {
+      const a = [...all(document)].find((e) => e.localName === "a" && /youtu\.be\/|\/shorts\/|watch\?v=/.test(e.href || ""));
+      if (a) app.postMessage({ link: a.href });
+      return tell("shared", "Published on YouTube");
+    }
     if (go("pressed") > 180000) tell("look", "Publish was pressed, but Studio did not confirm it");
     return;
   }
@@ -116,9 +120,35 @@ function publish() {
   if (!/no issues|checks complete/i.test(line) && go("checks") < 1200000) return tell("step", line.slice(0, 80));
   const done = p.id("done-button");
   if (!done || off(done)) return go("done") > 120000 ? tell("failed", "Publish cannot be pressed") : undefined;
+  const link = [...all(p.dialog)].find((e) => e.localName === "a" && /youtu\.be\/|\/shorts\/|watch\?v=/.test(e.href || ""));
+  if (link) app.postMessage({ link: link.href });
   tell("publish", "Publishing");
   go("pressed");
   setTimeout(() => done.click(), 1500);
 }
+
+// The lists of Studio: a video leads to its own page there, which says its public address.
+POST = /\/video\/[\w-]{11}\//;
+address = (href) => href.replace(/.*\/video\/([\w-]{11}).*/, "https://www.youtube.com/watch?v=$1");
+const some = threads;
+threads = () => {
+  const list = [...deep(document)].filter((e) => e.localName === "ytcp-comment" && shown(e));
+  if (!list.length) return some();
+  const one = (e, ...ids) => {
+    const inside = [...deep(e)].concat(e.openOrClosedShadowRoot ? [...deep(e.openOrClosedShadowRoot)] : []);
+    for (const id of ids) {
+      const x = inside.find((y) => (id.startsWith(".") ? y.classList.contains(id.slice(1)) : y.id === id) && words(y));
+      if (x) return x;
+    }
+    return null;
+  };
+  return list.map((e) => {
+    const up = e.closest("ytcp-comment-thread") || e.parentElement;
+    const who = one(e, "name", "author-text", "author-name"), text = one(e, "content-text", "content"), b = one(e, "reply-button", "reply-button-end");
+    if (!who || !text || !b) return null;
+    const title = one(up, "video-title", "title"), a = [...deep(up)].find((x) => x.localName === "a" && POST.test(x.href || ""));
+    return { b, node: e, who: words(who).slice(0, 80), text: (text.innerText || words(text)).trim().slice(0, 1200), when: words(one(e, "published-time-text", ".published-time-text")).slice(0, 40), video: words(title).slice(0, 160), link: a ? address(a.href) : "" };
+  }).filter(Boolean);
+};
 
 listen(look, publish);

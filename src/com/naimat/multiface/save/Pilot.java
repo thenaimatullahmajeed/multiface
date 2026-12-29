@@ -37,10 +37,10 @@ final class Pilot {
   static final String[] PLACES = {"fb", "yt", "tt"};
   static final Map<String, String> NAME = Map.of("fb", "Facebook", "yt", "YouTube", "tt", "TikTok");
 
-  private final Engine engine;
+  final Engine engine;
   private final Store store;
   private final Register register;
-  private final Context app;
+  final Context app;
   /** What the running post says right now; only the screen needs it. */
   private String live = "";
   private long pulledAt;
@@ -54,6 +54,9 @@ final class Pilot {
   private boolean ticking;
   final Studios studios;
   final Rounds rounds;
+  final Errands errands;
+  final Posts posts;
+  final Talk talk;
   /** Offices whose Facebook app is opened next, only to read the name of its Page. */
   private final Set<String> tests = new java.util.LinkedHashSet<>();
   private String why = "";
@@ -65,6 +68,9 @@ final class Pilot {
     register = store.register;
     studios = new Studios(app, this::heard);
     rounds = new Rounds(this, store, app);
+    errands = new Errands(this);
+    posts = new Posts(this, store);
+    talk = new Talk(this, store, app);
     store.edit(this::upgrade);
   }
 
@@ -212,12 +218,45 @@ final class Pilot {
 
   // --------------------------------------------------------------- the line
 
+  /** A picture or an album, not a video. */
+  static boolean pictures(JSONObject e) {
+    return !e.optBoolean("video");
+  }
+
+  /** What an office takes from one of its sources: video, photo or both. */
+  private static String take(JSONObject o, String source) {
+    if (source.startsWith("phone:")) return "both";
+    JSONObject t = o.optJSONObject("take");
+    String own = t == null ? "" : t.optString(source);
+    return !own.isEmpty() ? own : Drive.is(source) ? "both" : "video";
+  }
+
+  /** The office posts pictures: Facebook inside the app is there, and one of its sources gives them. */
+  boolean takes(JSONObject o, boolean pictures) {
+    if (!pictures) return true;
+    if (Rounds.gone(o, "fb")) return false;
+    if (index().containsKey("phone:" + o.optString("id"))) return true;
+    for (String s : strings(o, "sources")) if (!take(o, s).equals("video")) return true;
+    return false;
+  }
+
+  /** Some office wants the videos, or the pictures, of this source. */
+  boolean wants(String source, boolean pictures) {
+    boolean any = false;
+    for (JSONObject o : offices()) {
+      if (!has(o, source)) continue;
+      any = true;
+      if (!take(o, source).equals(pictures ? "video" : "photo") && (!pictures || Rounds.in(o, "fb") && !Rounds.gone(o, "fb"))) return true;
+    }
+    return !any && !pictures;
+  }
+
   /** "" when it can be posted by itself, else what is missing. */
   static String missing(JSONObject e) {
     JSONArray media = e.optJSONArray("media");
-    if (media == null || media.length() != 1 || !e.optBoolean("video")) return "Only single videos are posted by the app. Photos are off.";
+    if (media == null || media.length() == 0) return "Its file is not there.";
     JSONArray t = e.optJSONArray("titles");
-    if (t == null || t.optString(0).trim().isEmpty()) return "This video needs a title first. Tap the title to write one.";
+    if (t == null || t.optString(0).trim().isEmpty()) return "This " + (pictures(e) ? "picture" : "video") + " needs a title first. Tap the title to write one.";
     return "";
   }
 
@@ -245,7 +284,7 @@ final class Pilot {
   /** The videos of one place in their order: those moved up, then the newest. */
   List<JSONObject> line(JSONObject o, String to) {
     List<JSONObject> out = new ArrayList<>();
-    if (o.optString(to).isEmpty()) return out;
+    if (o.optString(to).isEmpty() || Rounds.gone(o, to)) return out;
     String id = o.optString("id");
     JSONObject bad = d().optJSONObject("bad");
     JSONObject top = d().optJSONObject("top");
@@ -258,6 +297,8 @@ final class Pilot {
     for (int i = 0; i < sources.length(); i++) own.addAll(index().getOrDefault(sources.optString(i), List.of()));
     for (JSONObject e : own) {
       String post = e.optString("post");
+      String take = take(o, e.optString("account"));
+      if (pictures(e) ? take.equals("video") || !to.equals("fb") || !Rounds.in(o, to) : take.equals("photo")) continue;
       if (e.optBoolean("unsure") || !missing(e).isEmpty() || e.optString("ai").isEmpty() || done(o, to, post) || maybe.contains(post)) continue;
       if (bad != null && bad.optInt(Register.key(post, id, to)) >= 2) continue;
       out.add(e);
@@ -316,12 +357,22 @@ final class Pilot {
     return m.length() == 0 ? "" : m.optJSONObject(0).optString("uri");
   }
 
+  static String[] files(JSONObject e) {
+    JSONArray m = list(e, "media");
+    String[] out = new String[m.length()];
+    for (int i = 0; i < out.length; i++) out[i] = m.optJSONObject(i).optString("uri");
+    return out;
+  }
+
   boolean readable(JSONObject e) {
-    try (java.io.InputStream in = app.getContentResolver().openInputStream(Uri.parse(file(e)))) {
-      return in != null && in.read() >= 0;
-    } catch (IOException | RuntimeException x) {
-      return false;
+    for (String f : files(e)) {
+      try (java.io.InputStream in = app.getContentResolver().openInputStream(Uri.parse(f))) {
+        if (in == null || in.read() < 0) return false;
+      } catch (IOException | RuntimeException x) {
+        return false;
+      }
     }
+    return files(e).length > 0;
   }
 
   boolean held(JSONObject o, JSONObject p, String to, long now) {
@@ -413,6 +464,11 @@ final class Pilot {
       return;
     }
     rewrite(now);
+    if (!app.getSharedPreferences("auto", 0).getBoolean("paused", false)) {
+      posts.step(now);
+      if (on) talk.step(now);
+      errands.step(now);
+    }
     if (p != null && p.free()) {
       if (!p.locked() && !tests.isEmpty() && test(p)) return;
       JSONArray force = list(d(), "force");
@@ -591,6 +647,10 @@ final class Pilot {
     boolean in = s.optBoolean("in");
     change(no, x -> x.put("state", went ? state : "failed").put("text", text).put("end", now).put("quiet", state.equals("wait")));
     if (s.optString("post").isEmpty()) return;
+    if (went && in) {
+      posts.add(s, store.entry(s.optString("entry")), state);
+      talk.soon(s.optString("office"), to);
+    }
     if (went) {
       register.put(mark, state.equals("shared") ? Register.SHARED : Register.LOOK);
       long from = s.optLong("at");
@@ -644,7 +704,7 @@ final class Pilot {
       return false;
     }
     for (JSONObject e : entries()) {
-      if (!missing(e).startsWith("Only") && list(e, "media").length() == 1) {
+      if (!pictures(e)) {
         tests.remove(id);
         live = "Reading the name of the Page";
         p.begin(new Send(0, "", "fb", o.optString("fb"), o.optString("page"), "", "x", false, Uri.parse(e.getJSONArray("media").getJSONObject(0).getString("uri")), true));
@@ -758,6 +818,13 @@ final class Pilot {
     engine.changed();
   }
 
+  /** A look into an account found it signed out, or a check in front of it. */
+  void stopped(String office, String to, String kind, String text) {
+    JSONObject o = office(office);
+    if (o == null || !Rounds.in(o, to) || Rounds.gone(o, to) || !kind(key(office, to)).isEmpty()) return;
+    hold(key(office, to), kind, text);
+  }
+
   private void failed(String k, String mark, String text, long now) {
     boolean video = text.startsWith("Not published");
     store.edit(d -> Store.map(d, "bad").put(mark, video ? 2 : Store.map(d, "bad").optInt(mark) + 1));
@@ -818,6 +885,7 @@ final class Pilot {
   }
 
   private boolean closed(String source, long now) {
+    if (Drive.is(source)) return engine.feed.of(source).optString("error").matches("login|room") && now - engine.feed.of(source).optLong("at") < FRESH - 30 * MINUTE;
     String site = Feed.site(source);
     String tester = engine.testers.reader(source);
     if (engine.testers.stopped(site, tester)) return true;
@@ -827,12 +895,23 @@ final class Pilot {
 
   private void pull(List<Plan.Place> places, long now) {
     if (!engine.open()) return;
-    if (now - pulledAt < (testing() ? 1500 : 90_000) && wanted.isEmpty()) return;
+    String bare = faceless(now);
+    if (now - pulledAt < (testing() ? 1500 : bare.isEmpty() ? 90_000 : 12_000) && wanted.isEmpty()) return;
     for (Engine.Job j : engine.jobs) if (j.state.equals("waiting")) return;
     if (wanted.isEmpty() && full()) return;
     if (engine.page() == null || engine.showingSite()) return;
+    if (!bare.isEmpty() && wanted.isEmpty()) {
+      engine.feed.check(bare, 0);
+      return;
+    }
     Runnable work = work(places, now);
     if (work != null) work.run();
+  }
+
+  /** A profile whose name and picture are not here yet: every office is known by its face at once. */
+  private String faceless(long now) {
+    for (JSONObject o : offices()) for (String s : strings(o, "sources")) if (engine.feed.faceless(s, now) && !closed(s, now)) return s;
+    return "";
   }
 
   /** The phone's room is kept for the phone. */
@@ -859,10 +938,11 @@ final class Pilot {
       }
     }
     JSONObject best = null;
+    boolean kind = false;
     double cover = DAYS;
     for (JSONObject o : offices()) {
       if (!o.optBoolean("auto") || !o.optBoolean("started")) continue;
-      double days = cover(o, places);
+      double days = Math.max(cover(o, places), pics(o));
       JSONArray sources = list(o, "sources");
       for (int i = 0; days >= 0 && i < sources.length(); i++) {
         String source = sources.optString(i);
@@ -870,22 +950,36 @@ final class Pilot {
           return () -> engine.feed.check(source, unsure(source) ? 5 : 0);
         }
       }
-      if (days >= 0 && days < cover && candidate(o, now) != null) {
-        best = o;
-        cover = days;
+      for (boolean p : new boolean[] {false, true}) {
+        double have = p ? pics(o) : cover(o, places);
+        if (have >= 0 && have < cover && candidate(o, now, p) != null) {
+          best = o;
+          kind = p;
+          cover = have;
+        }
       }
     }
     // A new video goes before a full backup.
     for (JSONObject o : offices()) {
-      if (!o.optBoolean("auto") || !o.optBoolean("started") || cover(o, places) < 0) continue;
-      String[] c = candidate(o, now);
-      if (c != null && now - Plan.posted(c[1]) < NEW) {
+      if (!o.optBoolean("auto") || !o.optBoolean("started")) continue;
+      String[] v = cover(o, places) < 0 ? null : candidate(o, now, false);
+      String[] c = v == null && pics(o) >= 0 && pics(o) < DAYS ? candidate(o, now, true) : v;
+      // What lies in a folder is not news of today, it waits for its turn.
+      if (c != null && !Drive.is(c[0]) && now - Plan.posted(c[1]) < NEW) {
         best = o;
+        kind = c != v;
         break;
       }
     }
     if (best != null) {
-      String[] c = candidate(best, now);
+      String[] c = candidate(best, now, kind);
+      if (Drive.is(c[0])) {
+        JSONArray items = engine.feed.items(c[0]);
+        for (int i = 0; i < items.length(); i++) {
+          JSONObject x = items.optJSONObject(i);
+          if (x.optString("p").equals(c[1])) return () -> engine.drive.bring(c[0], x);
+        }
+      }
       return () -> engine.bring(c[0], c[1], Feed.link(c[0], c[1].substring(c[1].indexOf(':') + 1)));
     }
     // Nothing left to fetch, but the profile goes further down.
@@ -895,7 +989,7 @@ final class Pilot {
       for (int i = 0; days >= 0 && days < DAYS && i < sources.length(); i++) {
         String source = sources.optString(i);
         JSONObject f = engine.feed.of(source);
-        if (!f.optBoolean("end") && now - f.optLong("deep") > 12 * HOUR && !closed(source, now)) {
+        if (!Drive.is(source) && !f.optBoolean("end") && now - f.optLong("deep") > 12 * HOUR && !closed(source, now)) {
           int rounds = Math.min(40, engine.feed.items(source).length() / 12 + 6);
           return () -> engine.feed.check(source, rounds);
         }
@@ -911,7 +1005,13 @@ final class Pilot {
       long now = System.currentTimeMillis();
       // An account that warms up without posts gathers its videos for later.
       int per = Math.max(1, rounds.per(o, now));
-      for (String to : Rounds.sites(o)) if (!held(o, to, now)) days = days < 0 ? (double) line(o, to).size() / per : Math.min(days, (double) line(o, to).size() / per);
+      boolean any = strings(o, "sources").isEmpty();
+      for (String s : strings(o, "sources")) any |= !take(o, s).equals("photo");
+      for (String to : any ? Rounds.sites(o) : List.<String>of()) {
+        if (held(o, to, now)) continue;
+        double n = (double) count(line(o, to), false) / per;
+        days = days < 0 ? n : Math.min(days, n);
+      }
     }
     for (Plan.Place p : places) {
       if (!p.key.startsWith(o.optString("id") + "|")) continue;
@@ -921,20 +1021,33 @@ final class Pilot {
     return days;
   }
 
+  private static int count(List<JSONObject> all, boolean pictures) {
+    int n = 0;
+    for (JSONObject e : all) if (pictures(e) == pictures) n++;
+    return n;
+  }
+
+  /** For how many days the office has pictures; -1 when it posts none. */
+  private double pics(JSONObject o) {
+    long now = System.currentTimeMillis();
+    if (!Rounds.works(o) || !Rounds.sites(o).contains("fb") || !takes(o, true) || held(o, "fb", now)) return -1;
+    return (double) count(line(o, "fb"), true) / Math.max(1, o.optInt("pics", 1));
+  }
+
   /** The newest video of the office that is not here yet and still has somewhere to go. */
-  private String[] candidate(JSONObject o, long now) {
+  private String[] candidate(JSONObject o, long now, boolean pictures) {
     String[] best = null;
     JSONArray sources = list(o, "sources");
     for (int i = 0; i < sources.length(); i++) {
       String source = sources.optString(i);
-      if (closed(source, now)) continue;
+      if (closed(source, now) || take(o, source).equals(pictures ? "video" : "photo")) continue;
       JSONArray items = engine.feed.items(source);
       for (int n = 0; n < items.length(); n++) {
         JSONObject x = items.optJSONObject(n);
         String post = x.optString("p");
-        if (x.optInt("f") >= 2 || register.has(post) || engine.coming(post)) continue;
+        if (x.optString("k").equals("p") != pictures || x.optInt("f") >= 2 || register.has(post) || engine.coming(post)) continue;
         boolean open = false;
-        for (String to : PLACES) open |= (per(o, to) > 0 || Rounds.sites(o).contains(to)) && !done(o, to, post);
+        for (String to : PLACES) open |= (!pictures || to.equals("fb") && Rounds.in(o, to)) && !Rounds.gone(o, to) && (per(o, to) > 0 || Rounds.sites(o).contains(to)) && !done(o, to, post);
         if (!open) continue;
         if (best == null || Plan.posted(post) > Plan.posted(best[1])) best = new String[] {source, post};
         break;
@@ -1046,7 +1159,7 @@ final class Pilot {
     for (JSONObject o : offices()) {
       if (!has(o, e.optString("account"))) continue;
       for (String to : PLACES) {
-        if (o.optString(to).isEmpty()) continue;
+        if (o.optString(to).isEmpty() || pictures(e) && !(to.equals("fb") && Rounds.in(o, to))) continue;
         Register.Mark m = register.get(Register.key(e.optString("post"), o.optString("id"), to));
         if (m == null || m.state().equals(Register.LOOK)) return 0;
         last = Math.max(last, m.at());
@@ -1075,12 +1188,16 @@ final class Pilot {
 
   // ------------------------------------------------------ a copy of the register
 
-  private static final String[] SET = {"language", "style", "keep", "awake", "sound", "gallery", "work", "gap", "most", "asleep", "boot"};
+  private static final String[] SET = {"language", "style", "keep", "awake", "sound", "gallery", "work", "gap", "most", "asleep", "boot", "talk", "proof"};
 
   /** The offices without their proxies, which only the locked backup holds. */
   private JSONArray bare() throws JSONException {
     JSONArray all = new JSONArray(list(d(), "offices").toString());
-    for (int i = 0; i < all.length(); i++) if (all.getJSONObject(i).has("room")) all.getJSONObject(i).getJSONObject("room").remove("proxy");
+    for (int i = 0; i < all.length(); i++) {
+      if (all.getJSONObject(i).has("room")) all.getJSONObject(i).getJSONObject("room").remove("proxy");
+      // Nobody reads the addresses of the accounts in a file that is not locked.
+      all.getJSONObject(i).remove("mail");
+    }
     return all;
   }
 
@@ -1154,7 +1271,7 @@ final class Pilot {
         // Only what this app writes itself is taken; the file may have been in other hands.
         if (!o.optString("id").matches("\\w{1,40}") || !here.add(o.optString("id"))) continue;
         boolean ok = true;
-        for (String s : strings(o, "sources")) ok &= s.matches("(instagram|tiktok):[\\w.]{1,60}");
+        for (String s : strings(o, "sources")) ok &= s.matches("(instagram|tiktok):[\\w.]{1,60}|drive:[\\w-]{10,80}");
         JSONObject link = new JSONObject();
         for (String to : PLACES) {
           if (!o.optString(to).matches("[\\w.]*")) ok = false;
@@ -1306,7 +1423,7 @@ final class Pilot {
 
   // ------------------------------------------------------ what a member decides
 
-  private static final Set<String> SMALL = Set.of("inDay", "when", "off", "order", "page", "kids", "tail", "auto", "name", "warmed");
+  private static final Set<String> SMALL = Set.of("inDay", "when", "off", "order", "page", "kids", "tail", "auto", "name", "warmed", "mail", "names", "take", "pics", "lang");
 
   void patch(String id, JSONObject with) throws JSONException {
     JSONObject o = office(id);
@@ -1320,6 +1437,30 @@ final class Pilot {
     });
     if (with.has("page") && kind(key(id, "fb")).equals("page")) release(id, "fb");
     rounds.write();
+  }
+
+  /** Takes a site out of the office or back in. What was posted there stays noted, and its sign-in stays in the profile. */
+  void site(String id, String to, boolean on) {
+    JSONObject o = office(id);
+    if (o == null || !List.of(PLACES).contains(to)) return;
+    store.edit(d -> {
+      JSONObject g = Store.map(o, "gone");
+      if (on) {
+        g.remove(to);
+        if (o.optString(to).isEmpty()) o.put(to, o.optString(to + "Was"));
+        o.remove(to + "Was");
+      } else {
+        g.put(to, true);
+        if (!o.optString(to).isEmpty()) o.put(to + "Was", o.optString(to));
+        o.put(to, "");
+      }
+      JSONArray force = Store.list(d, "force");
+      for (int i = force.length() - 1; i >= 0; i--) if (force.getJSONObject(i).optString("office").equals(id) && force.getJSONObject(i).optString("to").equals(to)) force.remove(i);
+    });
+    release(id, to);
+    rounds.write();
+    if (Rounds.any(o) || on) rounds.look();
+    tick();
   }
 
   /** The office starts: a new account grows for three weeks, one that was used for long rests three days. */
@@ -1352,12 +1493,16 @@ final class Pilot {
     JSONObject was = office(o.optString("id"));
     List<String> fresh = new ArrayList<>();
     List<String> known = new ArrayList<>();
-    for (String s : strings(o, "sources")) if (was == null || !has(was, s)) (past().has(s) ? known : fresh).add(s);
+    for (String s : strings(o, "sources")) if (was == null || !has(was, s)) {
+      if (past().has(s)) known.add(s);
+      // What a client puts into a folder is meant to be posted.
+      else if (!Drive.is(s)) fresh.add(s);
+    }
     String again = o.optString("again");
     if (!known.isEmpty() && again.isEmpty()) return "past";
     o.remove("again");
     if (was == null) o.put("id", "o" + Long.toString(System.currentTimeMillis(), 36));
-    else for (String k : new String[] {"before", "full", "link", "sure", "wrong", "signed", "did", "since", "later", "down", "downWhy", "parent"}) if (was.has(k)) o.put(k, was.get(k));
+    else for (String k : new String[] {"before", "full", "link", "sure", "wrong", "signed", "did", "since", "later", "down", "downWhy", "parent", "didPics", "gone", "fbWas", "ytWas", "ttWas", "mail", "names", "take", "pics", "lang"}) if (was.has(k)) o.put(k, was.get(k));
     // The screen never sees the proxy, so it can only be kept or given anew.
     JSONObject room = o.optJSONObject("room");
     JSONObject had = was == null ? null : was.optJSONObject("room");
@@ -1552,6 +1697,7 @@ final class Pilot {
     });
     clear(o, strings(o, "sources"));
     if (o.has("room") || o.has("parent")) rounds.wipe(id);
+    talk.forget(id);
     rounds.write();
     for (JSONObject x : new ArrayList<>(offices())) if (x.optString("parent").equals(id)) dropOffice(x.optString("id"));
   }
@@ -1588,6 +1734,7 @@ final class Pilot {
     JSONObject o = office(office);
     JSONObject e = store.entry(entry);
     if (o == null || e == null || o.optString(to).isEmpty()) return "Sign this office in first.";
+    if (pictures(e) && !(to.equals("fb") && Rounds.in(o, to))) return "Pictures go to Facebook, signed in inside this app.";
     if (!missing(e).isEmpty()) return missing(e);
     JSONArray force = list(d(), "force");
     for (int i = 0; i < force.length(); i++) {
@@ -1598,7 +1745,7 @@ final class Pilot {
         return "back";
       }
     }
-    if (Rounds.in(o, to) && rounds.per(o, System.currentTimeMillis()) == 0) return "This account warms up. Its first videos go on day 4.";
+    if (Rounds.in(o, to) && (pictures(e) ? Day.warm(o.optLong("since"), !o.optString("age").equals("long"), System.currentTimeMillis()) : rounds.per(o, System.currentTimeMillis())) == 0) return "This account warms up. Its first videos go on day 4.";
     {
       for (JSONObject s : all(d(), "sends")) {
         if (s.optString("state").equals("running") && s.optString("entry").equals(entry) && s.optString("office").equals(office) && s.optString("to").equals(to)) return "It is being posted right now.";
@@ -1682,7 +1829,7 @@ final class Pilot {
     JSONObject bad = d().optJSONObject("bad");
     for (JSONObject o : offices()) {
       for (String to : PLACES) {
-        if (o.optString(to).isEmpty()) continue;
+        if (o.optString(to).isEmpty() || pictures(e) && !(to.equals("fb") && Rounds.in(o, to))) continue;
         String k = key(o.optString("id"), to);
         String mark = Register.key(e.optString("post"), o.optString("id"), to);
         Register.Mark m = register.get(mark);
@@ -1802,6 +1949,7 @@ final class Pilot {
         load += per(o, to) * takes(to);
       }
       double days = cover(o, places);
+      if (takes(o, true) && Rounds.in(o, "fb")) x.put("picsLeft", count(line(o, "fb"), true));
       if (Rounds.any(o) || o.has("room")) x.put("day", rounds.day(o, now));
       JSONObject own = x.optJSONObject("room");
       if (own != null) own.remove("proxy");
@@ -1847,6 +1995,8 @@ final class Pilot {
     }
     v.put("done", done);
     rounds.view(v, now);
+    posts.view(v);
+    v.put("talk", talk.view());
     v.put("boot", d.optJSONObject("boot") == null ? JSONObject.NULL : d.optJSONObject("boot"));
     v.put("people", engine.feed.people());
     v.put("now", running == null ? JSONObject.NULL : new JSONObject(running.toString()).put("text", live));
@@ -1861,7 +2011,7 @@ final class Pilot {
         boolean open = false;
         boolean broke = false;
         for (String to : PLACES) {
-          if (o.optString(to).isEmpty() || done(o, to, e.optString("post"))) continue;
+          if (o.optString(to).isEmpty() || pictures(e) && !(to.equals("fb") && Rounds.in(o, to)) || done(o, to, e.optString("post"))) continue;
           open = true;
           broke |= bad != null && bad.optInt(Register.key(e.optString("post"), o.optString("id"), to)) >= 2;
         }

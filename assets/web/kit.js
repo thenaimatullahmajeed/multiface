@@ -90,6 +90,167 @@ function report() {
   return out.join("\n");
 }
 
+// --------------------------------------------- what is only read, or answered
+
+const REPLY = /^(reply|antworten|répondre|responder|rispondi|beantwoorden|yanıtla|odpowiedz|svar|svara|ответить|رد|الرد|جواب دیں|जवाब दें|balas)$/i;
+const ANSWER = /^(reply|post|send|comment|post comment|send reply|antworten|posten|senden|kommentieren|répondre|publier|envoyer|commenter|responder|publicar|enviar|comentar|rispondi|pubblica|invia|beantwoorden|plaatsen|verzenden|yanıtla|gönder|odpowiedz|opublikuj|svar|svara|skicka|send svar|ответить|отправить|رد|إرسال|भेजें|بھیجیں|kirim|balas)$/i;
+const TIME = /^(just now|now|gerade eben|yesterday|gestern|\d{1,3}\s?(s|sec|m|min|mins|h|hr|hrs|d|w|wk|mo|y|yr|std|tg|wo|sek|j|sem|sett|g|days?|hours?|minutes?|weeks?|months?|years?|seconds?)\.?( ago)?|(vor|il y a|hace|há) .{1,20}|\d{1,4}[-./]\d{1,2}([-./]\d{1,4})?.{0,10}|\w{3,9}\.? \d{1,2}.{0,16})$/i;
+const NOISE = /^([·•|,.\s]*|\d[\d.,]*\s?[km]?|author|creator|autor|top fan|follow(ing)?|likes?|like|gefällt mir|j.aime|me gusta|hide|more|edited|pinned|see (translation|original|more)|translate.{0,24}|view (\d+ )?(more )?repl(y|ies)|\d+ repl(y|ies)|show .{0,20}|reply|heart|dislike)$/i;
+const said = (e) => (e.getAttribute("aria-label") || words(e)).replace(/\s+/g, " ").trim();
+
+/** Every element of the page, also inside the parts that a site keeps to itself. */
+function* deep(root) {
+  for (const e of root.querySelectorAll("*")) {
+    yield e;
+    const inner = e.openOrClosedShadowRoot || e.shadowRoot;
+    if (inner) yield* deep(inner);
+  }
+}
+
+/** The blocks of words inside an element, from top to bottom, none twice. */
+function blocks(node) {
+  const out = [];
+  for (const e of node.querySelectorAll("*")) {
+    if (/^(script|style|svg|textarea|input)$/i.test(e.localName) || e.isContentEditable || !shown(e)) continue;
+    if (![...e.childNodes].some((n) => n.nodeType === 3 && /[^·•|,.:\s]/.test(n.data))) continue;
+    if (out.some((x) => x.e.contains(e))) continue;
+    // Smileys of a site are small pictures with their sign as a name.
+    let t = "";
+    const walk = (n) => {
+      for (const c of n.childNodes) {
+        if (c.nodeType === 3) t += c.data;
+        else if (c.localName === "img") t += /\p{Extended_Pictographic}/u.test(c.alt || "") ? c.alt : "";
+        else if (c.localName === "br") t += "\n";
+        else walk(c);
+      }
+    };
+    walk(e);
+    t = t.replace(/[ \t]+/g, " ").trim();
+    if (t) out.push({ e, t });
+  }
+  return out;
+}
+
+/** The comments that stand on the page, each with its own Reply button. */
+function threads() {
+  const all = [...document.querySelectorAll("button, [role=button], a, span, div")].filter((e) => (!e.children.length || /button/i.test(e.localName + e.getAttribute("role"))) && REPLY.test(said(e)) && shown(e));
+  const own = all.filter((e) => !all.some((x) => x !== e && x.contains(e)));
+  return own.map((b) => {
+    let node = b;
+    for (let up = b.parentElement; up && up !== document.body; up = up.parentElement) {
+      if (own.some((x) => x !== b && up.contains(x)) || up.getBoundingClientRect().height > 520 || up.querySelector("nav, input[type=search]")) break;
+      node = up;
+    }
+    const list = blocks(node).filter((x) => !b.contains(x.e) && !REPLY.test(x.t));
+    const i = list.findIndex((x) => !NOISE.test(x.t) && !TIME.test(x.t));
+    if (i < 0) return null;
+    const rest = list.slice(i + 1).filter((x) => !NOISE.test(x.t)), text = rest.find((x) => !TIME.test(x.t)), time = rest.find((x) => TIME.test(x.t)) || list.find((x) => TIME.test(x.t));
+    if (!text) return null;
+    const more = rest.slice(rest.indexOf(text) + 1).filter((x) => !TIME.test(x.t)).sort((a, c) => c.t.length - a.t.length)[0];
+    const pic = [...node.querySelectorAll("img[alt]")].map((x) => x.alt).filter((t) => t.length > 3 && !/^(avatar|profile|image)/i.test(t)).sort((a, c) => c.length - a.length)[0];
+    return { b, node, who: list[i].t.slice(0, 80), text: text.t.slice(0, 1200), when: time ? time.t.slice(0, 40) : "", video: (more?.t || pic || "").slice(0, 160), link: [...node.querySelectorAll("a[href]")].map((a) => a.href).find((h) => POST.test(h)) || "" };
+  }).filter(Boolean);
+}
+let POST = /\/(video|reel|reels|shorts|posts|videos|photo)\//;
+
+/** The address of a post by its first words: the nearest link beside them that leads to a post. */
+function seek(text) {
+  const want = plain(text).toLowerCase().slice(0, 34);
+  let n = 0, found = "";
+  for (const a of deep(document)) if (a.localName === "a" && POST.test(a.href || "")) n++;
+  if (want.length > 1) {
+    for (const e of deep(document)) {
+      if (e.children.length > 6 || !plain(e.textContent || "").toLowerCase().includes(want)) continue;
+      if ([...e.children].some((c) => plain(c.textContent || "").toLowerCase().includes(want))) continue;
+      for (let up = e, k = 0; up && k < 14 && !found; k++, up = up.parentElement || up.getRootNode().host) {
+        const near = up.localName === "a" && POST.test(up.href || "") ? [up] : [...deep(up)].filter((a) => a.localName === "a" && POST.test(a.href || ""));
+        if (new Set(near.map((a) => address(a.href))).size > 1) break;
+        if (near.length) found = address(near[0].href);
+      }
+      if (found) break;
+    }
+  }
+  return { n, found };
+}
+/** Without what a site hangs onto its links. */
+let address = (href) => href.replace(/[?#].*$/, "");
+
+const finish = (v) => {
+  clearInterval(timer);
+  job = null;
+  app.postMessage({ done: v });
+};
+let last = "", calm = 0;
+/** True when the page has shown the same number of things for some seconds. */
+function still(n) {
+  if (last !== String(n)) (last = String(n)), (calm = Date.now());
+  return Date.now() - calm > (n ? 2500 : 14000);
+}
+
+const visits = {
+  posts() {
+    const r = seek(job.words);
+    if (r.found) return finish({ link: r.found, n: r.n });
+    if (still(r.n)) finish({ link: "", n: r.n });
+  },
+  talk() {
+    const all = threads();
+    if (!still(all.length)) return;
+    if (all.length && go("more") < 9000 && all.length < 60) {
+      // One look further down, as a person would.
+      if (!job.down) (job.down = 1), all.at(-1).b.scrollIntoView({ block: "center" });
+      return;
+    }
+    finish({ all: all.slice(0, 60).map(({ who, text, when, video, link }) => ({ who, text, when, video, link })) });
+  },
+  reply() {
+    const match = (x) => plain(x.who) === plain(job.who) && plain(x.text) === plain(job.text);
+    if (step === "sent") {
+      const box = job.box, left = box && box.isConnected && shown(box) ? plain(box.value ?? words(box)) : "";
+      if (left !== plain(job.reply)) return go("sent") > 2500 ? finish({ sent: true }) : undefined;
+      if (go("sent") > 30000) finish({ sent: false, sure: false, why: "Send was pressed, but the site did not take it" });
+      return;
+    }
+    const t = threads().find(match);
+    if (!job.box) {
+      if (!t) {
+        const all = threads();
+        if (all.length && go("find") > 3000 && (job.moved || 0) < 6 && Date.now() - (job.at || 0) > 2500) (job.at = Date.now()), (job.moved = (job.moved || 0) + 1), all.at(-1).b.scrollIntoView({ block: "center" });
+        return go("find") > 45000 ? finish({ sent: false, sure: true, why: "The comment is not in the list any more" }) : undefined;
+      }
+      const boxes = [...document.querySelectorAll("textarea, [contenteditable=true], input[type=text]")].filter((e) => shown(e) && !/search|suche/i.test(said(e) + (e.placeholder || "")));
+      const near = boxes.filter((e) => t.node.contains(e) || t.node.parentElement?.contains(e));
+      if (near.length && job.asked) {
+        job.box = near.at(-1);
+        return;
+      }
+      if (go("open") > 30000) return finish({ sent: false, sure: true, why: "The box for the answer did not open" });
+      if (Date.now() - (job.asked || 0) > 6000 && press(t.b)) job.asked = Date.now();
+      return;
+    }
+    const box = job.box, now = plain(box.value ?? words(box)), want = plain(job.reply);
+    // Some sites put the name of the person before the answer; it may stay there.
+    if (now !== want && !(now.endsWith(want) && now.length - want.length < 40)) {
+      if (tries > 7) return finish({ sent: false, sure: true, why: "The answer could not be written" });
+      if (Date.now() - (job.wrote || 0) > 2600) {
+        job.wrote = Date.now();
+        if ("value" in box) {
+          tries++;
+          box.focus();
+          box.select();
+          document.execCommand("insertText", false, job.reply);
+        } else write(box, job.reply);
+      }
+      return;
+    }
+    let b = null;
+    for (let up = box.parentElement, k = 0; up && !b && k < 9; up = up.parentElement, k++) b = [...presses(up)].filter((e) => ANSWER.test(said(e)) && e !== t?.b && !t?.b.contains(e) && !off(e) && (box.compareDocumentPosition(e) & 4 || !t)).at(0);
+    if (!b) return go("send") > 20000 ? finish({ sent: false, sure: true, why: "The Send button was not found" }) : undefined;
+    if (!job.sure) (job.sure = true), app.postMessage({ state: "publish", text: "Sending the answer" });
+    if (press(b)) go("sent");
+  },
+};
+
 /** Each site has two parts: look() finds its file button, publish() fills in and posts. */
 function listen(look, publish) {
   app.onMessage.addListener((m) => {
@@ -103,6 +264,14 @@ function listen(look, publish) {
         tell("step", "Looking again: " + e);
       }
     };
+    if (m.visit) {
+      job = m.visit;
+      step = told = last = "";
+      tries = 0;
+      calm = Date.now();
+      timer = setInterval(safe(() => (typeof gate === "function" && gate()) || visits[job.kind]()), 900);
+      return;
+    }
     if (m.look) timer = setInterval(safe(look), 700);
     if (m.publish) {
       job = m.publish;

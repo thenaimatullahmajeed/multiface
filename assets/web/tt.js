@@ -18,6 +18,12 @@ function look() {
   if (b) press(b);
 }
 
+function gate() {
+  if (!job?.kind) return false;
+  if (/^\/login/.test(location.pathname)) return tell("login", "TikTok is signed out"), true;
+  return robot() && (tell("check", "TikTok asks for a check"), true);
+}
+
 let wrote = 0;
 function publish() {
   const d = dialog(), all = words(document.body);

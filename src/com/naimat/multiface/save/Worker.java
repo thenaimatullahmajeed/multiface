@@ -15,6 +15,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -45,7 +46,8 @@ final class Worker {
   private Stage stage;
   private WebExtension.Port port;
   private File folder;
-  private File video;
+  private final List<File> files = new ArrayList<>();
+  private final boolean pictures;
   private boolean given;
   /** The last button was pressed: from now on it counts as posted until somebody says no. */
   private boolean pressed;
@@ -60,6 +62,7 @@ final class Worker {
     no = order.getInt("no");
     office = order.getString("office");
     to = order.getString("to");
+    pictures = order.getBoolean("pictures");
   }
 
   void start() {
@@ -80,14 +83,23 @@ final class Worker {
         });
   }
 
-  /** The site sees a file that is called video.mp4 and nothing else. */
+  /** The site sees a file that is called video.mp4, or photo1.jpg and so on, and nothing else. */
   private boolean ready() {
-    Context c = rooms.app;
-    folder = new File(c.getCacheDir(), "web/" + no + "-" + to);
+    folder = new File(rooms.app.getCacheDir(), "web/" + no + "-" + to);
     clean(folder);
     folder.mkdirs();
-    video = new File(folder, "video.mp4");
-    Uri from = Uri.parse(order.getString("video"));
+    String[] all = order.getStringArray("files");
+    for (int i = 0; all != null && i < all.length; i++) {
+      String end = all[i].replaceFirst(".*\\.", "");
+      File f = new File(folder, !pictures ? "video.mp4" : (end.equals("mp4") ? "clip" : "photo") + (i + 1) + "." + (end.matches("mp4|png|webp") ? end : "jpg"));
+      if (!ready(Uri.parse(all[i]), f)) return false;
+      files.add(f);
+    }
+    return !files.isEmpty();
+  }
+
+  private boolean ready(Uri from, File video) {
+    Context c = rooms.app;
     if (Files.ours(from.toString())) {
       File f = Files.file(c, from);
       if (!f.exists()) return false;
@@ -147,9 +159,9 @@ final class Worker {
     session.setFocused(true);
     rooms.ask("mute", x -> {}, Rooms.jar(office));
     String test = rooms.rooms.get(office).test;
-    if (!test.isEmpty()) session.loadUri(test + (to.equals("yt") ? "/yt" : Sites.upload(to)));
+    if (!test.isEmpty()) session.loadUri(test + (to.equals("yt") ? "/yt" : pictures ? "/me/" : Sites.upload(to)));
     else if (to.equals("yt")) session.loadUri(channel().isEmpty() ? Sites.door(to) : Sites.base(to) + "/channel/" + channel() + Sites.upload(to));
-    else session.loadUri(Sites.base(to) + Sites.upload(to));
+    else session.loadUri(Sites.base(to) + (pictures ? "/me/" : Sites.upload(to)));
     beat();
   }
 
@@ -157,7 +169,7 @@ final class Worker {
 
   private void silent() {
     if (pressed) end("look", "The last button was pressed, then the page said nothing more");
-    else end("failed", given ? "The page said nothing more" : Sites.NAME.get(to) + " did not take the video");
+    else end("failed", given ? "The page said nothing more" : Sites.NAME.get(to) + " did not take " + (pictures ? "the pictures" : "the video"));
   }
 
   private void beat() {
@@ -210,7 +222,7 @@ final class Worker {
       main.removeCallbacks(out);
       if (pressed) {
         // The site went on to its list of posts by itself.
-        boolean there = to.equals("tt") ? url.contains("/tiktokstudio/content") : to.equals("fb") && !url.contains("/reels/create");
+        boolean there = !pictures && (to.equals("tt") ? url.contains("/tiktokstudio/content") : to.equals("fb") && !url.contains("/reels/create"));
         if (there) end("shared", "Posted on " + Sites.NAME.get(to));
         else end("look", "The last button was pressed, then the page opened anew");
         return;
@@ -233,6 +245,10 @@ final class Worker {
       beat();
       if (o.has("x")) {
         press((float) o.optDouble("x"), (float) o.optDouble("y"));
+        return;
+      }
+      if (o.has("link")) {
+        say("link", o.optString("link"));
         return;
       }
       String state = o.optString("state");
@@ -298,7 +314,7 @@ final class Worker {
     public GeckoResult<PromptResponse> onFilePrompt(GeckoSession s, FilePrompt p) {
       if (given || over) return GeckoResult.fromValue(p.dismiss());
       given = true;
-      say("step", "Handing over the video");
+      say("step", pictures ? "Handing over the pictures" : "Handing over the video");
       main.postDelayed(
           () -> {
             try {
@@ -308,7 +324,7 @@ final class Worker {
             }
           },
           800);
-      return GeckoResult.fromValue(p.confirm(rooms.app, Uri.fromFile(video)));
+      return GeckoResult.fromValue(files.size() == 1 ? p.confirm(rooms.app, Uri.fromFile(files.get(0))) : p.confirm(rooms.app, files.stream().map(Uri::fromFile).toArray(Uri[]::new)));
     }
 
     @Override
