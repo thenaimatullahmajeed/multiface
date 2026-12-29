@@ -272,6 +272,7 @@ final class Feed {
       // Between two addresses; it is asked again.
     }
     String s = v == null ? "wait" : v.optString("s");
+    if (s.matches("login|check") && !loaded && System.currentTimeMillis() - started < 8000) s = "wait";
     if (s.equals("wait")) main.postDelayed(this::look, 700);
     else if (s.equals("feed")) {
       take(v);

@@ -65,6 +65,23 @@ class Groq(H):
         r = dict(meaning="How wide is the shower?", person=False, replies=[dict(text="It is 90 cm wide.", english=""), dict(text="Glad you like it!", english=""), dict(text="Are you planning one too?", english="")]) if "to answer a comment" in t else dict(about="A bright picture with coloured bars.") if "is seen for certain" in t else dict(titles=["How does this light look on me", "A calm corner today", "Colours I love"], description="", hashtags=["#light"]) if "posted by its owner" in t else dict(titles=["One", "Two", "Three"], description="x", hashtags=[])
         self.out(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(r)))])), "application/json")
 asked = []
+def code(ago):
+    i, s = (int(time.time() * 1000) - ago - 1314220021721) << 23, ""
+    while len(s) < 11: s, i = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[i % 64] + s, i // 64
+    return s
+SAME, TRIO = code(7200000), code(3600000)
+class Gram(H):
+    def do_GET(self):
+        p = self.path.split("?")[0]; u = lambda n: dict(image_versions2=dict(candidates=[dict(width=600, height=733, url=f"{HOST}:8101/f/{n}.jpg")]))
+        if p.startswith("/f/"): return self.out(Path(p[3:]).read_bytes(), "image/jpeg")
+        if p == "/accounts/login/": return self.out('<button onclick="1">Log in</button>', Set_Cookie="ds_user_id=5; Path=/; Max-Age=99999")
+        if p == "/lichtfoto/reels/": return self.out('<title>Licht &amp; Foto (@lichtfoto)</title><body><header><img alt="lichtfoto\'s profile picture" width=150 height=150 src="/f/g9.jpg"></header>No reels')
+        if p == "/lichtfoto/": return self.out('<title>Licht &amp; Foto (@lichtfoto)</title><body><header><img width=150 height=150 src="/f/g9.jpg"></header>' + "".join(f'<a href="/lichtfoto/p/{c}/" style="display:block;height:300px"><img src="/f/g9.jpg" width=90></a>' for c in (TRIO, SAME)))
+        for c, v in ((SAME, u("g1")), (TRIO, dict(carousel_media=[u("g7"), u("g8"), u("g9")]))):
+            if c in p and not p.startswith("/api/"): return self.out(f'<body><script type="application/json">{json.dumps(dict(a=dict(code=c, user=dict(username="lichtfoto"), caption=dict(text="Three rooms in the evening sun" if c == TRIO else "")) | v))}</script>')
+        self.out("{}", "application/json", 404)
+threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", 8101), Gram).serve_forever, daemon=True).start()
+for n, src in (7, "testsrc=s=900x1100"), (8, "yuvtestsrc=s=900x1100"), (9, "gradients=s=900x1100:c0=red:c1=blue:x0=0:y0=0:x1=900:y1=1100"): subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", src, "-frames:v", "1", f"g{n}.jpg"], check=True)
 for n in (1, 4, 5): subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", ["smptebars=s=900x1100", "testsrc2=s=900x1100", "", "", "", "mandelbrot=s=900x1100"][0 if n == 4 else n], "-frames:v", "1", f"p{n}.jpg"], check=True)
 threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", 8103), Groq).serve_forever, daemon=True).start()
 for port in (8104,): threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", port), H).serve_forever, daemon=True).start()
@@ -111,8 +128,8 @@ def shot(n): calm(); (SHOTS / f"i-{n}.png").write_bytes(subprocess.run(["adb", "
 def check(what, good, more=""):
     print("ok  " if good else "FAIL", what, more, flush=True)
     if not good:
-        shot("failed"); print(re.sub(r".*(SessionStore|Network request|settings.services|MozAfterPaint).*\n", "", sh("logcat", "-d", "-s", "Office:*", "MultiFacePost:*", "MultiFaceSave:*", "AndroidRuntime:E", "GeckoConsole:E")).replace("MozAfterPaint", "")[-9000:]); print(done[-9:], who)
-        if ui: print(ui.js("JSON.stringify([S.offices,S.runs,S.work,S.line.slice(0,5),S.done.slice(0,6),S.person,S.paused,S.auto,S.online])", False)[:5000])
+        shot("failed"); print(re.sub(r".*(SessionStore|Network request|settings.services|MozAfterPaint).*\n", "", sh("logcat", "-d", "-s", "Office:*", "MultiFacePost:*", "MultiFaceSave:*", "AndroidRuntime:E")).replace("MozAfterPaint", "")[-9000:]); print(done[-9:], who)
+        if ui: print(ui.js("JSON.stringify([S.offices,S.runs,S.work,S.line.slice(0,5),S.done.slice(0,6),S.person,S.paused,S.auto,S.online])", False)[:5000]); print(ui.js("JSON.stringify([S.talk,S.lost,S.links,S.people,S.testers,C.all.map(c=>[c.office,c.to,c.who,c.state,c.why]),S.entries])", False)[:5000])
         raise SystemExit(1)
 def until(what, f, secs=60):
     end = time.time() + secs; r = None
@@ -173,11 +190,17 @@ check("the album has the client's words, the picture some of its own", album[2] 
 until("no office is busy", "S.runs.length===0&&S.talk.reading===0", 200); n = len(done); ui.js(f"app.post('{album[0]}','o1','fb',false)"); until("two pictures go out as one post", lambda: any(d.get("names") and len(d["names"]) == 2 and d["text"].startswith("Words of the client") and "#sommer" in d["text"] for d in done[n:]), 200)
 until("noted as posted", "S.runs.length===0", 60); ui.js(f"app.post('{one[0]}','o1','fb',false)"); until("and the single one with its words", lambda: any(d.get("names") and len(d["names"]) == 1 and d["text"].startswith("How does this light") for d in done[n:]), 200); print("     ", [d.get("names") for d in done[n:]])
 ui.js("brand('o1')"); time.sleep(1.5); shot("19-office"); until("noted", "S.runs.length===0", 60)
+# Instagram: the photo and name of the office at once, a whole album as one post, and a picture that the folder had already is known again.
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", "p1.jpg", "-vf", "scale=600:-1", "-q:v", "9", "g1.jpg"], check=True); ui.js("setIt('autopilot','0');app.signIn('instagram')"); until("the testing account is signed in", "S.testers.some(t=>t.site==='instagram'&&t.signed)", 40); time.sleep(3)
+ui.js("draft=copyOf('o1');draft.sources.push('instagram:lichtfoto');draft.take={'instagram:lichtfoto':'photo'};app.own('instagram:lichtfoto');app.saveOffice(JSON.stringify(draft))"); until("the photo of the office comes with the autopilot off", "!!S.people['instagram:lichtfoto']?.face&&S.people['instagram:lichtfoto'].name.startsWith('Licht')", 120)
+ui.js("back();tab('offices')"); time.sleep(1.5); shot("22-face"); ui.js("app.patch('o1',JSON.stringify({take:{'instagram:lichtfoto':'photo'}}));app.old('o1','[]',0);setIt('autopilot','1')")
+until("the album is fetched whole", "S.entries.some(e=>e.from==='instagram:lichtfoto'&&e.n===3)", 200); time.sleep(15); until("the picture that the folder had already is not taken twice", lambda: "instagram:" + SAME + "|o1|fb\tsame" in me("cat", "files/register.log") or "instagram:" + SAME in me("cat", "files/register.log") and not ui.js("S.entries.some(e=>e.from==='instagram:lichtfoto'&&e.n===1)"), 120)
+until("no office is busy again", "S.runs.length===0", 120); n = len(done); ui.js("app.post(S.entries.find(e=>e.from==='instagram:lichtfoto'&&e.n===3).id,'o1','fb',false)"); until("and goes out as one post with three pictures", lambda: any(len(d.get("names") or []) == 3 for d in done[n:]), 200); until("noted", "S.runs.length===0", 60)
 # Name and address of an account, and a site that the office does not need.
 ui.js("app.patch('o1',JSON.stringify({mail:{fb:'haus@example.org'},names:{fb:'Haus'}}));allFind='haus@';allTo='';show('all')"); until("found by its address", "$('all-list').querySelectorAll('.line').length===1", 20); time.sleep(.5); shot("20-all"); check("the browser knows it", "haus@example.org" in me("cat", "files/rooms.json")); ui.js("allFind='';tab('home')")
 ui.js("app.site('o1','tt',false)"); until("TikTok is taken out", "S.offices[0].gone?.tt&&!S.offices[0].tt&&!S.line.some(r=>r.office==='o1'&&r.to==='tt')", 20); ui.js("app.browse('o1','tt','')"); time.sleep(9); shot("21-two-tabs"); sh("shell", "input", "keyevent", "4"); time.sleep(3); ui.js("app.site('o1','tt',true)"); until("and comes back, still signed in", "S.offices[0].tt==='in'&&!S.offices[0].gone?.tt", 40)
 check("no video went twice", len({(d["who"], d["to"], d["text"]) for d in done}) == len(done))
-check("the next one keeps its distance", len([1 for d in done if d["who"] == "w0"]) == 5 and ui.js("S.line.some(r=>r.office==='o1'&&r.at>Date.now()+18e5)"), ui.js("JSON.stringify(S.line.map(r=>[r.office,r.to,Math.round((r.at-Date.now())/6e4)]))"))
+check("the next one keeps its distance", len([1 for d in done if d["who"] == "w0"]) == 6 and ui.js("S.line.some(r=>r.office==='o1'&&r.at>Date.now()+18e5)"), ui.js("JSON.stringify(S.line.map(r=>[r.office,r.to,Math.round((r.at-Date.now())/6e4)]))"))
 # Killed in the middle: what was not pressed goes again, once.
 n = len(done); ui.js("app.post('v5','o2','fb',false);app.post('v4','o1','fb',false)"); until("a member's Post now does not wait", "S.runs.length===2", 60); time.sleep(6)
 sh("root"); time.sleep(4); sh("wait-for-device"); [sh("shell", "kill", "-9", p) for p in sh("shell", f"pidof {APP} {APP}:web").split()]; time.sleep(6); start()

@@ -390,6 +390,8 @@ final class Engine {
       // The page is between two addresses; look again.
     }
     String s = v == null ? "wait" : v.optString("s");
+    // The sign-in page from before may still stand here for a moment.
+    if (s.matches("login|check") && !j.loaded && System.currentTimeMillis() - j.started < 8000) s = "wait";
     switch (s) {
       case "item":
         read(j, v);
