@@ -118,7 +118,8 @@ final class Drive {
   /** 2.jpg comes before 10.jpg. */
   private static String natural(String name) {
     Matcher m = Pattern.compile("\\d+").matcher(name.toLowerCase(java.util.Locale.ROOT));
-    StringBuilder b = new StringBuilder();
+    // A StringBuffer: the other way is not there on Android 12.
+    StringBuffer b = new StringBuffer();
     while (m.find()) m.appendReplacement(b, m.group().length() > 12 ? m.group() : String.format("%012d", Long.parseLong(m.group())));
     return m.appendTail(b).toString();
   }

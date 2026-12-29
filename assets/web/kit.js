@@ -235,10 +235,12 @@ const visits = {
       if (Date.now() - (job.wrote || 0) > 2600) {
         job.wrote = Date.now();
         if ("value" in box) {
-          tries++;
           box.focus();
           box.select();
-          document.execCommand("insertText", false, job.reply);
+          if (tries++ % 2) {
+            box.value = job.reply;
+            box.dispatchEvent(new Event("input", { bubbles: true }));
+          } else document.execCommand("insertText", false, job.reply);
         } else write(box, job.reply);
       }
       return;

@@ -1435,6 +1435,8 @@ final class Pilot {
       }
       if (with.has("page") || with.has("kids")) o.remove("wrong");
     });
+    // Pictures stand on another page of the profile: it is read now, not in some hours.
+    if (with.has("take")) wanted.addAll(strings(o, "sources"));
     if (with.has("page") && kind(key(id, "fb")).equals("page")) release(id, "fb");
     rounds.write();
   }

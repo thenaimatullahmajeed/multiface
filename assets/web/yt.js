@@ -52,7 +52,11 @@ function page() {
 
 function type(box, text) {
   box.focus();
-  document.execCommand("selectAll");
+  // Said outright what is written over: another office at work may hold the focus.
+  const s = getSelection(), r = document.createRange();
+  r.selectNodeContents(box);
+  s.removeAllRanges();
+  s.addRange(r);
   text.split("\n").forEach((line, n) => {
     if (n) document.execCommand("insertLineBreak");
     if (line) document.execCommand("insertText", false, line);

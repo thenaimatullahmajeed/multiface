@@ -96,7 +96,7 @@ def door():
         c, _ = s.accept()
         def one(c=c):
             try:
-                h = c.recv(4096).split()[1].decode().rsplit(":", 1); o = socket.create_connection((h[0], int(h[1])), 15); c.sendall(b"HTTP/1.1 200 OK\r\n\r\n"); threading.Thread(target=tube, args=(c, o), daemon=True).start(); tube(o, c)
+                h = c.recv(4096).split()[1].decode().rsplit(":", 1); o = socket.create_connection(("127.0.0.1" if h[0] == "10.0.2.2" else h[0], int(h[1])), 15); c.sendall(b"HTTP/1.1 200 OK\r\n\r\n"); threading.Thread(target=tube, args=(c, o), daemon=True).start(); tube(o, c)
             except (OSError, IndexError): c.close()
         threading.Thread(target=one, daemon=True).start()
 threading.Thread(target=door, daemon=True).start()
