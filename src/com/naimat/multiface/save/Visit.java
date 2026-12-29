@@ -134,8 +134,16 @@ final class Visit {
     else session.loadUri(channel().isEmpty() ? Sites.door(to) : Sites.base(to) + "/channel/" + channel() + path);
   }
 
-  private final Runnable late = () -> end(pressed ? "look" : "failed", "The page took too long");
-  private final Runnable out = () -> end("login", (to.equals("drive") ? "Google" : Sites.NAME.get(to)) + " is signed out");
+  private final Runnable late = this::late;
+
+  private void late() {
+    end(pressed ? "look" : "failed", "The page took too long");
+  }
+  private final Runnable out = this::out;
+
+  private void out() {
+    end("login", (to.equals("drive") ? "Google" : Sites.NAME.get(to)) + " is signed out");
+  }
 
   private void gone() {
     end(pressed ? "look" : "failed", "The page closed");
