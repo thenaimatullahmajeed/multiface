@@ -258,6 +258,8 @@ final class Rounds {
     // An engine that says nothing at all any more is closed; what ran in it is looked at one by one.
     for (Run r : runs.values()) if (now - r.heard > (r.text.equals("Starting") ? 3 : 16) * MINUTE) {
       android.util.Log.w("MultiFacePost", "silent engine");
+      List<ActivityManager.RunningAppProcessInfo> own = app.getSystemService(ActivityManager.class).getRunningAppProcesses();
+      if (own != null) for (ActivityManager.RunningAppProcessInfo p : own) if (p.processName.endsWith(":web")) android.os.Process.killProcess(p.pid);
       lost();
       break;
     }

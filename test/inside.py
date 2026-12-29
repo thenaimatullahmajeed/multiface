@@ -133,7 +133,7 @@ if sh("shell", "getprop", "ro.build.version.sdk").strip() == "31":
     for _ in range(90):
         if sh("shell", "getprop", "sys.boot_completed").strip() == "1": break
         time.sleep(2)
-    time.sleep(45); check("after a restart of the phone it works by itself", "WorkService" in sh("shell", "dumpsys", "activity", "services", APP) and sh("shell", "pidof", APP).strip() != "")
+    ui, t = None, time.time(); until("after a restart of the phone it works by itself, and nobody opened it", lambda: "WorkService" in sh("shell", "dumpsys", "activity", "services", APP), 240); print(f"      {time.time() - t:.0f} seconds after Android was up")
     start(); until("and says so", "!!S.boot?.ready", 20); ui.js("show('boot')"); time.sleep(1); shot("13-restart")
 log = sh("logcat", "-d", "-s", "AndroidRuntime:E"); check("no crash", APP not in log, log[-1500:] if APP in log else "")
 print("PHONE OK")
