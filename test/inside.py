@@ -70,7 +70,7 @@ def shot(n): calm(); (SHOTS / f"i-{n}.png").write_bytes(subprocess.run(["adb", "
 def check(what, good, more=""):
     print("ok  " if good else "FAIL", what, more, flush=True)
     if not good:
-        shot("failed"); print(re.sub(r".*(SessionStore|Network request|settings.services).*\n", "", sh("logcat", "-d", "-s", "Office:*", "MultiFacePost:*", "MultiFaceSave:*", "AndroidRuntime:E", "GeckoConsole:E"))[-9000:]); print(done[-9:], who)
+        shot("failed"); print(re.sub(r".*(SessionStore|Network request|settings.services|MozAfterPaint).*\n", "", sh("logcat", "-d", "-s", "Office:*", "MultiFacePost:*", "MultiFaceSave:*", "AndroidRuntime:E", "GeckoConsole:E")).replace("MozAfterPaint", "")[-9000:]); print(done[-9:], who)
         if ui: print(ui.js("JSON.stringify([S.offices,S.runs,S.work,S.line.slice(0,5),S.done.slice(0,6),S.person,S.paused,S.auto,S.online])", False)[:5000])
         raise SystemExit(1)
 def until(what, f, secs=60):

@@ -85,6 +85,17 @@ final class Rooms {
 
   // ------------------------------------------------------------ the engine
 
+  private GeckoSession first;
+
+  /** The extension of an engine that was here before may wait for a first window: it gets an empty one. */
+  private void nudge() {
+    if (back != null || runtime == null) return;
+    Log.i("Office", "a first window");
+    first = new GeckoSession();
+    first.open(runtime);
+    first.loadUri("about:blank");
+  }
+
   /** Runs `then` as soon as the engine stands and every door is known to it. */
   void ready(Runnable then) {
     if (back != null && started) {
@@ -118,6 +129,7 @@ final class Rooms {
           geo.enabled: false
           dom.min_background_timeout_value: 100
           dom.ipc.processCount: 8
+          extensions.webextensions.background-delayed-startup: false
         """;
     try (FileOutputStream o = new FileOutputStream(f)) {
       o.write(prefs.getBytes(StandardCharsets.UTF_8));
@@ -138,10 +150,13 @@ final class Rooms {
                     public void onConnect(WebExtension.Port p) {
                       back = p;
                       p.setDelegate(answers);
+                      if (first != null) first.close();
+                      first = null;
                       load();
                     }
                   },
                   "back");
+              main.postDelayed(this::nudge, 2500);
             },
             e -> Log.e("Office", "extension", e));
   }

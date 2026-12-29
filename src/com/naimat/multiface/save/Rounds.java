@@ -50,6 +50,7 @@ final class Rounds {
     int no;
     boolean pressed;
     String text = "Starting";
+    long heard = System.currentTimeMillis();
 
     Run(String office, String entry, List<String> sites, boolean auto) {
       this.office = office;
@@ -154,10 +155,21 @@ final class Rounds {
     return out;
   }
 
+  /** Facebook needs the name of the Page, YouTube the answer about kids; until then the other sites go on alone. */
+  static boolean ready(JSONObject o, String to) {
+    return !(to.equals("fb") && o.optString("page").isBlank() || to.equals("yt") && o.optString("kids").isEmpty());
+  }
+
+  /** The first video that can start this moment; one whose only site has to wait does not hold up the others. */
+  private JSONObject first(JSONObject o, long now) {
+    for (JSONObject e : line(o, now)) if (!open(o, e, now).isEmpty()) return e;
+    return null;
+  }
+
   /** The videos of an office in their order; each one still has a site to go to. */
   List<JSONObject> line(JSONObject o, long now) {
     Map<String, JSONObject> all = new LinkedHashMap<>();
-    for (String to : sites(o)) if (!pilot.held(o, to, now)) for (JSONObject e : pilot.line(o, to)) all.putIfAbsent(e.optString("id"), e);
+    for (String to : sites(o)) if (ready(o, to) && !pilot.held(o, to, now)) for (JSONObject e : pilot.line(o, to)) all.putIfAbsent(e.optString("id"), e);
     List<JSONObject> out = new ArrayList<>(all.values());
     pilot.sort(out, o.optString("id"));
     return out;
@@ -167,7 +179,7 @@ final class Rounds {
   List<String> open(JSONObject o, JSONObject e, long now) {
     List<String> out = new ArrayList<>();
     for (String to : sites(o)) {
-      if (pilot.held(o, to, now) || pilot.waits(o, to) > now) continue;
+      if (!ready(o, to) || pilot.held(o, to, now) || pilot.waits(o, to) > now) continue;
       if (pilot.line(o, to).contains(e)) out.add(to);
     }
     return out;
@@ -186,7 +198,7 @@ final class Rounds {
       List<Long> at = Day.forecast(now, zone(o), t -> per(o, t), when(o), gap(), o.optString("id"), did(o), fresh, Math.min(max, line.size()));
       for (int i = 0; i < at.size(); i++) {
         JSONObject e = line.get(i);
-        for (String to : sites(o)) if (!pilot.held(o, to, now) && !pilot.done(o, to, e.optString("post"))) out.add(new Plan.Slot(o.optString("id") + "|" + to, e.optString("id"), at.get(i)));
+        for (String to : sites(o)) if (ready(o, to) && !pilot.held(o, to, now) && !pilot.done(o, to, e.optString("post"))) out.add(new Plan.Slot(o.optString("id") + "|" + to, e.optString("id"), at.get(i)));
       }
     }
     out.sort((a, b) -> Long.compare(a.at(), b.at()));
@@ -243,6 +255,12 @@ final class Rounds {
   /** Starts what is due: first what a member wants now, then new videos, then who waits longest. */
   void step(long now, boolean on) throws JSONException {
     if (first) after(now);
+    // An engine that says nothing at all any more is closed; what ran in it is looked at one by one.
+    for (Run r : runs.values()) if (now - r.heard > (r.text.equals("Starting") ? 3 : 16) * MINUTE) {
+      android.util.Log.w("MultiFacePost", "silent engine");
+      lost();
+      break;
+    }
     if (app.getSharedPreferences("auto", 0).getBoolean("paused", false) || !pilot.online()) return;
     JSONArray force = Store.list(store.live(), "force");
     for (int i = 0; i < force.length(); i++) {
@@ -260,11 +278,11 @@ final class Rounds {
       long rank = Long.MAX_VALUE;
       for (JSONObject o : pilot.offices()) {
         if (!works(o) || busy(o) || o.optLong("later") > now) continue;
-        List<JSONObject> line = line(o, now);
-        if (line.isEmpty()) continue;
-        boolean fresh = pilot.young(line.get(0), now);
+        JSONObject e = first(o, now);
+        if (e == null) continue;
+        boolean fresh = pilot.young(e, now);
         List<Long> did = did(o);
-        if (Day.due(now, zone(o), per(o, now), when(o), gap(), o.optString("id"), did, fresh) != 0 || open(o, line.get(0), now).isEmpty()) continue;
+        if (Day.due(now, zone(o), per(o, now), when(o), gap(), o.optString("id"), did, fresh) != 0) continue;
         long r = (did.isEmpty() ? 0 : did.get(did.size() - 1)) - (fresh ? Plan.DAY * 365 : 0);
         if (r < rank) {
           rank = r;
@@ -272,7 +290,7 @@ final class Rounds {
         }
       }
       if (best == null) return;
-      JSONObject e = line(best, now).get(0);
+      JSONObject e = first(best, now);
       start(best, e, open(best, e, now), true);
     }
   }
@@ -321,6 +339,7 @@ final class Rounds {
     String[] words = pilot.words(o, e, to);
     r.no = pilot.begun(o, e, to, words[0], r.auto);
     r.text = "Starting";
+    r.heard = System.currentTimeMillis();
     r.state.put(to, "now");
     Bundle b = new Bundle();
     b.putInt("no", r.no);
@@ -366,6 +385,7 @@ final class Rounds {
     Run r = null;
     for (Run x : runs.values()) if (x.no == no) r = x;
     if (r == null) return;
+    r.heard = System.currentTimeMillis();
     if (state.matches("step|publish")) {
       r.text = text;
       if (state.equals("publish")) {

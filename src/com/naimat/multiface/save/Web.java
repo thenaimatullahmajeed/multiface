@@ -158,6 +158,12 @@ public final class Web extends Service {
   }
 
   @Override
+  public boolean onUnbind(Intent i) {
+    ear = null;
+    return false;
+  }
+
+  @Override
   public void onDestroy() {
     me = null;
     super.onDestroy();
