@@ -989,8 +989,8 @@ SHEETS.all = () => {
   $("all-n").textContent = `${many(rows.length, "account")}, ${rows.filter(({ o, to }) => o.signed?.[to]).length} signed in inside`;
   $("all-list").innerHTML = rows.length ? `<div class="group">${rows.map(({ o, to }) => {
     const n = o[to + "Now"], in_ = o[to] === "in" || !o[to], own = o.names?.[to], mail = o.mail?.[to], ok = o.signed?.[to];
-    const where = in_ ? (ok ? "In its own browser" : "Not signed in yet") : appName(to, o[to]), did = n?.done || 0, plan = in_ ? (o.auto ? o.day?.per ?? 0 : 0) : o.auto ? o[to + "Day"] ?? 2 : 0;
-    return `<div class="line">${face(o, "", to)}<button class="mid" onclick="brand('${o.id}')"><b>${esc(own || o.name)}</b>${own ? `<small>${esc(o.name)}</small>` : ""}${mail ? `<small>${esc(mail)}</small>` : ""}<small style="${n?.hold ? "color:var(--warn)" : ""}">${n?.hold ? esc(n.hold) : `${esc(where)}${o[to] ? `, today ${did}${plan ? ` of ${plan}` : ""}` : ""}`}</small></button><button class="btn" style="background:#e4deff;color:#2a1a7c;padding:0 14px" onclick="${in_ ? `enter('${o.id}','${to}')` : `app.openApp('${esc(o[to])}')`}">${in_ && !ok ? "Sign in" : "Open"}</button></div>`;
+    const where = in_ ? (ok ? "Inside" : "Not signed in yet") : appName(to, o[to]), did = n?.done || 0, plan = in_ ? (o.auto ? o.day?.per ?? 0 : 0) : o.auto ? o[to + "Day"] ?? 2 : 0;
+    return `<div class="line">${face(o, "", to)}<button class="mid" onclick="brand('${o.id}')"><b>${esc(own || o.name)}</b>${own ? `<small>${esc(o.name)}</small>` : ""}${mail ? `<small>${esc(mail)}</small>` : ""}<small style="${n?.hold ? "color:var(--warn)" : ""}">${n?.hold ? esc(n.hold) : `${esc(where)}${o[to] ? `, today&nbsp;${did}${plan ? `&nbsp;of&nbsp;${plan}` : ""}` : ""}`}</small></button><button class="btn" style="background:#e4deff;color:#2a1a7c;padding:0 14px" onclick="${in_ ? `enter('${o.id}','${to}')` : `app.openApp('${esc(o[to])}')`}">${in_ && !ok ? "Sign in" : "Open"}</button></div>`;
   }).join("")}</div>` : `<p class="note">${S.offices.length ? "None with these letters." : "Add an office first."}</p>`;
 };
 
@@ -1139,7 +1139,7 @@ SHEETS.client = () => {
     <label for="c-lang">Language of the client</label><select id="c-lang" onchange="office(cur).lang=this.value;app.patch(cur,JSON.stringify({lang:this.value}));SHEETS.client()">${Object.keys(ACCESS).map((l) => `<option ${l === lang ? "selected" : ""}>${l}</option>`).join("")}</select>
     <div class="copy" style="margin-top:8px"><span dir="auto" id="c-text">${esc(text)}</span></div>
     <div class="two"><button class="btn main" ${mail ? "" : "disabled"} onclick="app.say($('c-text').textContent)">Send it</button><button class="btn" ${mail ? "" : "disabled"} onclick="app.copy($('c-text').textContent);said('Copied.')">Copy</button></div>
-    <p class="note" style="margin-top:8px">TikTok has no such access. There the client signs in once, or gives the sign-in on a call.</p>`);
+    <p class="note" style="margin-top:8px">TikTok has no such access. There the client has to sign in once on this phone.</p>`);
 };
 
 // --------------------------------------------------------- testing accounts
@@ -1362,9 +1362,9 @@ function offices() {
     const bad = ALL.find((to) => o[to + "Now"]?.hold), warm = in_ && o.age && (o.day?.warm || 99) < (o.age === "new" ? 22 : 4);
     const word = o.link ? ["Choose its apps", "warn"] : o.down ? ["Its proxy is down, it stays closed", "warn"] : bad ? [`${TO[bad]} waits for you`, "warn"] : todo.length ? [todo[0][0], "warn"] : in_ && !o.age && !o.auto ? ["Ready to start", "vio"] : !posts(o) ? ["No place yet", ""] : !o.auto ? ["Only the team posts", ""] : !o.started ? ["Mark old posts", "warn"] : warm ? [`Warm up, day ${o.day.warm} of ${o.age === "new" ? 21 : 3}`, "vio"] : n < 1 ? ["New videos are needed", "warn"] : null;
     const why = faceWhy(o);
-    return `<div class="flow"><div class="who"><button class="who mid" onclick="enter('${o.id}')">${face(o)}<div><b>${esc(o.name)}</b><small>${roomOf_(o) ? esc(place_(o)) : "Its own browser, with old apps beside"}</small>${why ? `<small>${why}</small>` : ""}</div></button><button class="icon" aria-label="Settings of ${esc(o.name)}" onclick="brand('${o.id}')">${icon("gear")}</button></div>
+    return `<div class="flow"><div class="who"><button class="who mid" onclick="enter('${o.id}')">${face(o)}<div><b>${esc(o.name)}</b><small>${roomOf_(o) ? esc(place_(o)) : "Posts through its old apps"}</small>${why ? `<small>${why}</small>` : ""}</div></button></div>
       <div class="two" style="margin-top:12px"><button class="btn main" onclick="enter('${o.id}')">Open browser</button><button class="btn" onclick="brand('${o.id}')">Settings</button></div>
-      ${nums ? `<div style="display:flex;gap:18px;margin-top:10px">${nums}</div>` : `<small style="font-size:14px;color:var(--soft)">${esc(o.sources.map(from).join(", ") || "Videos from the phone")}</small>`}
+      ${nums ? `<div style="display:flex;gap:18px;margin-top:10px">${nums}</div>` : `<small style="display:block;margin-top:10px;font-size:14px;color:var(--soft)">${esc(o.sources.map(from).join(", ") || "Videos from the phone")}</small>`}
       ${o.auto && o.started && posts(o) ? `<div class="week"><div aria-hidden="true">${[0, 1, 2, 3, 4, 5, 6].map((i) => `<i style="${i < Math.ceil(o.days) ? `background:${n < 2 ? "#c27500" : "var(--violet)"}` : ""}"></i>`).join("")}</div><span>${o.days >= 7 ? "7 days" : n < 1 ? "less than a day" : many(n, "day")} of videos</span></div>` : ""}
       ${word ? `<div onclick="brand('${o.id}')" class="said ${word[1] === "warn" ? "no" : word[1] === "vio" ? "run" : ""}" style="${word[1] ? "" : "background:#eceef4;color:#3c4056;"}padding:8px 12px;font-weight:700;font-size:14px">${esc(word[0])}</div>` : ""}</div>`;
   };

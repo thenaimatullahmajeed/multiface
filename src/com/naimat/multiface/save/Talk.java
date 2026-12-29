@@ -94,7 +94,7 @@ final class Talk {
       for (String to : Sites.ALL) {
         String k = o.optString("id") + "|" + to;
         if (!reads(o, to) || pilot.errands.has(o.optString("id"), to, "talk")) continue;
-        boolean due = now - at.optLong(k) > (Net.check ? 25_000L : 6 * HOUR) || soon.optLong(k) > 0 && soon.optLong(k) < now;
+        boolean due = now - at.optLong(k) > 6 * HOUR || soon.optLong(k) > 0 && soon.optLong(k) < now;
         if (due) read(o.optString("id"), to, false);
       }
     }
