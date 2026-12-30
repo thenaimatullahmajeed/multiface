@@ -224,7 +224,7 @@ for n, to in enumerate(("fb", "yt", "tt")):
     ui.js(f"$('a-text').value='It is 90 cm wide, dear Tom {n}';send_()"); until(f"it goes out on {to}", lambda: any(a["to"] == to and a["who"] == "tom.build" and a["text"] == f"It is 90 cm wide, dear Tom {n}" and a["me"] == "w0" for a in answers), 120); until("and is noted", f"C.all.some(c=>c.office==='o1'&&c.to==='{to}'&&c.state==='done')", 40)
 check("each answer went out once", len(answers) == 3, str(answers))
 # Several at once: chosen in the list, sent one after the other in one visit.
-ui.js("show('comments')"); time.sleep(1); ui.js("var y=(w,to)=>C.all.find(c=>c.office==='o1'&&c.to===to&&c.who===w).id;choose(y('Mia K.','yt'),1);C.chosen[y('Earn Now','yt')]='No thanks';C.chosen[y('Mia K.','fb')]='Danke, Mia!';SHEETS.comments()"); time.sleep(1); shot("34-chosen"); ui.js("sendAll()")
+ui.js("show('comments')"); time.sleep(1); ui.js("var y=(w,to)=>C.all.find(c=>c.office==='o1'&&c.to===to&&c.who===w).id;takeTip(y('Mia K.','yt'),1);C.chosen[y('Earn Now','yt')]='No thanks';C.chosen[y('Mia K.','fb')]='Danke, Mia!';SHEETS.comments()"); time.sleep(1); shot("34-chosen"); ui.js("sendAll()")
 until("all three go out, YouTube's own words whole", lambda: sorted((a["to"], a["who"], a["text"]) for a in answers[3:]) == [("fb", "Mia K.", "Danke, Mia!"), ("yt", "Earn Now", "No thanks"), ("yt", "Mia K.", COMMENTS[0]["tips"][1])], 200); until("and are noted", "C.all.filter(c=>c.office==='o1'&&c.state==='done').length===6", 40); ui.js("tab('home')")
 # A shared folder: a picture with words from the AI, and a folder of two as one album with the client's words.
 ui.js("draft=copyOf('o1');draft.sources=['drive:ROOTROOTROOT'];app.saveOffice(JSON.stringify(draft))")

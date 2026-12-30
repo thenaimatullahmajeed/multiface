@@ -8,6 +8,8 @@ P=src/com/naimat/multiface/save
 javac -d "$W/c" $P/Links.java $P/Captions.java $P/Plan.java $P/Mp4Cleaner.java $P/ImageCleaner.java $P/Joiner.java test/CoreTest.java
 run() { java -cp "$W/c" CoreTest "$@"; }
 run text
+# A name that is given twice on the page would silently take the place of the first one.
+D=$(grep -oE "^(async )?function [A-Za-z_0-9]+" assets/index.html | sort | uniq -d); [ -z "$D" ] || { echo "FAIL twice on the page: $D"; exit 1; }
 javac -d "$W/c" -cp "$W/c" $P/Day.java test/DayTest.java && java -cp "$W/c" DayTest
 
 NOW=$(date +%s)
