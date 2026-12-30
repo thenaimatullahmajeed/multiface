@@ -202,6 +202,8 @@ function seek(text, id) {
         const near = up.localName === "a" && POST.test(up.href || "") ? [up] : [...deep(up)].filter((a) => a.localName === "a" && POST.test(a.href || ""));
         if (new Set(near.map((a) => address(a.href))).size > 1) break;
         if (near.length) found = address(near[0].href), (spot = near[0]);
+        // Its own row ends here and has no address: the next one up belongs to another post.
+        else if ([...deep(up)].some((x) => x.children.length < 3 && shown(x) && ((t) => t && t.length < 40 && MARKS.some(([, re]) => re.test(t)))(words(x)))) break;
       }
       if (found) break;
     }
@@ -251,6 +253,8 @@ const visits = {
   posts() {
     if (job.asking) return;
     const r = seek(job.words, job.id);
+    // The same words under another number are another video.
+    if (job.id && /watch\?v=/.test(r.found) && !r.found.includes(job.id)) r.found = r.state = "";
     if (r.found) {
       // The row fills itself a moment after the title is there.
       if (!r.state && go("row") < 6000) return;
