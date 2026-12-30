@@ -759,6 +759,8 @@ final class Engine {
         String id = item.optString("p").replaceAll("[^\\w-]", "_") + "_" + System.currentTimeMillis();
         e = made(id, parts, video, item.optString("text").trim());
         e.put("post", item.optString("p")).put("account", source).put("owner", source).put("made", item.optLong("at"));
+        // What the client wrote beside the picture goes out as it is; the AI does not write over it.
+        if (!item.optString("text").isBlank()) e.put("own", true);
       } catch (Exception x) {
         android.util.Log.w("MultiFaceSave", "folder file", x);
       } finally {
