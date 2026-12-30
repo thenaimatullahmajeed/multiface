@@ -126,6 +126,7 @@ final class Visit {
       case "talk" -> "reading the comments";
       case "reply" -> "sending the answers";
       case "heart" -> "giving hearts";
+      case "twin" -> "looking on YouTube for the same video";
       default -> "fetching new files";
     }, new Stage.Owner() {
       @Override
@@ -243,7 +244,7 @@ final class Visit {
   private void answered(JSONObject done) {
     try {
       if (first != null) done.put("n", done.optInt("n") + first.optInt("n"));
-      if (kind.equals("posts") && done.optString("link").isEmpty() && at + 1 < pages.length()) {
+      if (kind.matches("posts|twin") && done.optString("link").isEmpty() && at + 1 < pages.length()) {
         first = done;
         at++;
         port = null;

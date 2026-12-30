@@ -137,7 +137,7 @@ final class Errands {
     }
     String state = r.optString("state");
     if (!state.equals("ok")) android.util.Log.i("MultiFacePost", "errand " + e.office + " " + e.to + " " + e.kind + " " + state + ": " + r.optString("text"));
-    if (state.matches("login|check") && !e.to.equals("drive")) pilot.stopped(e.office, e.to, state, r.optString("text"));
+    if (state.matches("login|check") && !e.to.equals("drive") && !e.kind.equals("twin")) pilot.stopped(e.office, e.to, state, r.optString("text"));
     e.then.accept(r);
     pilot.changed();
     new android.os.Handler(android.os.Looper.getMainLooper()).post(pilot::tick);

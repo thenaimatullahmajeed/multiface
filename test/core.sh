@@ -108,4 +108,5 @@ for f in ("a.jpg", "b.jpg", "a.webp", "a.png"):
     print("ok  ", f, "pixels the same, notes gone")
 EOF
 rm -rf "$W"
+node test/twin.js
 echo "CORE OK"

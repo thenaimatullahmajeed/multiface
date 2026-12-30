@@ -76,6 +76,17 @@
     "drive.js"
    ],
    "run_at": "document_idle"
+  },
+  {
+   "matches": [
+    "https://www.youtube.com/results*",
+    "https://consent.youtube.com/*"
+   ],
+   "js": [
+    "kit.js",
+    "twin.js"
+   ],
+   "run_at": "document_idle"
   }
  ]
 }

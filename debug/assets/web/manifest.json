@@ -87,6 +87,18 @@
   },
   {
    "matches": [
+    "https://www.youtube.com/results*",
+    "https://consent.youtube.com/*",
+    "http://10.0.2.2/results*"
+   ],
+   "js": [
+    "kit.js",
+    "twin.js"
+   ],
+   "run_at": "document_idle"
+  },
+  {
+   "matches": [
     "https://example.com/*",
     "https://example.org/*"
    ],

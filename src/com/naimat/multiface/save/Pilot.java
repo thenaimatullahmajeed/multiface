@@ -55,6 +55,7 @@ final class Pilot {
   final Studios studios;
   final Rounds rounds;
   final Errands errands;
+  final Twins twins;
   final Posts posts;
   final Talk talk;
   /** Offices whose Facebook app is opened next, only to read the name of its Page. */
@@ -76,6 +77,7 @@ final class Pilot {
     studios = new Studios(app, this::heard);
     rounds = new Rounds(this, store, app);
     errands = new Errands(this);
+    twins = new Twins(this);
     posts = new Posts(this, store);
     wire = new Wire(app);
     sheet = new Sheet(this, wire);
@@ -623,6 +625,7 @@ final class Pilot {
     if (!app.getSharedPreferences("auto", 0).getBoolean("paused", false)) {
       posts.step(now);
       if (on) talk.step(now);
+      if (on) twins.step(now);
       errands.step(now);
     }
     if (p != null && p.free()) {
@@ -706,7 +709,7 @@ final class Pilot {
     return Rounds.in(o, to) ? new String[] {cut(title.replaceAll("[<>\\s]+", " ").trim(), 100), cut(more.replaceAll("[<>]", "").trim(), 4900)} : new String[] {title, more};
   }
 
-  private static String cut(String s, int most) {
+  static String cut(String s, int most) {
     if (s.length() <= most) return s;
     int at = s.lastIndexOf(' ', most);
     return s.substring(0, at > most / 2 ? at : Character.isHighSurrogate(s.charAt(most - 1)) ? most - 1 : most).trim();
@@ -1645,6 +1648,7 @@ final class Pilot {
       if (o.optLong("down") > 0 && now - o.optLong("down") > 15 * MINUTE) out.add(name + ": its proxy is down");
       long ends = ends(o);
       if (ends > 0 && ends - now < 3 * Plan.DAY) out.add(name + ": its proxy " + (ends < now ? "is not paid any more" : "ends " + Paper.day(ends)));
+      if (Twins.on(o) && o.optInt("twinBad") > 2) out.add(name + ": the search on YouTube does not open, so nothing is posted there");
       if (quietFor(o, now) > 0) out.add(name + ": no confirmed post for " + quietFor(o, now) + " days");
     }
     long week = now - 8 * Plan.DAY;
@@ -1821,7 +1825,7 @@ final class Pilot {
 
   // ------------------------------------------------------ what a member decides
 
-  private static final Set<String> SMALL = Set.of("inDay", "when", "off", "order", "page", "kids", "tail", "auto", "name", "warmed", "mail", "names", "take", "pics", "lang", "paused", "paidTo");
+  private static final Set<String> SMALL = Set.of("inDay", "when", "off", "order", "page", "kids", "tail", "auto", "name", "warmed", "mail", "names", "take", "pics", "lang", "paused", "paidTo", "twin");
 
   void patch(String id, JSONObject with) throws JSONException {
     JSONObject o = office(id);
@@ -1904,7 +1908,7 @@ final class Pilot {
     if (!known.isEmpty() && again.isEmpty()) return "past";
     o.remove("again");
     if (was == null) o.put("id", "o" + Long.toString(System.currentTimeMillis(), 36));
-    else for (String k : new String[] {"before", "full", "link", "sure", "wrong", "signed", "did", "since", "later", "down", "downWhy", "parent", "didPics", "gone", "fbWas", "ytWas", "ttWas", "mail", "names", "take", "pics", "lang", "paused", "resumed", "paidTo", "paidSaid", "quietSaid"}) if (was.has(k)) o.put(k, was.get(k));
+    else for (String k : new String[] {"before", "full", "link", "sure", "wrong", "signed", "did", "since", "later", "down", "downWhy", "parent", "didPics", "gone", "fbWas", "ytWas", "ttWas", "mail", "names", "take", "pics", "lang", "twin", "twinBad", "twinWhy", "twinNext", "paused", "resumed", "paidTo", "paidSaid", "quietSaid"}) if (was.has(k)) o.put(k, was.get(k));
     // The screen never sees the proxy, so it can only be kept or given anew.
     JSONObject room = o.optJSONObject("room");
     JSONObject had = was == null ? null : was.optJSONObject("room");
@@ -2473,7 +2477,7 @@ final class Pilot {
         if (!why.isEmpty() && aside.length() < 50) aside.put(new JSONObject().put("id", e.optString("id")).put("post", e.optString("post")).put("office", o.optString("id")).put("to", at).put("why", why).put("ask", broke != null && broke.optBoolean("ask")).put("lost", e.optBoolean("lost")).put("next", broke == null || broke.optBoolean("ask") ? 0 : broke.optLong("until")));
       }
     }
-    v.put("aside", aside);
+    v.put("aside", aside).put("twins", twins.view());
     v.put("power", new JSONArray().put(battery()[0]).put(battery()[1])).put("count", inLine());
 
     int[] week = new int[7];

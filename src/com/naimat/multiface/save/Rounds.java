@@ -184,7 +184,7 @@ final class Rounds {
 
   /** The first video that can start this moment; one whose only site has to wait does not hold up the others. */
   private JSONObject first(JSONObject o, long now, boolean pictures) {
-    for (JSONObject e : line(o, now)) if (Pilot.pictures(e) == pictures && !open(o, e, now).isEmpty()) return e;
+    for (JSONObject e : line(o, now)) if (Pilot.pictures(e) == pictures && !open(o, e, now).isEmpty() && pilot.twins.free(o, e, now)) return e;
     return null;
   }
 

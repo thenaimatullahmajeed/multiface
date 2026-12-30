@@ -386,7 +386,7 @@ button:active{filter:brightness(.95)}
 
 <script>
 const $ = (id) => document.getElementById(id);
-const S = { talk: { open: 0 }, sheet: {}, gram: {}, errand: null, checking: [], lost: [], links: {}, runs: [], work: {}, testers: [], people: {}, olds: 0, person: "", boot: null, jobs: [], entries: [], accounts: [], keys: [], settings: {}, signed: {}, offices: [], line: [], done: [], aside: [], stats: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], plan: [0, 0, 0], strip: [], notes: [], maybe: null, gap: 0, why: "", full: false, stopped: {}, space: [0, 0], helper: false, paused: false, auto: false };
+const S = { talk: { open: 0 }, sheet: {}, gram: {}, errand: null, checking: [], lost: [], links: {}, runs: [], twins: [], work: {}, testers: [], people: {}, olds: 0, person: "", boot: null, jobs: [], entries: [], accounts: [], keys: [], settings: {}, signed: {}, offices: [], line: [], done: [], aside: [], stats: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], plan: [0, 0, 0], strip: [], notes: [], maybe: null, gap: 0, why: "", full: false, stopped: {}, space: [0, 0], helper: false, paused: false, auto: false };
 const was = {};
 let open = "", post = "", at = "home", shelf = "next", who = "", span = 0;
 const NAME = { instagram: "Instagram", tiktok: "TikTok", drive: "Google Drive" };
@@ -624,7 +624,7 @@ function places(e) {
     : p.state === "shared" ? `${{ confirmed: "Confirmed", checking: "Checking on its account" }[stand((S.done.find((x) => x.entry === e.id && x.office === p.office && x.to === p.to) || {}).no)] || "Posted"}, ${date(p.at) === date(Date.now()) ? clock(p.at) : day(p.at)}`
     : p.state === "look" ? "Pressed, it is being checked"
     : p.state === "old" ? "The team posted it"
-    : p.state === "skip" ? "Skipped"
+    : p.state === "skip" ? (S.twins.find((x) => x.id === e.id && x.office === p.office)?.why || "Left out")
     : p.state === "same" ? "Same as another video of this creator"
     : p.rest ? (p.rest.ask ? `Refused. ${esc(p.rest.why)}` : `Waiting. ${esc(p.rest.why)}${p.rest.until > Date.now() ? `. Again ${low(p.rest.until)}` : ""}`)
     : p.when ? `By itself: <span data-when="${p.when}"></span>`
@@ -752,6 +752,7 @@ function issues() {
     if (o.paused) continue;
     const ends = o.paidTo ? new Date(o.paidTo + "T23:59").getTime() : 0;
     if (ends && ends - Date.now() < 3 * 864e5) out.push([`The proxy of ${esc(o.name)} ${ends < Date.now() ? "is not paid any more" : `ends ${date(ends) === date(Date.now()) ? "today" : "on " + date(ends)}`}`, "When it stops, this creator waits. Pay it, then write the new day.", b("Write the new day", `roomOf('${o.id}')`)]);
+    if (o.twin && o.twinBad > 2) out.push([`${esc(o.name)}: the search on YouTube does not open`, `${esc(o.twinWhy || "")}. Check duplicate is on, so its videos wait until YouTube was looked at. All other creators go on.`, b("Try again", `app.twinAgain('${o.id}')`) + b("Look", `app.browse('${o.id}','yt','')`) + b("Turn the check off", `cur='${o.id}';twin_('${o.id}')`)]);
     if (o.quiet) out.push([`${esc(o.name)}: no confirmed post for ${many(o.quiet, "day")}`, "It should post, but nothing of it was found on its accounts.", b("Open it", `brand('${o.id}')`)]);
     if (o.wrong) out.push([`${esc(o.name)}: look at Facebook`, `${esc(o.wrong)}.`, b("See the check", `check('${o.id}')`)]);
     for (const to of ALL) {
@@ -972,6 +973,7 @@ SHEETS.brand = () => {
     ${fresh ? `<div class="box" style="margin-top:0"><b>How old are these accounts?</b><div class="pair"><button class="pick" onclick="starting='new';SHEETS.brand()" aria-pressed="${starting === "new"}"><b>New</b><small>21 days of warm up</small></button><button class="pick" onclick="starting='long';SHEETS.brand()" aria-pressed="${starting === "long"}"><b>Used for long</b><small>3 calm days, then normal</small></button></div><button class="bigbtn go" ${starting ? "" : "disabled"} onclick="app.begin('${o.id}',starting);starting='';said('It goes into the line. The first post of each site is confirmed before a second one goes there.')">Start</button></div>` : ""}
     <div class="group" style="margin-top:12px">${used.map(site_).join("")}${free.length ? `<div style="display:flex;gap:8px;padding:10px 0 12px;flex-wrap:wrap">${free.map((to) => `<button class="btn" style="background:var(--raise)" onclick="addSite('${o.id}','${to}')">+ ${TO[to]}</button>`).join("")}</div>` : ""}</div>
     ${ig.length ? `<div class="group" style="margin-top:12px"><div class="line">${markIcon("many")}<div><b>Photos and albums</b><small>From Instagram, to Facebook only${o.picsLeft ? `. ${o.picsLeft} wait` : ""}${used.includes("fb") ? "" : ". Add Facebook first"}</small></div>${flip(ig.every((x) => takeOf(o, x) !== "video"), `albums('${o.id}')`, "Photos and albums to Facebook")}</div></div>` : ""}
+    ${inside(o) ? `<div class="group" style="margin-top:12px"><div class="line">${markIcon("i-find")}<div><b>Check duplicate</b><small>${!o.twin ? "Off. For accounts that others use too" : o.twinBad > 2 ? `<span style="color:#a65300">${esc(o.twinWhy || "The search does not open")}</span>` : `Looks on YouTube before each video${S.twins.some((x) => x.office === o.id) ? `. ${S.twins.filter((x) => x.office === o.id).length} left out` : ""}`}</small></div>${flip(!!o.twin, `twin_('${o.id}')`, "Check duplicate on YouTube")}</div></div>` : ""}
     ${inside(o) && o.age ? `<button class="box" style="display:block;width:100%;text-align:left;margin-top:12px;padding:14px 16px" onclick="warmOf('${o.id}')"><p><b>${warm ? "Warming up" : used.some((to) => stopOf(o, to)) ? "An account needs you" : "Accounts are healthy"}</b><b style="color:${warm ? "var(--violet)" : used.some((to) => stopOf(o, to)) ? "#a65300" : "var(--good)"}">${warm ? `Day ${d.warm} of ${o.age === "new" ? 21 : 3}` : used.some((to) => stopOf(o, to)) ? "Look" : "Good"}</b></p>${warm ? thin((d.warm / (o.age === "new" ? 21 : 3)) * 100) : ""}<small style="font-size:14px;color:var(--soft);font-weight:600">${warm ? (d.per ? `At most ${many(d.per, "video")} a day now` : "No post yet, only a person uses it") : used.some((to) => stopOf(o, to)) ? "It stopped by itself, so that nothing gets worse" : "No site asks for anything right now"}</small></button>` : ""}
     ${after || o.auto ? `<button class="box" style="display:flex;width:100%;text-align:left;align-items:center;gap:12px;margin-top:12px;padding:14px 16px" onclick="who='${o.id}';shelf='next';tab('line')"><div style="flex:1;min-width:0"><small style="font-size:14px;color:var(--soft);font-weight:600">${after ? "After that" : "In line"}</small><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${after ? title(after.id) : ids.length ? many(ids.length, "video") : "No video yet"}</b></div><b style="color:var(--soft);flex:none">${o.days >= 7 ? "7 days" : many(Math.floor(o.days), "day")} of videos</b></button>` : ""}
     <div style="display:grid;grid-template-columns:minmax(0,1fr) 132px;gap:10px;margin-top:12px"><button class="bigbtn" style="margin:0" onclick="enter('${o.id}')">Open browser</button><button class="bigbtn plain" style="margin:0" onclick="pauseOf('${o.id}',${!o.paused})">${o.paused ? "Resume" : "Pause"}</button></div>
@@ -990,6 +992,14 @@ function pauseOf(id, on) {
   if (on && runOf(office(id))) said("It finishes the post that runs now, then it rests.");
   else said(on ? `${named(id)} rests. Its videos keep their place, all others go on.` : `${named(id)} goes on where it stopped.`);
   go();
+}
+/** Off means that nothing is searched at all. */
+function twin_(id) {
+  const o = office(id);
+  o.twin = !o.twin;
+  app.patch(id, JSON.stringify({ twin: o.twin }));
+  SHEETS[open]?.();
+  said(o.twin ? "Before each video YouTube is searched for the same title and length. What is there already is left out, with the reason under Posts." : "Nothing is searched any more.");
 }
 function addSite(id, to) {
   const o = office(id);
@@ -1497,7 +1507,7 @@ function doing(text) {
   if (/internet/i.test(t)) return ["Checking its internet", 0];
   return [t.length > 34 ? t.slice(0, 32) + "…" : t || "Starting", 0];
 }
-const LOOKS_AT = { posts: "Checking if the post is there", talk: "Reading comments", reply: "Sending answers", list: "Looking for new files", file: "Fetching a file", heart: "Giving hearts" };
+const LOOKS_AT = { posts: "Checking if the post is there", talk: "Reading comments", reply: "Sending answers", list: "Looking for new files", file: "Fetching a file", heart: "Giving hearts", twin: "Looking on YouTube first" };
 /** Since the app was last looked at, when that was some hours ago. */
 let away = null;
 function awaySince() {
@@ -1608,7 +1618,8 @@ function line() {
     const back_ = S.aside.filter(mine), aside = back_.map((x) => vid(x, `${esc(x.why)}${x.next ? `. Again ${low(x.next)}` : x.ask ? ". You decide, see Needs you" : ""}`, x.to ? `<span class="tiles s">${site(x.to, x.ask ? "bad" : "")}</span>` : ""));
     const none = !S.offices.length ? "Add a creator first." : !S.auto ? "Autopilot is off, so nothing goes by itself. Open one under Videos and press Post now." : "No video is waiting. New ones are fetched while no post is due.";
     $("next").innerHTML = `${chips}${now.length ? `<h2>Now</h2><div class="group">${now.join("")}</div>` : ""}<h2>${who ? "Next" : `Next, ${many(S.count || 0, "video")} in line, none lost`}</h2>${rows.length ? `<div class="group">${rows.join("")}</div>` : `<p class="note" style="margin:6px">${none}</p>`}
-      ${aside.length ? `<h2>Waiting for another try</h2><div class="group">${aside.join("")}</div>` : ""}`;
+      ${aside.length ? `<h2>Waiting for another try</h2><div class="group">${aside.join("")}</div>` : ""}
+      ${S.twins.some(mine) ? `<h2>Left out, on YouTube already</h2><div class="group">${S.twins.filter(mine).map((x) => `<div class="line" style="flex-wrap:wrap"><div><b>${esc(x.title || "A video")}</b><small>${esc(named(x.office))}, ${day(x.at).toLowerCase()}</small><small>${esc(x.why)}</small></div><div class="row" style="width:100%;margin:0 0 10px"><button class="btn" onclick="app.go('${esc(x.link)}')">See it there</button>${saved_(x.id) ? `<button class="btn" onclick="app.twinAnyway('${esc(x.post)}','${x.office}');said('It is back in line.')">Post it anyway</button>` : ""}</div></div>`).join("")}</div>` : ""}`;
     return;
   }
   const ask = unsure().filter(mine), past = S.done.filter((s) => !ask.includes(s) && mine(s));

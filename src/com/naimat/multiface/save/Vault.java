@@ -41,7 +41,7 @@ final class Vault {
   private static final int ROUNDS = 310_000;
   static final int KEEP = 7;
   /** What a fresh phone takes over as it is. */
-  static final String[] WHOLE = {"posts", "sends", "sendNo", "log", "places", "top", "pace", "prints", "takes", "madeAt", "made", "stopped"};
+  static final String[] WHOLE = {"posts", "sends", "sendNo", "log", "places", "top", "pace", "prints", "takes", "madeAt", "made", "stopped", "twins"};
 
   private Vault() {}
 

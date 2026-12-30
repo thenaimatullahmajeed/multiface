@@ -79,6 +79,11 @@ final class Gram {
     if (on("gramDone")) say("✅ " + office + ", " + site + "\n" + title + (more.isEmpty() ? "" : "\n" + more) + (link.isEmpty() ? "" : "\n" + link));
   }
 
+  /** A video that is on YouTube already was left out. */
+  void left(String office, String title, String why, String link) {
+    if (on("gramDone")) say("⏭ " + office + ": left out\n" + title + "\n" + why + "\n" + link);
+  }
+
   // --------------------------------------------------------------- the files
 
   /** A group is no place for a file with sign-ins, even a locked one. */

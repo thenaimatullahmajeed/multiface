@@ -798,6 +798,17 @@ public final class MainActivity extends Activity implements Engine.Screen {
       pilot(() -> engine.pilot.posts.skip(no));
     }
 
+    /** It was left out because YouTube has it; the member wants it out all the same. */
+    @JavascriptInterface
+    public void twinAnyway(String post, String office) {
+      pilot(() -> engine.pilot.twins.anyway(post, office));
+    }
+
+    @JavascriptInterface
+    public void twinAgain(String office) {
+      pilot(() -> engine.pilot.twins.again(office));
+    }
+
     /** A video goes once more now, whatever it waits for. */
     @JavascriptInterface
     public void retryPost(String post, String office, String to) {
