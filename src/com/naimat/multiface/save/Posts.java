@@ -49,7 +49,7 @@ final class Posts {
 
   /** This account has taken a post from the app before, and it was found there. */
   boolean proved(String office, String to) {
-    for (JSONObject p : all()) if (sure(p) && p.optString("office").equals(office) && p.optString("to").equals(to)) return true;
+    for (JSONObject p : all()) if (sure(p) && !p.optBoolean("word") && p.optString("office").equals(office) && p.optString("to").equals(to)) return true;
     return false;
   }
 
@@ -163,7 +163,7 @@ final class Posts {
   void again(int no) {
     JSONObject p = by(no);
     if (p == null || pilot.errands.has(p.optString("office"), p.optString("to"), "posts")) return;
-    store.edit(d -> p.put("hand", true));
+    store.edit(d -> p.put("hand", true).remove("word"));
     look(p, true);
     pilot.tick();
   }
@@ -182,6 +182,8 @@ final class Posts {
   }
 
   private void heard(JSONObject p, JSONObject r) {
+    // Somebody has answered while this look was on its way: a person's word stands.
+    if (p.optBoolean("word") || by(p.optInt("no")) != p) return;
     long now = System.currentTimeMillis();
     boolean ok = r.optString("state").equals("ok"), read = ok && r.optInt("n") > 0, hand = p.optBoolean("hand");
     String link = r.optString("link"), stand = r.optString("stand"), to = p.optString("to");
@@ -271,7 +273,7 @@ final class Posts {
   void answer(int no, boolean there) {
     JSONObject p = by(no);
     if (p == null) return;
-    store.edit(d -> p.put("next", 0));
+    store.edit(d -> p.put("next", 0).put("word", true));
     if (there) stand(p, "confirmed");
     else {
       store.edit(d -> p.put("stand", "again").put("why", "You want it posted again").put("next", 0));
