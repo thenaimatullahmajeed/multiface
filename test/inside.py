@@ -12,8 +12,8 @@ APP, HOST, SITE = "com.naimat.multiface.save", "http://10.0.2.2", Path(__file__)
 CAP = "Zeile zwei mit äöü"
 def sh(*a): return subprocess.run(["adb", *a], capture_output=True, text=True).stdout
 def me(*a): return sh("shell", "run-as", APP, *a)
-done, who, busy, bad, most, answers, hidden = [], [], {}, set(), [0], [], set()
-COMMENTS = [dict(who="Mia K.", when="2h", text="So schön! 😍", video="Clip 1 one"), dict(who="tom.build", when="3 d", text="How wide is the shower?", video="Clip 1 one"), dict(who="Earn Now", when="1h", text="Make money https://x.example", video="Clip 1 one")]
+done, who, busy, bad, most, answers, hidden, drafts, rows, chat, start_ = [], [], {}, set(), [0], [], set(), set(), {}, [], []
+COMMENTS = [dict(who="Mia K.", when="2h", text="So schön! 😍", video="Clip 1 one", tips=["Danke dir!! 😁", "Freut mich so sehr, dass es dir gefällt und du dabei bist"]), dict(who="tom.build", when="3 d", text="How wide is the shower?", video="Clip 1 one", tips=["Thank you!!"]), dict(who="Earn Now", when="1h", text="Make money https://x.example", video="Clip 1 one")]
 FOLDER = {"ROOTROOTROOT": [("FILE00000001", "look.jpg", 0), ("DIR000000001", "Album", 1), ("FILE00000003", "notes.pdf", 0)], "DIR000000001": [("FILE00000004", "1.jpg", 0), ("FILE00000005", "2.jpg", 0), ("FILE00000006", "words.txt", 0)]}
 def folder(i): return "<title>December - Google Drive</title><body>" + "".join(f'<div class="flip-entry" id="entry-{a}"><a href="https://drive.google.com/{"drive/folders" if c else "file/d"}/{a}{"" if c else "/view"}"><div class="flip-entry-title">{b}</div></a></div>' for a, b, c in FOLDER.get(i, []))
 SHIM = """<script>window.done=(to,text,names)=>fetch("/done",{method:"POST",body:JSON.stringify({to,text,names,who:document.cookie.match(/who=(\\w+)/)[1]})});</script>"""
@@ -29,7 +29,7 @@ class H(http.server.BaseHTTPRequestHandler):
         p, q = (self.path + "?").split("?")[:2]
         if p == "/posts":
             to = q[3:]; own = [(n, d) for n, d in enumerate(done) if d["who"] == self.me() and d["to"] == to and (d["who"], to) not in hidden]
-            return self.out(json.dumps([dict(id="AAAAAAAAA%02d" % n, link=f"/reel/{1000 + n}/" if to == "fb" else f"/@casa/video/77123456789{n:02d}", text=d["text"].split("\n")[0] if to == "yt" else d["text"]) for n, d in own] + [dict(id="ZZZZZZZZZZZ", link="/reel/999/" if to == "fb" else "/@casa/video/7712345678999", text="An older one")]), "application/json")
+            return self.out(json.dumps([dict(id="AAAAAAAAA%02d" % n, link=f"/reel/{1000 + n}/" if to == "fb" else f"/@casa/video/77123456789{n:02d}", text=d["text"].split("\n")[0] if to == "yt" else d["text"], vis="Draft" if (d["who"], to) in drafts else "Public") for n, d in own] + [dict(id="ZZZZZZZZZZZ", link="/reel/999/" if to == "fb" else "/@casa/video/7712345678999", text="An older one")]), "application/json")
         if p == "/comments": return self.out(json.dumps(COMMENTS), "application/json")
         if p == "/embeddedfolderview": return self.out(folder(q[3:15]))
         if p == "/uc": return self.out("Words of the client\n\n#sommer", "text/plain; charset=utf-8")
@@ -47,7 +47,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p in ("/yt", "/reels/create/", "/tiktokstudio/upload"): busy[self.me()] = time.time()
         n = sum(time.time() - t < 6 for t in busy.values()); most[0] = max(most[0], n)
         if p == "/yt":
-            m = "limit" if self.me() in bad else "good"
+            m = "limit" if self.me() in bad else "claim" if self.me() == "w0" else "good"
             t = (SITE / "yt.html").read_text(encoding="utf-8").replace('(new URLSearchParams(location.search).get("m")||"good")', f'"{m}"')
             return self.out(t.replace("<body>", "<body>" + SHIM))
         if p == "/reels/create/": return self.out(f"<!doctype html><title>f</title><body>{SHIM}<div id=r></div><script src=/fb.js></script>")
@@ -65,6 +65,27 @@ class Groq(H):
         r = dict(meaning="How wide is the shower?", person=False, replies=[dict(text="It is 90 cm wide.", english=""), dict(text="Glad you like it!", english=""), dict(text="Are you planning one too?", english="")]) if "to answer a comment" in t else dict(about="A bright picture with coloured bars.") if "is seen for certain" in t else dict(titles=["How does this light look on me", "A calm corner today", "Colours I love"], description="", hashtags=["#light"]) if "posted by its owner" in t else dict(titles=["One", "Two", "Three"], description="x", hashtags=[])
         self.out(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(r)))])), "application/json")
 asked = []
+class Wire(H):
+    """The script of the Sheet, as Google answers it: from another address. It also passes messages on to the bot."""
+    def do_GET(self): self.out(json.dumps(self.server.said), "application/json") if self.path == "/echo" else self.out("", code=404)
+    def do_POST(self):
+        b = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); r = dict(ok=True, version=2, posts=len(b.get("posts", [])))
+        if "gram" in b:
+            m, x = b["gram"]["method"], b["gram"]["body"]
+            if m == "sendMessage": chat.append(x["text"])
+            r = dict(ok=True, gram=json.dumps(dict(ok=True, result=dict(username="mf_test_bot") if m == "getMe" else [dict(message=dict(chat=dict(id=77, first_name="Naimat")))] if m == "getUpdates" and start_ else [] if m == "getUpdates" else {})))
+        for p in b.get("posts", []): rows[p["id"]] = p
+        self.server.said = r; self.send_response(302); self.send_header("Location", "/echo"); self.send_header("Content-Length", "0"); self.end_headers()
+threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", 8105), Wire).serve_forever, daemon=True).start()
+def button(text):
+    """Presses a button that stands on the glass, found by its words."""
+    for _ in range(12):
+        sh("shell", "uiautomator", "dump", "/sdcard/ui.xml"); m = re.search(r'text="%s"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(text), sh("shell", "cat", "/sdcard/ui.xml"), re.I)
+        if m: a = [int(x) for x in m.groups()]; sh("shell", "input", "tap", str((a[0] + a[2]) // 2), str((a[1] + a[3]) // 2)); return
+        time.sleep(1)
+    check("a button says " + text, False)
+top = lambda: sh("shell", "dumpsys", "activity", "activities")
+states = lambda: {(r["office"], r["site"], r["title"][:6]): r["state"] for r in rows.values()}
 def code(ago):
     i, s = (int(time.time() * 1000) - ago - 1314220021721) << 23, ""
     while len(s) < 11: s, i = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[i % 64] + s, i // 64
@@ -147,7 +168,7 @@ sh("install", "-r", "-g", APK); sh("logcat", "-G", "8M"); now = int(time.time() 
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=540x960:d=3", "-f", "lavfi", "-i", "sine=d=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "office.mp4"], check=True)
 def office(i, name, **k): return dict(id=i, name=name, sources=[], fb="", yt="", tt="", page="Casa Verde", kids="no", tail="", auto=True, started=True, inDay=2, when=7, room=dict(net="phone")) | k
 def video(n, o): return dict(id=f"v{n}", post=f"phone:v{n}", account=f"phone:{o}", made=now - n * 60000, at=now, bytes=9, video=True, thumb=False, titles=[f"Clip {n} one", f"Clip {n} two", f"Clip {n} three"], description=CAP, hashtags=["#licht"], caption="", ai="ok", media=[dict(uri="content://com.naimat.multiface.save.files/office.mp4", mime="video/mp4")])
-data = dict(made=220, offices=[office("o1", "Nordlicht Haus"), office("o2", "Casa Verde"), office("o3", "Fjord Living", page="Somebody Else")], entries=[video(1, "o1"), video(2, "o2"), video(3, "o3"), video(4, "o1"), video(5, "o2")], settings=dict(asleep="1", gap="1", work="2", keep="7"))
+data = dict(made=220, offices=[office("o1", "Nordlicht Haus"), office("o2", "Casa Verde"), office("o3", "Fjord Living", page="Somebody Else")], entries=[video(1, "o1"), video(2, "o2"), video(3, "o3"), video(4, "o1"), video(5, "o2"), video(6, "o3")], sendNo=1, sends=[dict(no=1, entry="v9", post="phone:v9", office="o1", to="yt", title="An older one", state="failed", text="Not published, Studio says: Checks complete. Claimed content found.", auto=True, at=now - 3600000, end=now - 3500000) | {"in": True}], settings=dict(asleep="1", gap="1", work="2", keep="7"))
 Path("data.json").write_text(json.dumps(data)); me("mkdir", "-p", "files/videos")
 for f, to in ("data.json", "files/data.json"), ("office.mp4", "files/videos/office.mp4"): sh("push", f, "/data/local/tmp/" + f); sh("shell", f"chmod 644 /data/local/tmp/{f}; run-as {APP} cp /data/local/tmp/{f} {to}")
 start(); check("the three offices are there", ui.js("S.offices.length===3")); time.sleep(1); shot("1-home")
@@ -158,8 +179,11 @@ for i, o in enumerate(("o1", "o2", "o3")):
         shot("4-browser"); check("a person is in it: the autopilot stays out", ui.js("S.person==='o1'"))
     calm(); sh("shell", "input", "keyevent", "4"); until("it is signed in, inside", f"!!S.offices[{i}].signed?.fb&&S.offices[{i}].fb==='in'&&S.offices[{i}].tt==='in'&&!S.person", 30)
 check("each office is somebody else to the site", len(set(who)) == 3, str(who))
-bad.add("w1"); hidden.add(("w1", "tt")); ui.js("tab('home');show('work')"); time.sleep(1); shot("5-work"); ui.js("tab('home');setIt('autopilot','1')")
+bad.add("w1"); hidden.add(("w1", "tt")); drafts.add(("w2", "yt")); ui.js("tab('home');show('work')"); time.sleep(1); shot("5-work"); ui.js("tab('home');setIt('autopilot','1')")
 until("two offices work at the same time", "S.runs.length===2", 60); ui.js("tab('home')"); time.sleep(5); shot("6-running"); ui.js("tab('line')"); time.sleep(1); shot("7-line")
+# A look over the shoulder of an office at work: the same page, watched only, and it goes on.
+ui.js("tab('home')"); time.sleep(1); ui.js("document.querySelector('.run_').click()"); until("the very page opens", lambda: re.search(r"ResumedActivity.*\.Live", top()), 30); time.sleep(6); shot("25-live"); time.sleep(9); shot("26-live-on"); sh("shell", "input", "tap", "500", "1200"); time.sleep(2)
+sh("shell", "input", "keyevent", "4"); time.sleep(2); check("back in the app, the posts went on", ui.js("S.runs.length>=1")); shot("27-home")
 sh("shell", "input", "keyevent", "KEYCODE_SLEEP"); t0 = time.time(); time.sleep(3); check("the screen is off", "mWakefulness=Awake" not in sh("shell", "dumpsys", "power"))
 got = lambda w: [d["to"] for d in done if d["who"] == w]
 until("with the screen off: one office takes its video to all three sites", lambda: got("w0")[:3] == ["fb", "yt", "tt"], 300)
@@ -171,17 +195,37 @@ texts = {(d["who"], d["to"]): d["text"] for d in done}; check("each site gets wo
 until("the app knows it all", "S.runs.length===0&&S.offices[2].fbNow.kind==='page'&&S.done.filter(s=>s.state==='shared').length>=7", 60)
 ui.js("tab('home')"); time.sleep(1.5); shot("8-after"); ui.js("show('needs')"); time.sleep(1); shot("9-needs"); ui.js("back()")
 # Each post is looked for in the account's own list; one that its site does not show is told.
-until("every post is found again in its account's list", "S.offices.slice(0,2).length&&S.done.filter(s=>s.state==='shared'&&!(s.office==='o2'&&s.to==='tt')).every(s=>S.links[s.no]?.[1])", 240)
-until("the one that is not there is told", "S.lost.length===1&&S.lost[0].office==='o2'&&S.lost[0].to==='tt'", 200); ui.js("show('needs')"); time.sleep(1); shot("16-lost"); ui.js("app.found(S.lost[0].no,true);back()"); until("and a word settles it", "S.lost.length===0", 20)
+ui.js(f"app.tie('sheet','{HOST}:8105/exec')"); until("the Sheet is connected", "S.sheet.on&&S.sheet.at>0&&!S.sheet.error", 60)
+until("a claimed one goes out all the same, is confirmed and marked", "S.done.some(s=>s.office==='o1'&&s.to==='yt'&&s.no>1&&S.links[s.no]?.[1]==='confirmed'&&S.links[s.no][3].includes('Claimed'))", 240)
+check("what a claim held back before is looked for, not posted twice", ui.js("S.links[1]?.[1]==='confirmed'"), ui.js("JSON.stringify(S.links)"))
+until("every public post is confirmed by its account's own list", "S.done.filter(s=>s.state==='shared'&&!(s.office==='o2'&&s.to==='tt')&&!(s.office==='o3'&&s.to==='yt')).every(s=>stand(s.no)==='confirmed')", 240)
+until("a draft and one that is not there are told", "S.lost.length===2&&S.lost.some(x=>x.office==='o2'&&x.to==='tt'&&x.stand==='missing')&&S.lost.some(x=>x.office==='o3'&&x.to==='yt'&&x.stand==='draft')", 240)
+check("only the confirmed ones are counted", ui.js("S.stats[0].reduce((a,b)=>a+b)===Object.values(S.links).filter(l=>l[1]==='confirmed').length"), ui.js("JSON.stringify([S.stats,S.links])"))
+check("a notice says it on the phone", "Confirmed: Nordlicht Haus" in sh("shell", "dumpsys", "notification", "--noredact")); ui.js("show('needs')"); time.sleep(1); shot("16-lost")
+drafts.clear(); ui.js("app.again(S.lost.find(x=>x.stand==='draft').no)"); until("published by hand: it is confirmed after another look", "S.lost.length===1", 90)
+until("the Sheet has all of it", lambda: (s := states()).get(("Casa Verde", "tt", "Clip 2")) == "missing" and s.get(("Fjord Living", "yt", "Clip 3")) == "confirmed" and any(r["note"].startswith("Claimed") and r["state"] == "confirmed" for r in rows.values()) and any(r["state"] == "failed" and "limit" in r["note"] for r in rows.values()), 60); print("     ", list(rows.values())[:3])
+ui.js("app.found(S.lost[0].no,true);back()"); until("and a word settles it", "S.lost.length===0", 20); ui.js("show('gsheet')"); time.sleep(1); shot("28-sheet"); ui.js("back()")
+# Telegram is closed here: the messages go through the script of the Sheet.
+ui.js("show('gram');app.tie('bot','123456789:'+'A'.repeat(35))"); until("the bot is known, its chat not yet", "S.gram.bot==='mf_test_bot'&&!S.gram.chat", 90); time.sleep(1); shot("29-gram"); start_.append(1); ui.js("app.tieTest('bot')"); until("after Start it is connected", "S.gram.chat&&S.gram.name==='Naimat'&&S.gram.way==='sheet'&&!S.gram.error", 60); time.sleep(1); shot("30-gram"); ui.js("back()")
+ui.js("app.tie('door','tg://proxy?server=x');app.tie('bot','abc')"); time.sleep(1); check("a wrong token and a wrong proxy change nothing", ui.js("S.gram.on&&S.gram.chat&&!S.gram.door"))
+check("no secret comes to the page or stands open in a file", "AAAAAAAAAA" not in ui.js("JSON.stringify(S)") + me("sh", "-c", "'cat shared_prefs/*.xml files/data.json'"))
+# A person takes over, does nothing, and gives it back: the list decides, not the app.
+ui.js("app.post('v6','o3','yt',false)"); until("a member's own post runs", "S.runs.some(r=>r.office==='o3')", 60); ui.js("app.watch('o3')"); until("its page has the video", "S.runs.some(r=>r.office==='o3'&&/title|description|last page|%|check/i.test(r.text)&&!/internet/i.test(r.text))", 90); n = len(done); button("Take over"); time.sleep(2); button("Take over"); until("the person has it", "S.runs.some(r=>/you have it/i.test(r.text))", 20); time.sleep(4); shot("31-taken"); button("I am done"); until("the app looks instead of believing", "S.done.some(s=>s.entry==='v6'&&stand(s.no)==='checking')", 30); shot("32-over"); sh("shell", "input", "keyevent", "4")
+until("it is not there, and is told", "S.lost.some(x=>x.office==='o3'&&x.stand==='missing')", 200); check("nothing was posted meanwhile", len(done) == n); until("Telegram says it too", lambda: any("Fjord Living" in t and "is not in the list" in t for t in chat), 60)
 # The comments of all offices in one list, and an answer from the office's own account.
 ui.js("C.office='o1';show('comments');app.talkNow('o1')"); until("the comments of three sites stand in one list", "C.all.filter(c=>c.office==='o1').length===9&&S.talk.reading===0", 200); time.sleep(1); shot("17-comments")
 check("spam is marked, nothing is answered by itself", ui.js("C.all.filter(c=>c.spam).length>=3") and not answers)
 ui.js("app.addKey('t','gsk_test_1234567')"); until("a key is there", "S.keys.length===1", 20)
 for n, to in enumerate(("fb", "yt", "tt")):
-    ui.js(f"answer(C.all.find(c=>c.office==='o1'&&c.to==='{to}'&&c.who==='tom.build').id)"); until("three answers to choose from", "C.ideas?.replies?.length===3&&$('answer').textContent.includes('90 cm')", 30)
+    ui.js(f"answer(C.all.find(c=>c.office==='o1'&&c.to==='{to}'&&c.who==='tom.build').id)")
+    if to == "yt": time.sleep(1); shot("33-suggested"); check("YouTube's own suggestion stands first, the AI waits for a tap", ui.js("$('answer').textContent.includes('Thank you!!')&&!C.ideas")); ui.js("[...document.querySelectorAll('#answer button')].find(b=>b.textContent==='Write three more').click()")
+    until("three answers to choose from", "C.ideas?.replies?.length===3&&$('answer').textContent.includes('90 cm')", 30)
     if not n: ui.js("document.querySelectorAll('.idea')[0].click()"); time.sleep(.5); shot("18-answer")
     ui.js(f"$('a-text').value='It is 90 cm wide, dear Tom {n}';send_()"); until(f"it goes out on {to}", lambda: any(a["to"] == to and a["who"] == "tom.build" and a["text"] == f"It is 90 cm wide, dear Tom {n}" and a["me"] == "w0" for a in answers), 120); until("and is noted", f"C.all.some(c=>c.office==='o1'&&c.to==='{to}'&&c.state==='done')", 40)
-check("each answer went out once", len(answers) == 3, str(answers)); ui.js("tab('home')")
+check("each answer went out once", len(answers) == 3, str(answers))
+# Several at once: chosen in the list, sent one after the other in one visit.
+ui.js("show('comments')"); time.sleep(1); ui.js("var y=(w,to)=>C.all.find(c=>c.office==='o1'&&c.to===to&&c.who===w).id;choose(y('Mia K.','yt'),1);C.chosen[y('Earn Now','yt')]='No thanks';C.chosen[y('Mia K.','fb')]='Danke, Mia!';SHEETS.comments()"); time.sleep(1); shot("34-chosen"); ui.js("sendAll()")
+until("all three go out, YouTube's own words whole", lambda: sorted((a["to"], a["who"], a["text"]) for a in answers[3:]) == [("fb", "Mia K.", "Danke, Mia!"), ("yt", "Earn Now", "No thanks"), ("yt", "Mia K.", COMMENTS[0]["tips"][1])], 200); until("and are noted", "C.all.filter(c=>c.office==='o1'&&c.state==='done').length===6", 40); ui.js("tab('home')")
 # A shared folder: a picture with words from the AI, and a folder of two as one album with the client's words.
 ui.js("draft=copyOf('o1');draft.sources=['drive:ROOTROOTROOT'];app.saveOffice(JSON.stringify(draft))")
 until("the folder's pictures come in", "S.entries.filter(e=>/drive/.test(e.from)&&!e.video&&e.title).length===2", 240)
@@ -201,6 +245,7 @@ ui.js("app.paper('o1',7)"); time.sleep(7); shot("23-share"); (SHOTS / "i-24-repo
 # Name and address of an account, and a site that the office does not need.
 ui.js("app.patch('o1',JSON.stringify({mail:{fb:'haus@example.org'},names:{fb:'Haus'}}));allFind='haus@';allTo='';show('all')"); until("found by its address", "$('all-list').querySelectorAll('.line').length===1", 20); time.sleep(.5); shot("20-all"); check("the browser knows it", "haus@example.org" in me("cat", "files/rooms.json")); ui.js("allFind='';tab('home')")
 ui.js("app.site('o1','tt',false)"); until("TikTok is taken out", "S.offices[0].gone?.tt&&!S.offices[0].tt&&!S.line.some(r=>r.office==='o1'&&r.to==='tt')", 20); ui.js("app.browse('o1','tt','')"); time.sleep(9); shot("21-two-tabs"); sh("shell", "input", "keyevent", "4"); time.sleep(3); ui.js("app.site('o1','tt',true)"); until("and comes back, still signed in", "S.offices[0].tt==='in'&&!S.offices[0].gone?.tt", 40)
+until("the confirmed ones reached Telegram", lambda: any("✅" in t for t in chat), 60); print("     ", chat[-1][:300])
 check("no video went twice", len({(d["who"], d["to"], d["text"]) for d in done}) == len(done))
 check("the next one keeps its distance", len([1 for d in done if d["who"] == "w0"]) == 6 and ui.js("S.line.some(r=>r.office==='o1'&&r.at>Date.now()+18e5)"), ui.js("JSON.stringify(S.line.map(r=>[r.office,r.to,Math.round((r.at-Date.now())/6e4)]))"))
 # Killed in the middle: what was not pressed goes again, once.

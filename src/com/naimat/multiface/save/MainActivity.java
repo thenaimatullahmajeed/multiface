@@ -76,6 +76,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
       Net.tt = host + ":8102";
       Net.groq = host + ":8103";
       Rounds.test = host + ":8104";
+      Gram.base = host + ":8106";
     }
     WebView.setWebContentsDebuggingEnabled(debug);
     if (tooOld()) return;

@@ -49,7 +49,7 @@ final class Probe {
       });
       s.open(r.runtime);
       held.add(s);
-      held.add(new Stage(s));
+      held.add(new Stage(s, "", "", false, "", null));
       s.setActive(true);
       s.loadUri(url);
     });
