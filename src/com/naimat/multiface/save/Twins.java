@@ -62,11 +62,13 @@ final class Twins {
     for (JSONObject o : pilot.offices()) {
       if (!on(o) || !Rounds.works(o) || pilot.rounds.busy(o) || o.optLong("down") > 0 || o.optLong("twinNext") > now || pilot.errands.has(o.optString("id"), "yt", "twin")) continue;
       JSONObject next = null;
-      for (JSONObject e : pilot.rounds.line(o, now)) if (!Pilot.pictures(e)) {
-        next = e;
+      // Only the very next one that could go; what waits for a site of its own holds nobody back.
+      for (JSONObject e : pilot.rounds.line(o, now)) {
+        if (Pilot.pictures(e) || pilot.rounds.open(o, e, now).isEmpty()) continue;
+        if (!free(o, e, now)) next = e;
         break;
       }
-      if (next == null || free(o, next, now)) continue;
+      if (next == null) continue;
       look(o, next);
       return;
     }
