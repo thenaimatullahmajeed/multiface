@@ -53,13 +53,16 @@ final class Posts {
     return false;
   }
 
-  /** The first post of an account is still looked for, or was not found: no second one goes there before. */
+  /**
+   * The first post of an account is still looked for, or was not found: no second one goes there before.
+   * One from an older version that is only looked up now holds nobody back.
+   */
   boolean open(String office, String to) {
     boolean any = false;
     for (JSONObject p : all()) {
       if (!p.optString("office").equals(office) || !p.optString("to").equals(to)) continue;
       if (sure(p)) return false;
-      any |= !p.optString("stand").matches("|again|refused");
+      any |= !p.optBoolean("again") && !p.optString("stand").matches("|again|refused");
     }
     return any;
   }

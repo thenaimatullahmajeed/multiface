@@ -120,9 +120,10 @@ function take(ss, got) {
 function renew(ss) {
   var p = PropertiesService.getDocumentProperties();
   if (p.getProperty('words') === '3') return;
-  var n = ss.getSheetByName('Numbers'), d = ss.getSheetByName('Dashboard'), o = ss.getSheetByName('Offices'), i;
+  var n = ss.getSheetByName('Numbers'), d = ss.getSheetByName('Dashboard'), o = people(ss), i;
   var put = function (s, at, v) { if (s) s.getRange(at).setFormula ? (/^=/.test(v) ? s.getRange(at).setFormula(v) : s.getRange(at).setValue(v)) : 0; };
   put(ss.getSheetByName('Links'), 'C1', 'Creator');
+  if (o && o.getName() === 'Offices') o.setName('Creators');
   put(o, 'A1', 'Creators'); put(o, 'A5', 'Creator');
   put(ss.getSheetByName('Daily'), 'A5', 'Creator'); put(ss.getSheetByName('Daily'), 'A6', 'All creators');
   put(ss.getSheetByName('Monthly'), 'A16', 'Every creator, month by month'); put(ss.getSheetByName('Monthly'), 'A17', 'Creator');
@@ -179,7 +180,7 @@ function rows(s, wide) {
 
 function offices(ss, list) {
   if (!list.length) return;
-  var s = ss.getSheetByName('Offices');
+  var s = people(ss);
   var ids = s.getRange(FIRST, 14, MOST, 1).getValues().map(function (r) { return String(r[0]); });
   list.forEach(function (o) {
     var id = String(o.id), at = ids.indexOf(id);
@@ -202,10 +203,15 @@ function offices(ss, list) {
   show(ss, ids.filter(String).length);
 }
 
-/** Only as many rows as there are offices. */
+/** The tab with one row for each creator; it had another name before. */
+function people(ss) {
+  return ss.getSheetByName('Creators') || ss.getSheetByName('Offices');
+}
+
+/** Only as many rows as there are creators. */
 function show(ss, n) {
-  [['Offices', FIRST, 1], ['Daily', FIRST + 1, 30], ['Monthly', 18, 1], ['Dashboard', DASH, 8]].forEach(function (x) {
-    var s = ss.getSheetByName(x[0]), open = Math.min(MOST, Math.max(n, x[2]));
+  [['Creators', FIRST, 1], ['Daily', FIRST + 1, 30], ['Monthly', 18, 1], ['Dashboard', DASH, 8]].forEach(function (x) {
+    var s = x[0] === 'Creators' ? people(ss) : ss.getSheetByName(x[0]), open = Math.min(MOST, Math.max(n, x[2]));
     s.showRows(x[1], open);
     if (open < MOST) s.hideRows(x[1] + open, MOST - open);
   });
@@ -307,7 +313,7 @@ function sampleOff() {
   s = ss.getSheetByName('Plan');
   all = rows(s, 2);
   for (i = all.length - 1; i >= 0; i--) if (/^Sample (One|Two|Three)$/.test(all[i][1])) s.deleteRow(i + 2);
-  s = ss.getSheetByName('Offices');
+  s = people(ss);
   var own = [];
   for (i = 0; i < MOST; i++) {
     var r = s.getRange(FIRST + i, 1, 1, 14).getValues()[0];

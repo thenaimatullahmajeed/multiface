@@ -10,9 +10,9 @@ HD=F(bold=1,font_color=SOFT,bottom=1,bottom_color=LINE,text_wrap=1); HR=F(bold=1
 R=dict(bottom=1,bottom_color=LINE); C=F(**R); CB=F(bold=1,**R); NUM=F(num_format="#,##0;-#,##0;-",**R); NB=F(num_format="#,##0",bold=1,**R); PCT=F(num_format="0%",**R); DAY=F(num_format="ddd d mmm",align="left",**R); DATE=F(num_format="d mmm yyyy",align="left",**R); MON=F(num_format="mmmm yyyy",align="left",bold=1,**R); RT=F(align="right",**R); CHG=F(num_format="+0%;-0%;0%",**R)
 INP=F(font_color="#0000ff",bg_color="#fff8d6",**R); INPD=F(font_color="#0000ff",bg_color="#fff8d6",num_format="d mmm yyyy",align="left",**R); LINK=F(font_color=VIO,underline=1,**R)
 fg=w.add_format(dict(font_color=GOOD,bg_color=GOODB)); fb=w.add_format(dict(font_color=BAD,bg_color=BADB,bold=1)); fw=w.add_format(dict(font_color=WARN,bg_color=WARNB,bold=1)); F0=w.add_format(dict(font_color=SOFT,bg_color="#eceef4"))
-S={n:w.add_worksheet(n) for n in("Dashboard","Daily","Weekly","Monthly","Links","Offices","Plan","Numbers")}
-for n,s in S.items(): s.hide_gridlines(2); s.set_landscape(); s.set_paper(9); s.set_margins(.4,.4,.4,.4); s.set_tab_color({"Dashboard":VIO,"Links":COL[2],"Offices":COL[2],"Numbers":"#b9bcc9","Plan":"#b9bcc9"}.get(n,COL[0]))
-O0,O1=6,5+M; off=lambda c:f"Offices!${c}${O0}:${c}${O1}"
+S={n:w.add_worksheet(n) for n in("Dashboard","Daily","Weekly","Monthly","Links","Creators","Plan","Numbers")}
+for n,s in S.items(): s.hide_gridlines(2); s.set_landscape(); s.set_paper(9); s.set_margins(.4,.4,.4,.4); s.set_tab_color({"Dashboard":VIO,"Links":COL[2],"Creators":COL[2],"Numbers":"#b9bcc9","Plan":"#b9bcc9"}.get(n,COL[0]))
+O0,O1=6,5+M; off=lambda c:f"Creators!${c}${O0}:${c}${O1}"
 L=lambda c:f"Links!${c}:${c}"
 P=lambda c:f"Plan!${c}:${c}"
 fv=w.add_format(dict(font_color="#2a1a7c",bg_color=LILAC))
@@ -28,8 +28,8 @@ OTHER=("Draft","Private","Unlisted","Scheduled","Blocked","Not found")
 def marks(s,*at):
     for x,f in(("Confirmed",fg),("Checking",fv),("Needs you",fw),("Waiting",F0)): s.conditional_format(*at,{"type":"cell","criteria":"==","value":f'"{x}"',"format":f})
 marks(s,1,7,N-1,7)
-# --- Offices
-s=S["Offices"]; s.set_column(0,0,22); s.set_column(1,1,14); s.set_column(2,12,11.5); s.set_column(13,13,10,F(),{"hidden":True}); s.set_row(0,32); s.write(0,0,"Creators",T); s.write(1,0,"The app fills this in. Nothing has to be written here.",SUB); s.write(3,2,"Planned today",F(bold=1,font_color=SOFT,bottom=1,bottom_color=LINE)); s.write(3,3,"",HD); s.write(3,4,"",HD)
+# --- Creators
+s=S["Creators"]; s.set_column(0,0,22); s.set_column(1,1,14); s.set_column(2,12,11.5); s.set_column(13,13,10,F(),{"hidden":True}); s.set_row(0,32); s.write(0,0,"Creators",T); s.write(1,0,"The app fills this in. Nothing has to be written here.",SUB); s.write(3,2,"Planned today",F(bold=1,font_color=SOFT,bottom=1,bottom_color=LINE)); s.write(3,3,"",HD); s.write(3,4,"",HD)
 for c,h in enumerate(("Creator","First day","Facebook","YouTube","TikTok","In all","Done today","This week","This month","Planned this month","Done this month","Last post","State","Id")): s.write(4,c,h,HD if c<2 else HI if c>10 else HR)
 s.set_row(4,30); T0="Dashboard!$K$2"; MO=f"DATE(YEAR({T0}),MONTH({T0}),1)"
 for r in range(O0,O1+1):
@@ -73,7 +73,7 @@ s.write(5,0,"All creators",CB); s.write(5,5,"",C)
 for c,(x,pc) in enumerate(zip(SITES,"CDE")): s.write_formula(5,1+c,f'=COUNTIFS({L("A")},$B$3,{L("D")},"{x}",{L("H")},"Confirmed")&" of "&SUMIFS({P(pc)},{P("A")},$B$3)',F(bold=1,align="right",**R))
 s.write_formula(5,4,f"=SUM(E7:E{6+M})",NB)
 for i in range(M):
-    r=7+i; o=O0+i; s.write_formula(r-1,0,f'=IF(Offices!A{o}="","",Offices!A{o})',CB); pl=lambda pc:f'SUMIFS({P(pc)},{P("A")},$B$3,{P("B")},$A{r})'; all_="("+"+".join(pl(c) for c in "CDE")+")"
+    r=7+i; o=O0+i; s.write_formula(r-1,0,f'=IF(Creators!A{o}="","",Creators!A{o})',CB); pl=lambda pc:f'SUMIFS({P(pc)},{P("A")},$B$3,{P("B")},$A{r})'; all_="("+"+".join(pl(c) for c in "CDE")+")"
     for c,(x,pc) in enumerate(zip(SITES,"CDE")):
         k=f'COUNTIFS({L("A")},$B$3,{L("C")},$A{r},{L("D")},"{x}",{L("H")},"Confirmed")'; s.write_formula(r-1,1+c,f'=IF($A{r}="","",IF(AND({pl(pc)}=0,{k}=0),"-",{k}&" of "&{pl(pc)}))',RT)
     s.write_formula(r-1,4,f'=IF($A{r}="","",COUNTIFS({L("A")},$B$3,{L("C")},$A{r},{L("H")},"Confirmed"))',NB)
@@ -106,7 +106,7 @@ s=S["Monthly"]; head(s,"Monthly","The newest month stands first and counts up to
 s.write(15,0,"Every creator, month by month",H2); s.write(16,0,"Creator",HD)
 for m in range(6): s.write_formula(16,1+m,f"=A{11-m}",F(num_format="mmm yyyy",bold=1,font_color=SOFT,align="right",bottom=1,bottom_color=LINE))
 for i in range(M):
-    r=18+i; s.write_formula(r-1,0,f'=IF(Offices!A{O0+i}="","",Offices!A{O0+i})',CB)
+    r=18+i; s.write_formula(r-1,0,f'=IF(Creators!A{O0+i}="","",Creators!A{O0+i})',CB)
     for m in range(6): k="BCDEFG"[m]; s.write_formula(r-1,1+m,f'=IF($A{r}="","",COUNTIFS({L("C")},$A{r},{L("H")},"Confirmed",{L("A")},">="&{k}$17,{L("A")},"<"&DATE(YEAR({k}$17),MONTH({k}$17)+1,1)))',NUM)
 s.conditional_format(f"B18:G{17+M}",{"type":"2_color_scale","min_color":"#ffffff","max_color":"#b9aef0"})
 # helper of charts: oldest first, on Numbers
@@ -135,7 +135,7 @@ s.merge_range("B1:H1","MultiFace progress",g(font_size=20,bold=1)); s.merge_rang
 s.merge_range("B2:I2","Every post of every creator, filled in by the MultiFace app",g(font_color=SOFT)); s.write("J2","Today",g(font_color=SOFT,align="right")); s.merge_range("K2:M2","",g()); s.write_formula("K2","=TODAY()",g(num_format="dddd, d mmmm yyyy",bold=1,align="right"))
 s.set_row(3,24,bg); s.write("B4","Show",g(bold=1)); s.merge_range("C4:E4","All creators",F(bg_color="#fff8d6",font_color="#0000ff",bold=1,border=1,border_color=LINE)); s.merge_range("F4:M4","  Choose one creator here and all numbers and charts change",g(font_color=SOFT))
 S["Numbers"].write(20,17,"Choices",HD); S["Numbers"].write(21,17,"All creators",C)
-for i in range(M): S["Numbers"].write_formula(22+i,17,f'=IF(Offices!A{O0+i}="","",Offices!A{O0+i})',C)
+for i in range(M): S["Numbers"].write_formula(22+i,17,f'=IF(Creators!A{O0+i}="","",Creators!A{O0+i})',C)
 s.data_validation("C4",{"validate":"list","source":f"=Numbers!$R$22:$R${22+M}"})
 W="#ffffff"
 def tile(c0,c1,label,big,under,color=INK):
@@ -148,7 +148,7 @@ tile("K","M","Needs you",f'=COUNTIFS({L("A")},">"&K2-7,{L("C")},Numbers!J1,{L("H
 SZ=(506,288)
 s.insert_chart("B10",stacked("Numbers",4,17,"K","LMN","Daily: the last 14 days",'d mmm',SZ),dict(x_offset=0)); s.insert_chart("H10",lines(22,32,"Weekly: confirmed and planned, full weeks",'d mmm',SZ),dict(x_offset=6))
 s.insert_chart("B23",stacked("Numbers",38,43,"K","LMN","Monthly: confirmed posts per month",'mmm',SZ))
-c=chart("bar","Creators: how much of this month's plan is done",None,False,SZ); c.add_series(dict(name="Done",categories=f"=Offices!$A${O0}:$A${O1}",values=f"=Offices!$K${O0}:$K${O1}",fill=dict(color=VIO),gap=55,data_labels=dict(value=True,num_format="0%",font=dict(name="Arial",size=9,color=INK)))); c.set_x_axis(dict(visible=False,min=0,max=1.1,major_gridlines=dict(visible=False))); c.set_y_axis(dict(reverse=True,num_font=dict(name="Arial",size=9,color=INK),line=dict(none=True),major_tick_mark="none",major_gridlines=dict(visible=False))); s.insert_chart("H23",c,dict(x_offset=6))
+c=chart("bar","Creators: how much of this month's plan is done",None,False,SZ); c.add_series(dict(name="Done",categories=f"=Creators!$A${O0}:$A${O1}",values=f"=Creators!$K${O0}:$K${O1}",fill=dict(color=VIO),gap=55,data_labels=dict(value=True,num_format="0%",font=dict(name="Arial",size=9,color=INK)))); c.set_x_axis(dict(visible=False,min=0,max=1.1,major_gridlines=dict(visible=False))); c.set_y_axis(dict(reverse=True,num_font=dict(name="Arial",size=9,color=INK),line=dict(none=True),major_tick_mark="none",major_gridlines=dict(visible=False))); s.insert_chart("H23",c,dict(x_offset=6))
 s=S["Numbers"]; s.write(2,18,"Day",HD); [s.write(2,19+c,h,HR) for c,h in enumerate(("Confirmed","On the way","Needs you"))]
 for i in range(14):
     r=4+i; s.write_formula(r-1,18,f"=A{17-i}",F(num_format="d mmm",**R)); s.write_formula(r-1,19,f"=E{17-i}",NUM)
@@ -164,9 +164,9 @@ q=49; wf=lambda **k:F(bg_color=W,**R,**k); hh=lambda **k:F(bg_color=W,bold=1,fon
 s.merge_range(q-1,1,q-1,6,"Today, creator by creator",g(font_size=13,bold=1)); s.merge_range(q-1,8,q-1,12,"What needs a look, all creators",g(font_size=13,bold=1))
 s.merge_range(q,1,q,2,"Creator",hh()); [s.write(q,3+k,h,hh(align="right")) for k,h in enumerate(SITES)]; s.write(q,6,"State",hh(align="center"))
 for i in range(M):
-    r=q+1+i; o=O0+i; s.set_row(r,21,bg); s.merge_range(r,1,r,2,"",wf(bold=1)); s.write_formula(r,1,f'=IF(Offices!A{o}="","",Offices!A{o})',wf(bold=1))
-    for k,(x,tc) in enumerate(zip(SITES,"CDE")): s.write_formula(r,3+k,f'=IF($B{r+1}="","",IF(Offices!{tc}{o}=0,"-",COUNTIFS({L("A")},$K$2,{L("C")},$B{r+1},{L("D")},"{x}",{L("H")},"Confirmed")&" of "&Offices!{tc}{o}))',wf(align="right"))
-    s.write_formula(r,6,f"=Offices!M{o}",wf(align="center"))
+    r=q+1+i; o=O0+i; s.set_row(r,21,bg); s.merge_range(r,1,r,2,"",wf(bold=1)); s.write_formula(r,1,f'=IF(Creators!A{o}="","",Creators!A{o})',wf(bold=1))
+    for k,(x,tc) in enumerate(zip(SITES,"CDE")): s.write_formula(r,3+k,f'=IF($B{r+1}="","",IF(Creators!{tc}{o}=0,"-",COUNTIFS({L("A")},$K$2,{L("C")},$B{r+1},{L("D")},"{x}",{L("H")},"Confirmed")&" of "&Creators!{tc}{o}))',wf(align="right"))
+    s.write_formula(r,6,f"=Creators!M{o}",wf(align="center"))
     if i>7: continue
     big=f'LARGE({L("L")},{i+1})'; pick=lambda c:f'=IFERROR(IF({big}<$K$2-6,"",INDEX({L(c)},MATCH({big},{L("L")},0))),"")'
     s.merge_range(r,8,r,9,"",wf(bold=1)); s.write_formula(r,8,pick("C"),wf(bold=1)); s.write_formula(r,10,pick("D"),wf()); s.write_formula(r,11,pick("A"),wf(num_format="d mmm",align="right")); s.write_formula(r,12,pick("H"),wf(align="center"))
@@ -174,5 +174,5 @@ s.merge_range(q,8,q,9,"Creator",hh()); s.write(q,10,"Site",hh()); s.write(q,11,"
 z=q+1+M; words(s,f"G{q+2}:G{z}")
 marks(s,f"M{q+2}:M{q+9}")
 s.set_portrait(); s.print_area(0,0,z+2,13); s.fit_to_pages(1,1)
-for n in("Daily","Weekly","Monthly","Offices"): S[n].fit_to_pages(1,1)
+for n in("Daily","Weekly","Monthly","Creators"): S[n].fit_to_pages(1,1)
 S["Links"].fit_to_pages(1,0); S["Links"].print_area(0,0,40,9); S["Numbers"].fit_to_pages(1,0); S["Numbers"].print_area(0,0,45,21); s.activate(); w.close()
