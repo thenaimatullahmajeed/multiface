@@ -139,7 +139,7 @@ function publish() {
     if (go("upload " + line) > 600000) return tell("failed", "The upload stands still at: " + (line || "no answer"));
     return tell("step", line ? line.slice(0, 80) : "Waiting for the upload");
   }
-  if (/error|fail|blocked|rejected|removed|strike|cannot|can.t be/i.test(line) && !/no issues/i.test(line)) {
+  if (/error|fail|blocked|rejected|removed|strike|(cannot|can.t) be (published|seen|viewed|played|uploaded)/i.test(line) && !/no issues/i.test(line)) {
     return tell("failed", "Not published, Studio says: " + line.slice(0, 160));
   }
   // A claim says that somebody else owns a piece of the sound or the picture. The video goes out, the claim is noted.
