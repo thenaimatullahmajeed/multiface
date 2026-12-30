@@ -48,6 +48,15 @@ function given(doc) {
   }
   return null;
 }
+/** The same from what stands on the page, for the day the site packs its data in another way. Lengths come from the videos' own pages. */
+function drawn(doc) {
+  const out = new Map();
+  for (const a of doc.querySelectorAll("h3 a[href], a#video-title[href]")) {
+    const id = (a.getAttribute("href").match(/(?:[?&]v=|\/shorts\/)([\w-]{11})/) || [])[1], title = (a.getAttribute("title") || a.textContent || "").trim();
+    if (id && title && !out.has(id)) out.set(id, { id, title, secs: 0, who: "" });
+  }
+  return [...out.values()];
+}
 /** 2 the same video, 1 most likely the same, 0 another one. */
 function verdict(x, want) {
   if (!x.secs || Math.abs(x.secs - want.secs) > 1.2) return 0;
@@ -67,11 +76,11 @@ visits.twin = async () => {
     else if (go("consent") > 20000) tell("failed", "YouTube asks about cookies first");
     return;
   }
-  const data = given(document);
-  if (!data) return go("data") > 15000 ? tell("failed", "The search on YouTube did not open") : undefined;
+  const data = given(document), read = data ? results(data) : [], all = read.length ? read : drawn(document);
+  if (!all.length && !data || !data && go("data") < 5000) return go("data") > 15000 ? tell("failed", "The search on YouTube did not open") : undefined;
   asked = true;
   try {
-    const all = results(data), near = all.map((x) => ({ ...x, near: Math.max(...job.lines.map((l) => common(x.title, l))) })).filter((x) => x.near >= 0.7).sort((a, b) => b.near - a.near).slice(0, 8);
+    const near = all.map((x) => ({ ...x, near: Math.max(...job.lines.map((l) => common(x.title, l))) })).filter((x) => x.near >= 0.7).sort((a, b) => b.near - a.near).slice(0, 8);
     let best = null, blind = 0;
     for (const x of near) {
       if (!x.secs || !x.who) {

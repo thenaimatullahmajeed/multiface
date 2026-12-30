@@ -3,8 +3,8 @@ const fs = require("fs"), vm = require("vm");
 const src = fs.readFileSync(__dirname + "/../assets/web/twin.js", "utf8");
 const box = { visits: {}, listen() {}, presses: () => [], words: () => "", location: { hostname: "" } };
 vm.createContext(box);
-vm.runInContext(src + "\nglobalThis.t = { bare, common, secs, results, given, verdict };", box);
-const { common, secs, results, given, verdict } = box.t;
+vm.runInContext(src + "\nglobalThis.t = { bare, common, secs, results, given, verdict, drawn };", box);
+const { common, secs, results, given, verdict, drawn } = box.t;
 let bad = 0;
 const check = (n, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) bad++; console.log(ok ? "ok  " : "FAIL", n, ok ? "" : JSON.stringify(got)); };
 const v = (title, len, lines, own, who = "Some Channel", names = ["Casa Verde"]) => verdict({ title, secs: len, who }, { lines, secs: own, names });
@@ -27,4 +27,6 @@ const data = { contents: [{ videoRenderer: { videoId: "aaaaaaaaaaa", title: { ru
 check("videos, Shorts and the newer boxes are read", results(data), [{ id: "aaaaaaaaaaa", title: "Kleines Bad", secs: 32, who: "Haus TV" }, { id: "bbbbbbbbbbb", title: "Viel Licht", secs: 0, who: "" }, { id: "ccccccccccc", title: "Neu; so", secs: 65, who: "" }]);
 check("the page's own data is found", given({ scripts: [{ textContent: "var x = 1;" }, { textContent: `var ytInitialData = ${JSON.stringify(data)};` }] }), data);
 check("no data, no answer", given({ scripts: [] }), null);
+const a = (href, text) => ({ getAttribute: (k) => (k === "href" ? href : null), textContent: text });
+check("and what stands on the page, when the data is packed anew", drawn({ querySelectorAll: () => [a("/watch?v=KJ2Lvi9kG2Q&pp=x", " How to Read Faster "), a("/shorts/cRoaZ3cfX_k", "How to Read Faster"), a("/@channel", "No video")] }), [{ id: "KJ2Lvi9kG2Q", title: "How to Read Faster", secs: 0, who: "" }, { id: "cRoaZ3cfX_k", title: "How to Read Faster", secs: 0, who: "" }]);
 process.exit(bad ? 1 : 0);
