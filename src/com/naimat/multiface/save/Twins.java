@@ -1,8 +1,6 @@
 package com.naimat.multiface.save;
 
 import android.media.MediaMetadataRetriever;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -121,7 +119,7 @@ final class Twins {
       out.add(Pilot.cut(two.toString(), 100));
       if (++n == 2) break;
     }
-    if (!title.isBlank()) out.add(title.trim());
+    if (!title.trim().isEmpty()) out.add(title.trim());
     return new ArrayList<>(out);
   }
 
@@ -138,7 +136,7 @@ final class Twins {
     JSONArray sources = Pilot.list(o, "sources");
     for (int i = 0; i < sources.length(); i++) names.put(sources.optString(i).replaceFirst("^\\w+:", ""));
     String[] pages = new String[Math.min(2, lines.size())];
-    for (int i = 0; i < pages.length; i++) pages[i] = URL + URLEncoder.encode(lines.get(i), StandardCharsets.UTF_8);
+    for (int i = 0; i < pages.length; i++) pages[i] = URL + android.net.Uri.encode(lines.get(i));
     try {
       pilot.errands.add(office, "yt", "twin", new JSONObject().put("lines", new JSONArray(lines)).put("names", names).put("secs", secs), false, r -> heard(office, entry, r), pages);
     } catch (JSONException x) {
