@@ -70,7 +70,7 @@ function share() {
   const bad = [...document.querySelectorAll("[role=alert], [role=alertdialog]")].filter(shown).map(words).find((t) => /can.t (?:upload|be uploaded|read)|couldn.t|unsupported|too large|something went wrong/i.test(t));
   if (bad) return tell("failed", "Facebook says: " + bad);
   if (!page) {
-    if (!here(job.page)) return go("page") > 45000 ? tell("held", "Facebook does not show the Page " + job.page + ". Open Facebook in this office and switch to it") : tell("step", "Looking for the Page name");
+    if (!here(job.page)) return go("page") > 45000 ? tell("held", "Facebook does not show the Page " + job.page + ". Open Facebook in this creator and switch to it") : tell("step", "Looking for the Page name");
     page = job.page;
   }
   if (!d) return go("open") > 90000 ? tell("failed", "Facebook closed the window for the post") : tell("step", "Facebook takes the pictures");
@@ -122,7 +122,7 @@ function publish() {
   if (bad) return tell("failed", "Facebook says: " + bad);
   // Never as somebody else: the Page has to stand on the screen.
   if (!page) {
-    if (!here(job.page)) return go("page") > 45000 ? tell("held", "Facebook does not show the Page " + job.page + ". Open Facebook in this office and switch to it") : tell("step", "Looking for the Page name");
+    if (!here(job.page)) return go("page") > 45000 ? tell("held", "Facebook does not show the Page " + job.page + ". Open Facebook in this creator and switch to it") : tell("step", "Looking for the Page name");
     page = job.page;
   }
   const box = [...document.querySelectorAll("[contenteditable=true][role=textbox], [contenteditable=true], textarea")].filter(shown).find((e) => !/comment|search|kommentar|such/i.test(name(e)));
