@@ -153,11 +153,47 @@ function threads() {
 }
 let POST = /\/(video|reel|reels|shorts|posts|videos|photo)\//;
 
+/** Words with which a site marks a post in its own list, each in the languages of the clients. */
+const MARKS = [
+  ["draft", /^(draft|entwurf|borrador|brouillon|rascunho|bozza|concept|taslak|下書き|черновик|مسودة|مسوّدة|ڈرافٹ|ड्राफ़्ट)$/i],
+  ["blocked", /^(blocked( worldwide| everywhere)?|removed|rejected|(weltweit )?blockiert|gesperrt|bloqueado|bloquée?|bloccato|geblokkeerd|engellendi|taken down)$/i],
+  ["private", /^(friends|private|privat|privado|privée?|privato|privé|gizli|非公開|only (you|me)|nur (du|ich)|solo (tú|yo)|доступ ограничен|خاص|نجی|निजी)$/i],
+  ["unlisted", /^(unlisted|nicht gelistet|oculto|no listado|non répertoriée?|não listado|non in elenco|verborgen|liste dışı|限定公開|доступ по ссылке|غير مدرج)$/i],
+  ["scheduled", /^(scheduled|geplant|programado|programada|programmée?|agendado|programmato|gepland|planlandı|予約投稿|公開予約|запланировано|مجدول)$/i],
+  ["review", /^(under review|in review|being reviewed|processing.*|wird (geprüft|überprüft|verarbeitet).*|en revisión|en cours d.examen|審査中)$/i],
+  ["live", /^(public|öffentlich|público|publique?|pubblico|openbaar|herkese açık|公開|everyone|jeder|alle|todos|tout le monde|tutti|открытый доступ|عام|علني|عوامی|सार्वजनिक|published|veröffentlicht|publicado|publiée?)$/i],
+];
+let claim = false;
+/** What the row around this element says about its post, "" when it says nothing known. */
+function mark(e) {
+  let seen = "";
+  claim = false;
+  for (let up = e, k = 0; up && k < 14; k++, up = up.parentElement || up.getRootNode().host) {
+    const links = new Set([...deep(up)].filter((a) => a.localName === "a" && POST.test(a.href || "")).map((a) => address(a.href)));
+    if (links.size > 1) break;
+    for (const x of [...deep(up)]) {
+      if (x.children.length > 2 || !shown(x)) continue;
+      const t = words(x);
+      if (/^(copyright|copyright claim|urheberrecht|derechos de autor|droits d.auteur|著作権)$/i.test(t)) claim = true;
+      const m = t && t.length < 40 && MARKS.find(([, re]) => re.test(t));
+      // A draft or a private one is never drowned by another word in its row.
+      if (m && (!seen || seen === "live")) seen = m[0];
+    }
+    if (seen) break;
+  }
+  return seen;
+}
+
 /** The address of a post by its first words: the nearest link beside them that leads to a post. */
-function seek(text) {
+function seek(text, id) {
   const want = plain(text).toLowerCase().slice(0, 34);
-  let n = 0, found = "";
-  for (const a of deep(document)) if (a.localName === "a" && POST.test(a.href || "")) n++;
+  let n = 0, found = "", spot = null;
+  for (const a of deep(document)) {
+    if (a.localName !== "a" || !POST.test(a.href || "")) continue;
+    n++;
+    // Its own number, known since the upload, is surer than any words.
+    if (id && !found && a.href.includes(id)) return { n: 99, found: address(a.href), state: mark(a) };
+  }
   if (want.length > 1) {
     for (const e of deep(document)) {
       if (e.children.length > 6 || !plain(e.textContent || "").toLowerCase().includes(want)) continue;
@@ -165,12 +201,19 @@ function seek(text) {
       for (let up = e, k = 0; up && k < 14 && !found; k++, up = up.parentElement || up.getRootNode().host) {
         const near = up.localName === "a" && POST.test(up.href || "") ? [up] : [...deep(up)].filter((a) => a.localName === "a" && POST.test(a.href || ""));
         if (new Set(near.map((a) => address(a.href))).size > 1) break;
-        if (near.length) found = address(near[0].href);
+        if (near.length) found = address(near[0].href), (spot = near[0]);
       }
       if (found) break;
     }
   }
-  return { n, found };
+  if (found || want.length < 2) return { n, found, state: found ? mark(spot) : "" };
+  // A draft has no address: only its words and the word "Draft" stand in the list.
+  for (const e of deep(document)) {
+    if (e.children.length > 2 || !shown(e) || !plain(words(e)).toLowerCase().startsWith(want)) continue;
+    const state = mark(e);
+    if (/draft|scheduled|private/.test(state)) return { n: n + 1, found, state };
+  }
+  return { n, found, state: "" };
 }
 /** Without what a site hangs onto its links. */
 let address = (href) => href.replace(/[?#].*$/, "");
@@ -187,24 +230,73 @@ function still(n) {
   return Date.now() - calm > (n ? 2500 : 14000);
 }
 
+const MORE = /^(…|\.\.\.)?\s*(read more|mehr (lesen|anzeigen|ansehen)|leer más|ver más|lire la suite|voir plus|ler mais|leggi tutto|altro|lees meer|devamını oku|続きを読む|читать дальше|قراءة المزيد|और पढ़ें)$/i;
+const opened = new WeakSet();
+
+/** Answers that the site itself offers under a comment: small buttons with words, below its Reply button. */
+function offers(node, b) {
+  const line = b.getBoundingClientRect(), out = [];
+  for (const e of deep(node)) {
+    if (!/^(button|ytcp-button|ytcp-chip|yt-chip-cloud-chip-renderer|ytcp-suggested-reply|ytcp-comment-suggestion)$/.test(e.localName) && e.getAttribute("role") !== "button") continue;
+    const r = e.getBoundingClientRect(), t = (e.textContent || "").replace(/\s+/g, " ").trim();
+    if (!shown(e) || r.top < line.bottom - 2 || t.length < 2 || t.length > 400) continue;
+    if (REPLY.test(t) || ANSWER.test(t) || NOISE.test(t) || TIME.test(t) || MORE.test(t) || /^(cancel|abbrechen|cancelar|annuler|\d+ .*)$/i.test(t)) continue;
+    const label = (e.getAttribute("title") || e.getAttribute("aria-label") || "").trim(), whole = label.length > t.length && label.startsWith(t.replace(/(…|\.\.\.)$/, "").slice(0, 12)) ? label : t;
+    if (!out.some((x) => x === whole || x.includes(t) || whole.includes(x))) out.push(whole);
+  }
+  return out.slice(0, 4);
+}
+
 const visits = {
   posts() {
-    const r = seek(job.words);
-    if (r.found) return finish({ link: r.found, n: r.n });
-    if (still(r.n)) finish({ link: "", n: r.n });
+    if (job.asking) return;
+    const r = seek(job.words, job.id);
+    if (r.found) {
+      // The row fills itself a moment after the title is there.
+      if (!r.state && go("row") < 6000) return;
+      job.asking = true;
+      const say = (state) => finish({ link: r.found, n: r.n, stand: state, claim });
+      return typeof outside === "function" ? outside(r).then(say, () => say(r.state)) : say(r.state);
+    }
+    if (still(r.n)) finish({ link: "", n: r.n, stand: r.state });
   },
   talk() {
+    // A long comment is opened first, or only its beginning would come along.
+    for (const e of deep(document)) if (!e.children.length && MORE.test(words(e)) && shown(e) && !opened.has(e)) opened.add(e), e.click();
+    const got = (job.got ??= new Map());
     const all = threads();
-    if (!still(all.length)) return;
-    if (all.length && go("more") < 9000 && all.length < 60) {
-      // One look further down, as a person would.
-      if (!job.down) (job.down = 1), all.at(-1).b.scrollIntoView({ block: "center" });
+    for (const { who, text, when, video, link, tips } of all) got.set(plain(who) + "|" + plain(text).slice(0, 60), { who, text, when, video, link, tips: tips || [] });
+    if (!still(got.size)) return;
+    if (all.length && got.size < 150 && (job.down || 0) < 8 && go("more") < 60000 && job.size !== got.size) {
+      // Further down, as a person would, as long as new ones come.
+      job.size = got.size;
+      job.down = (job.down || 0) + 1;
+      calm = Date.now();
+      all.at(-1).b.scrollIntoView({ block: "center" });
       return;
     }
-    finish({ all: all.slice(0, 60).map(({ who, text, when, video, link }) => ({ who, text, when, video, link })) });
+    finish({ all: [...got.values()].slice(0, 150) });
   },
+  /** Some answers one after the other, each noted as soon as it is out. */
   reply() {
-    const match = (x) => plain(x.who) === plain(job.who) && plain(x.text) === plain(job.text);
+    const all = (job.all ??= job.list ? [...job.list] : [{ who: job.who, text: job.text, reply: job.reply }]);
+    if (!job.now) {
+      job.now = all.shift();
+      if (!job.now) return finish({ over: true });
+      Object.assign(job, { ...job.now, box: null, asked: 0, wrote: 0, sure: false, moved: 0, at: 0 });
+      step = "";
+      tries = 0;
+    }
+    one_((v) => {
+      app.postMessage({ one: { ...v, id: job.now.id } });
+      job.now = null;
+    });
+  },
+};
+function one_(finish) {
+    // A long one may stand there cut.
+    const alike = (a, b) => a === b || (a.length > 30 && b.length > 30 && a.slice(0, 30) === b.slice(0, 30));
+    const match = (x) => plain(x.who) === plain(job.who) && alike(plain(x.text), plain(job.text));
     if (step === "sent") {
       const box = job.box, left = box && box.isConnected && shown(box) ? plain(box.value ?? words(box)) : "";
       if (left !== plain(job.reply)) return go("sent") > 2500 ? finish({ sent: true }) : undefined;
@@ -250,12 +342,16 @@ const visits = {
     if (!b) return go("send") > 20000 ? finish({ sent: false, sure: true, why: "The Send button was not found" }) : undefined;
     if (!job.sure) (job.sure = true), app.postMessage({ state: "publish", text: "Sending the answer" });
     if (press(b)) go("sent");
-  },
-};
+}
 
 /** Each site has two parts: look() finds its file button, publish() fills in and posts. */
 function listen(look, publish) {
   app.onMessage.addListener((m) => {
+    // A person took over: from now on nothing is pressed or written here.
+    if (m.stop) {
+      clearInterval(timer);
+      return (job = null);
+    }
     if (m.report) return app.postMessage({ report: report() });
     clearInterval(timer);
     job = null;

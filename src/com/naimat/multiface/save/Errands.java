@@ -21,6 +21,9 @@ final class Errands {
     final JSONObject data;
     final boolean hurry;
     final Consumer<JSONObject> then;
+    /** Told for each part of a longer errand. */
+    Consumer<JSONObject> one;
+    long most = 6 * 60_000L;
     long since;
 
     Errand(int no, String office, String to, String kind, JSONObject data, boolean hurry, Consumer<JSONObject> then) {
@@ -43,19 +46,20 @@ final class Errands {
     this.pilot = pilot;
   }
 
-  void add(String office, String to, String kind, JSONObject data, boolean hurry, Consumer<JSONObject> then, String... pages) {
+  Errand add(String office, String to, String kind, JSONObject data, boolean hurry, Consumer<JSONObject> then, String... pages) {
     JSONArray all = new JSONArray();
     for (String p : pages) all.put(p);
     try {
       data.put("pages", all);
     } catch (JSONException e) {
-      return;
+      return null;
     }
     // Numbers of their own, far from those of the posts.
     Errand e = new Errand(1_000_000_000 + ++count, office, to, kind, data, hurry, then);
     int at = 0;
     while (hurry && at < line.size() && line.get(at).hurry) at++;
     line.add(hurry ? at : line.size(), e);
+    return e;
   }
 
   boolean has(String office, String to, String kind) {
@@ -80,7 +84,7 @@ final class Errands {
 
   void step(long time) {
     if (now != null) {
-      long most = now.kind.equals("file") ? 20 * 60_000L : 6 * 60_000L;
+      long most = now.kind.equals("file") ? 20 * 60_000L : now.most;
       if (time - now.since > most) heard(now.no, "{\"state\":\"failed\",\"text\":\"No answer\"}");
       return;
     }
@@ -109,6 +113,16 @@ final class Errands {
       pilot.changed();
       return;
     }
+  }
+
+  void one(int no, String text) {
+    if (now == null || now.no != no || now.one == null) return;
+    try {
+      now.one.accept(new JSONObject(text));
+    } catch (JSONException e) {
+      android.util.Log.w("MultiFacePost", "one", e);
+    }
+    pilot.changed();
   }
 
   void heard(int no, String text) {

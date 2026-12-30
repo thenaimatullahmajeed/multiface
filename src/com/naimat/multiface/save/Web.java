@@ -65,7 +65,7 @@ public final class Web extends Service {
         main.removeCallbacks(bye);
         rooms.ready(() -> {
           try {
-            Visit v = new Visit(rooms, b, this::back);
+            Visit v = new Visit(rooms, b, ears);
             visits.add(v);
             v.start();
           } catch (org.json.JSONException e) {
@@ -100,7 +100,7 @@ public final class Web extends Service {
 
   private void heard(Worker w, String state, String text) {
     Log.i("Office", w.no + " " + w.office + " " + w.to + " " + state + ": " + text);
-    if (!state.matches("step|publish|link")) workers.remove(w);
+    if (!state.matches("step|publish|link|note")) workers.remove(w);
     Bundle b = new Bundle();
     b.putInt("no", w.no);
     b.putString("state", state);
@@ -109,6 +109,22 @@ public final class Web extends Service {
     if (state.equals("shared")) signed();
     rest();
   }
+
+  private final Visit.Ear ears =
+      new Visit.Ear() {
+        @Override
+        public void at(Visit v, JSONObject answer) {
+          back(v, answer);
+        }
+
+        @Override
+        public void one(Visit v, JSONObject answer) {
+          Bundle b = new Bundle();
+          b.putInt("no", v.no);
+          b.putString("text", answer.toString());
+          send("one", v.office, b);
+        }
+      };
 
   private void back(Visit v, JSONObject answer) {
     visits.remove(v);
@@ -169,7 +185,7 @@ public final class Web extends Service {
 
   private static final Runnable bye =
       () -> {
-        if (!person.isEmpty() || Browse.alive || me != null && !(me.workers.isEmpty() && me.visits.isEmpty())) return;
+        if (!person.isEmpty() || Browse.alive || Live.me != null || me != null && !(me.workers.isEmpty() && me.visits.isEmpty())) return;
         tell("bye", "");
       };
 

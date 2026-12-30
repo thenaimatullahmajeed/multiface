@@ -233,6 +233,9 @@ dialog h3{font-size:18px;margin-bottom:12px}
 .who b{display:block;font-size:17px}.who small{display:block;font-size:14px;color:var(--soft)}
 .pill{border-radius:8px;padding:3px 9px;font-size:13px;font-weight:700;background:#eceef4;color:#3c4056;flex:none;white-space:nowrap}
 .pill.good{background:#dff2e9;color:#14573b}.pill.warn{background:#fdebd3;color:#5c3300}.pill.vio{background:#e4deff;color:#2a1a7c}.pill.now{background:var(--violet);color:#fff}
+.rows div>p{display:flex;justify-content:space-between;gap:10px;color:#fff}.rows div>p span{color:#dcd5ff}.run_ .icon{color:#fff;width:28px;flex:none}.bar_{height:5px;border-radius:3px;background:#7a66e0;margin-top:6px;overflow:hidden}.bar_ i{display:block;height:100%;background:#fff;border-radius:3px}
+.tip{display:inline-block;max-width:100%;text-align:left;border:2px solid var(--line);background:var(--card);border-radius:18px;padding:8px 14px;min-height:44px;margin:8px 6px 0 0;font-size:15px;overflow-wrap:anywhere}.tip[aria-pressed=true]{border-color:var(--violet);background:#e4deff;font-weight:700}
+.foot{position:sticky;bottom:0;padding:10px 0 4px;background:linear-gradient(transparent,var(--ink) 28%)}
 .lock{display:flex;align-items:center;gap:5px;font-size:14px;color:var(--soft);flex:none}.lock svg{width:16px;height:16px}
 .mark{width:36px;height:36px;border-radius:11px;background:#e4deff;color:#35209c;display:grid;place-items:center;flex:none}.mark svg{width:20px;height:20px}
 .hist{display:flex;align-items:flex-end;gap:3px;height:66px;margin-top:12px}
@@ -318,6 +321,8 @@ dialog h3{font-size:18px;margin-bottom:12px}
 <section class="sheet" id="warm"></section>
 <section class="sheet" id="comments"></section>
 <section class="sheet" id="answer"></section>
+<section class="sheet" id="gsheet"></section>
+<section class="sheet" id="gram"></section>
 <section class="sheet" id="client"></section>
 <section class="sheet" id="readers"></section>
 <section class="sheet" id="boot"></section>
@@ -335,7 +340,7 @@ dialog h3{font-size:18px;margin-bottom:12px}
 
 <script>
 const $ = (id) => document.getElementById(id);
-const S = { talk: { open: 0 }, lost: [], links: {}, runs: [], work: {}, testers: [], people: {}, olds: 0, person: "", boot: null, jobs: [], entries: [], accounts: [], keys: [], settings: {}, signed: {}, offices: [], line: [], done: [], aside: [], stats: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], plan: [0, 0, 0], strip: [], notes: [], maybe: null, gap: 0, why: "", full: false, stopped: {}, space: [0, 0], helper: false, paused: false, auto: false };
+const S = { talk: { open: 0 }, sheet: {}, gram: {}, errand: null, checking: [], lost: [], links: {}, runs: [], work: {}, testers: [], people: {}, olds: 0, person: "", boot: null, jobs: [], entries: [], accounts: [], keys: [], settings: {}, signed: {}, offices: [], line: [], done: [], aside: [], stats: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], plan: [0, 0, 0], strip: [], notes: [], maybe: null, gap: 0, why: "", full: false, stopped: {}, space: [0, 0], helper: false, paused: false, auto: false };
 const was = {};
 let open = "", post = "", at = "home", shelf = "next", who = "", span = 0;
 const NAME = { instagram: "Instagram", tiktok: "TikTok", drive: "Google Drive" };
@@ -406,7 +411,7 @@ function draw(v) {
   dot("t-phone", S.olds && !S.helper);
   dot("t-home", needsCount());
   if (open === "needs") needs();
-  if (SHEETS[open] && fresh("sheet", [open, S.offices, S.runs, S.work, S.testers, S.people, S.settings, S.signed, S.links])) SHEETS[open]();
+  if (SHEETS[open] && fresh("sheet", [open, S.offices, S.runs, S.work, S.testers, S.people, S.settings, S.signed, S.links, S.sheet, S.gram])) SHEETS[open]();
   if ((open === "comments" || open === "answer") && fresh("talk", S.talk)) app.talk();
   if (open === "check") app.check(checking, false);
   if (open === "finish") finish();
@@ -570,7 +575,7 @@ function places(e) {
   const text = (p) =>
     p.forced ? "Next, right after the running post"
     : p.state === "shared" ? `Posted, ${date(p.at) === date(Date.now()) ? clock(p.at) : day(p.at)}`
-    : p.state === "look" ? "Probably posted, look under Done"
+    : p.state === "look" ? "Pressed, it is being checked"
     : p.state === "old" ? "The team posted it"
     : p.state === "skip" ? "Skipped"
     : p.state === "same" ? "Same as another video of this office"
@@ -701,10 +706,17 @@ function issues() {
   }
   return out;
 }
-/** A post that its account does not show. */
-const lost = (p) => `<div class="alarm"><b>${esc(named(p.office))}: a post is not there</b><p>${esc(p.title)}, ${day(p.at).toLowerCase()} at ${clock(p.at)}. ${TO[p.to]} took it, but the account's list does not show it. Look once yourself.</p><div class="row"><button class="btn" onclick="app.browse('${p.office}','${p.to}','${LISTS[p.to]}')">Open the list</button><button class="btn" onclick="app.found(${p.no},true)">It is there</button><button class="btn" onclick="app.found(${p.no},false)">Post it again</button></div></div>`;
+/** Where a post stands, by the list of the account itself. */
+const stand = (no) => S.links[no]?.[1] || "";
+const STAND = { checking: ["Checking", "vio"], confirmed: ["Confirmed", "good"], draft: ["Draft", "warn"], private: ["Private", "warn"], unlisted: ["Unlisted", "warn"], scheduled: ["Scheduled", "warn"], blocked: ["Blocked", "warn"], missing: ["Not found", "warn"], unseen: ["Not checked", "warn"], failed: ["Failed", "warn"] };
+/** A post that is not there for everybody. */
+const lost = (p) => {
+  const gone = p.stand === "missing", unseen = p.stand === "unseen", now = p.asked || S.errand?.kind === "posts" && S.errand.office === p.office;
+  const more = gone ? "Look once yourself, or post it again." : unseen ? "Look once yourself." : p.stand === "draft" ? "Open it and press Publish there, or post it again." : p.stand === "scheduled" ? "It goes out at the time that stands there." : "Open it and make it public there.";
+  return `<div class="alarm"><b>${esc(named(p.office))}, ${TO[p.to]}: a post ${esc(p.word)}</b><p>${esc(p.title)}, ${day(p.at).toLowerCase()} at ${clock(p.at)}. ${more} It is not counted as posted.</p><div class="row"><button class="btn main" onclick="app.browse('${p.office}','${p.to}','${LISTS[p.to]}')">Open the list</button><button class="btn" ${now ? "disabled" : ""} onclick="app.again(${p.no})">${now ? "It is looked at" : "Look again"}</button>${gone || unseen ? `<button class="btn" onclick="app.found(${p.no},true)">I see it there</button>` : ""}<button class="btn" onclick="box('Post it again?','If the first one is still there as ${p.stand === "draft" ? "a draft" : "a post"}, delete it on the site, or there are two.',[['Post it again','app.found(${p.no},false);ask.close()','main'],['Cancel','ask.close()']])">Post it again</button></div></div>`;
+};
 const LISTS = { yt: "/videos/short", fb: "/me/", tt: "/tiktokstudio/content" };
-const unsure = () => S.done.filter((s) => s.state === "look");
+const unsure = () => S.done.filter((s) => s.state === "look" && !stand(s.no));
 const needsCount = () => issues().length + S.lost.length + unsure().length;
 let walking = false, skipped = [], step1 = "";
 function needs() {
@@ -1023,7 +1035,7 @@ SHEETS.care = () => {
     <div class="line">${markIcon("globe")}<div><b>Only when its people are awake</b><small>By the clock of its own country</small></div>${flip(S.settings.asleep !== "1", `setIt('asleep','${S.settings.asleep === "1" ? "0" : "1"}');SHEETS.care()`, "Only when its people are awake")}</div>
     <div class="line">${markIcon("shield")}<div><b>Most videos a day</b><small>For one office</small></div>${step_(num("most", 4), "mostBy", "videos a day")}</div></div>
     <h2>No spam</h2><div class="group">${ok("One video, one time", "Never twice on the same account")}${ok("Own words for each site", "When Groq wrote several titles, each site gets another one")}${ok("One job at a time", "Never two at work in one office")}${ok("The file is cleaned before the upload", "Source, place, phone, date and hidden words are gone. Picture and sound stay as they are.")}</div>
-    <h2>After a post</h2><div class="group"><div class="line">${markIcon("shield")}<div><b>Is it really there?</b><small>Looks into the account's own list and keeps the link</small></div>${flip(S.settings.proof !== "0", `setIt('proof','${S.settings.proof === "0" ? "1" : "0"}');SHEETS.care()`, "Look if a post is there")}</div><div class="line">${markIcon("talk")}<div><b>Read the comments</b><small>Four times a day and after a post</small></div>${flip(S.settings.talk !== "0", `setIt('talk','${S.settings.talk === "0" ? "1" : "0"}');SHEETS.care()`, "Read the comments")}</div></div>
+    <h2>After a post</h2><div class="group">${ok("Counted only when it is really public", "The account's own list is asked after 2, 10 and 30 minutes")}<div class="line">${markIcon("tick")}<div><b>Notice for each confirmed post</b><small>On this phone, with its link</small></div>${flip(S.settings.tell !== "0", `setIt('tell','${S.settings.tell === "0" ? "1" : "0"}');SHEETS.care()`, "Notice for each confirmed post")}</div><div class="line">${markIcon("talk")}<div><b>Read the comments</b><small>Four times a day and after a post</small></div>${flip(S.settings.talk !== "0", `setIt('talk','${S.settings.talk === "0" ? "1" : "0"}');SHEETS.care()`, "Read the comments")}</div></div>
     <h2>At the first warning</h2><div class="box" style="margin-top:0"><b>The account stops and you are called</b><div style="color:var(--soft);font-size:14px">A code, a check or a sign-in is only for a person. The app never answers it and never tries again by itself.</div></div>
     <h2>Real activity</h2><div class="box" style="margin-top:0"><b>Only people like, follow and comment</b><div style="color:var(--soft);font-size:14px">The app opens the right account. It never pretends to be a person. You write or choose every answer yourself.</div><div class="two"><button class="btn" onclick="show('comments')">Comments</button><button class="btn" onclick="show('all')">All accounts</button></div></div>`);
 };
@@ -1043,7 +1055,9 @@ SHEETS.warm = () => {
     <p class="note" style="margin-top:8px">It opens the right account with its own internet. The app does not scroll, like, follow or comment for you.</p>`);
 };
 // ------------------------------------------------------------- the comments
-const C = { all: [], said: {}, at: {}, office: "", to: "", open: true, id: "", ideas: null, text: "", pick: -1 };
+const C = { all: [], said: {}, at: {}, office: "", to: "", open: true, id: "", ideas: null, text: "", pick: -1, chosen: {}, no: {} };
+/** What YouTube itself offers as an answer. */
+const tips = (c) => (c?.to === "yt" && c.tips) || [];
 /** The app answers with every comment it knows. */
 function talked(v) {
   Object.assign(C, v);
@@ -1058,22 +1072,48 @@ SHEETS.comments = () => {
   if (C.office && !office(C.office)) C.office = "";
   const ready = S.offices.filter((o) => wants(o).some((to) => o.signed?.[to])), list = comments(), bad = S.offices.flatMap((o) => wants(o).filter((to) => C.said[`${o.id}|${to}`] && (!C.office || C.office === o.id)).map((to) => [o, to]));
   const spam = list.filter((c) => c.spam), good_ = list.filter((c) => !c.spam);
-  const row = (c) => `<button class="say" onclick="answer('${c.id}')"><div class="who">${face(office(c.office), "s", c.to)}<div><b style="font-size:15px">${esc(c.who)}</b><small>${esc(named(c.office))}${c.when ? `, ${esc(c.when)}` : ""}</small></div>${STATE[c.state] ? `<span class="pill ${STATE[c.state][1]}">${STATE[c.state][0]}</span>` : ""}</div><div class="words" dir="auto">${esc(c.text)}</div>${c.reply && c.state !== "new" ? `<div class="words" dir="auto" style="color:var(--violet)">${esc(c.reply)}</div>` : ""}${c.video ? `<div class="under"><span dir="auto">${esc(c.video)}</span></div>` : ""}</button>`;
+  const row = (c) => {
+    const own = tips(c), free = !/queued|sending|done/.test(c.state), pick = C.chosen[c.id];
+    return `<div class="say"><button style="display:block;width:100%;text-align:left" onclick="answer('${c.id}')"><div class="who">${face(office(c.office), "s", c.to)}<div><b style="font-size:15px">${esc(c.who)}</b><small>${esc(named(c.office))}${c.when ? `, ${esc(c.when)}` : ""}</small></div>${STATE[c.state] ? `<span class="pill ${STATE[c.state][1]}">${STATE[c.state][0]}</span>` : ""}</div><div class="words" dir="auto">${esc(c.text)}</div>${c.reply && c.state !== "new" ? `<div class="words" dir="auto" style="color:var(--violet)">${esc(c.reply)}</div>` : ""}${c.video ? `<div class="under"><span dir="auto">${esc(c.video)}</span></div>` : ""}</button>${free ? `<div>${own.map((t, i) => `<button class="tip" dir="auto" aria-pressed="${pick === t}" onclick="choose('${c.id}',${i})">${esc(t)}</button>`).join("")}${pick && !own.includes(pick) ? `<button class="tip" dir="auto" aria-pressed="true" onclick="answer('${c.id}')">${esc(pick)}</button>` : ""}<button class="tip" style="color:var(--violet);font-weight:700" onclick="answer('${c.id}')">${own.length ? "Own words" : "Answer"}</button></div>` : ""}${C.no[c.id] ? `<p style="color:var(--bad);font-size:14px;margin-top:6px">${esc(C.no[c.id])}</p>` : ""}</div>`;
+  };
+  const chosen = Object.keys(C.chosen).filter((id) => C.all.some((c) => c.id === id && !/queued|sending|done/.test(c.state)));
   wasSame("comments", `${head_("Comments", `<button class="btn main" style="border-radius:24px;min-height:44px" onclick="app.talkNow(C.office)">Refresh</button>`)}
     <p class="note">${S.talk.kind === "talk" ? `Reading ${esc(named(S.talk.office))}${S.talk.reading > 1 ? `, ${S.talk.reading - 1} more wait` : ""}` : S.talk.kind === "reply" ? `Sending an answer of ${esc(named(S.talk.office))}` : S.talk.at ? `Read ${ago(S.talk.at)}. They are read four times a day and after a post.` : "They are read four times a day and after a post."}</p>
     <div class="seg" style="margin-top:0">${[["", "All"], ...ALL.map((to) => [to, TO[to]])].map(([k, n]) => `<button aria-pressed="${C.to === k}" onclick="C.to='${k}';SHEETS.comments()">${n}</button>`).join("")}</div>
     <div class="chips"><button aria-pressed="${C.open}" onclick="C.open=!C.open;SHEETS.comments()">Unanswered</button><button aria-pressed="${!C.office}" onclick="C.office='';SHEETS.comments()">All offices</button>${ready.map((o) => `<button aria-pressed="${C.office === o.id}" onclick="C.office='${o.id}';SHEETS.comments()">${esc(o.name)}</button>`).join("")}</div>
     ${good_.map(row).join("") || `<p class="note" style="margin-top:18px">${!ready.length ? "No office is signed in inside the app yet. Open one and sign in, then its comments come here." : C.open ? "No comment waits for an answer." : "No comment was found yet."}</p>`}
     ${spam.length ? `<h2>Looks like spam</h2><p class="note">Nothing is deleted. Leave them, or hide them on the site itself.</p>${spam.map(row).join("")}` : ""}
-    ${bad.length ? `<h2>Could not be read</h2><div class="group">${bad.map(([o, to]) => `<div class="line">${face(o, "s", to)}<div><b>${esc(o.name)}</b><small>${esc(C.said[`${o.id}|${to}`])}</small></div><button class="btn" onclick="app.browse('${o.id}','${to}','${TALK[to]}')">Open</button></div>`).join("")}</div>` : ""}`);
+    ${bad.length ? `<h2>Could not be read</h2><div class="group">${bad.map(([o, to]) => `<div class="line">${face(o, "s", to)}<div><b>${esc(o.name)}</b><small>${esc(C.said[`${o.id}|${to}`])}</small></div><button class="btn" onclick="app.browse('${o.id}','${to}','${TALK[to]}')">Open</button></div>`).join("")}</div>` : ""}
+    ${chosen.length ? `<div class="foot"><button class="bigbtn go" style="margin:0" onclick="sendAll()">Send ${many(chosen.length, "answer")}</button></div>` : ""}`);
 };
+function choose(id, i) {
+  const t = tips(C.all.find((c) => c.id === id))[i];
+  delete C.no[id];
+  if (C.chosen[id] === t) delete C.chosen[id];
+  else C.chosen[id] = t;
+  SHEETS.comments();
+}
+/** All chosen ones go out, one after the other, in one visit for each account. */
+function sendAll() {
+  const all = Object.entries(C.chosen).filter(([id]) => C.all.some((c) => c.id === id && !/queued|sending|done/.test(c.state))).map(([id, text]) => ({ id, text }));
+  C.chosen = {};
+  C.no = {};
+  if (all.length) app.replies(JSON.stringify(all));
+}
+function refused(list) {
+  for (const x of list) C.no[x.id] = x.why;
+  if (list.length) said(list.length === 1 ? `${list[0].who}: ${list[0].why}` : `${list.length} answers did not go, the reason stands under each.`);
+  if (open === "comments") SHEETS.comments();
+}
 const TALK = { yt: "/comments/inbox", fb: "/professional_dashboard/comments_manager/", tt: "/tiktokstudio/comment" };
 function answer(id) {
-  Object.assign(C, { id, ideas: null, text: "", pick: -1 });
+  Object.assign(C, { id, ideas: null, text: "", pick: -1, asked: false });
   const c = C.all.find((x) => x.id === id);
-  if (c?.state === "failed") C.text = c.reply || "";
+  C.text = c?.state === "failed" ? c.reply || "" : C.chosen[id] || "";
   show("answer");
-  if (S.keys.length && c && c.state !== "done") app.ideas(id, false);
+  if ($("a-text")) $("a-text").value = C.text;
+  // Where YouTube offers answers itself, the AI is only asked on a tap.
+  if (S.keys.length && c && c.state !== "done" && !tips(c).length) app.ideas(id, false);
 }
 function ideas(id, v) {
   if (id !== C.id) return;
@@ -1085,16 +1125,17 @@ SHEETS.answer = () => {
   if (!c) return back();
   const v = C.ideas, busy = /queued|sending/.test(c.state), typing = document.activeElement?.id === "a-text";
   if ($("a-text")) C.text = $("a-text").value;
-  const list = v?.replies || [];
+  const list = v?.replies || [], own = tips(c), quiet = own.length && !v && !C.asked;
   const why = !S.keys.length ? "Add a Groq key in Phone, Titles, then three answers stand here to choose from." : v?.error ? AI[v.error] || AI.groq : "";
   const fresh = wasSame("answer", `${head_("Answer")}<div class="who">${face(office(c.office), "", c.to)}<div><b>${esc(c.who)}</b><small>under a post of ${esc(named(c.office))} on ${TO[c.to]}${c.when ? `, ${esc(c.when)}` : ""}</small></div></div>
     <div class="box"><div dir="auto" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:17px">${esc(c.text)}</div>${v?.meaning && Posts_(v.meaning) !== Posts_(c.text) ? `<p style="display:block;margin-top:8px;color:var(--soft);font-size:14px">${esc(v.meaning)}</p>` : ""}${c.video ? `<p style="display:block;margin-top:8px;font-size:14px;color:var(--soft)" dir="auto">${esc(c.video)}</p>` : ""}</div>
     ${v?.person ? '<div class="said no"><b>Only you know this answer</b><small>A price, an address, a booking or a complaint. The AI invents nothing here.</small></div>' : ""}
     ${c.why ? `<div class="said no"><b>${STATE[c.state]?.[0] || ""}</b><small>${esc(c.why)}</small></div>` : ""}
     ${c.state === "done" ? `<div class="said"><b>Answered</b><small dir="auto">${esc(c.reply || "")}</small></div>` : `
-    <h2>Choose one, change it, send it${list.length ? `<button onclick="C.ideas=null;C.pick=-1;SHEETS.answer();app.ideas(C.id,true)">New ones</button>` : ""}</h2>
+    ${own.length ? `<h2>YouTube suggests</h2>${own.map((t, i) => `<button class="idea" aria-pressed="${C.pick === "y" + i}" onclick="C.pick='y${i}';$('a-text').value=tips(C.all.find((x)=>x.id===C.id))[${i}];SHEETS.answer()"><span dir="auto">${esc(t)}</span></button>`).join("")}` : ""}
+    <h2>${own.length ? "From the AI" : "Choose one, change it, send it"}${list.length ? `<button onclick="C.ideas=null;C.pick=-1;SHEETS.answer();app.ideas(C.id,true)">New ones</button>` : ""}</h2>
     ${list.map((r, i) => `<button class="idea" aria-pressed="${C.pick === i}" onclick="C.pick=${i};$('a-text').value=C.ideas.replies[${i}].text;SHEETS.answer()"><span dir="auto">${esc(r.text)}</span>${r.english && Posts_(r.english) !== Posts_(r.text) ? `<small>${esc(r.english)}</small>` : ""}</button>`).join("")}
-    ${why ? `<p class="note">${why}</p>` : v ? "" : '<p class="note">Three answers are being written.</p>'}
+    ${why ? `<p class="note">${why}</p>` : v ? "" : quiet ? `<button class="btn" onclick="C.asked=true;SHEETS.answer();app.ideas(C.id,false)">Write three more</button>` : '<p class="note">Three answers are being written.</p>'}
     <textarea id="a-text" dir="auto" style="margin-top:12px" placeholder="Your answer" ${busy ? "disabled" : ""}></textarea>
     <button class="bigbtn go" style="margin-top:4px" ${busy ? "disabled" : ""} onclick="send_()">${busy ? "It goes out in a moment" : "Send"}</button>`}
     <div class="two"><button class="btn" onclick="app.browse('${c.office}','${c.to}','${TALK[c.to]}')">Open it there</button>${c.state === "done" ? `<button class="btn" onclick="app.talkMark('${c.id}','new')">Not answered yet</button>` : `<button class="btn" onclick="app.talkMark('${c.id}','done');onward('${c.id}')">No answer needed</button>`}</div>`);
@@ -1107,17 +1148,66 @@ function send_() {
   const t = $("a-text").value.trim();
   if (!t) return said("Write an answer or choose one first.");
   C.text = "";
+  delete C.chosen[C.id];
   app.reply(C.id, t);
   onward(C.id);
 }
 function onward(id) {
   const all = comments().filter((c) => !c.spam && c.state === "new"), i = all.findIndex((c) => c.id === id), next = all.filter((c) => c.id !== id)[Math.max(0, i)] || all.find((c) => c.id !== id);
   if (!next) return back();
-  Object.assign(C, { id: next.id, ideas: null, text: "", pick: -1 });
-  if ($("a-text")) $("a-text").value = "";
+  Object.assign(C, { id: next.id, ideas: null, text: C.chosen[next.id] || "", pick: -1, asked: false });
+  if ($("a-text")) $("a-text").value = C.text;
   SHEETS.answer();
   $("answer").scrollTop = 0;
-  if (S.keys.length) app.ideas(next.id, false);
+  if (S.keys.length && !tips(next).length) app.ideas(next.id, false);
+}
+
+// ------------------------------------------------- Google Sheet and Telegram
+let tying = "";
+const wayName = { door: "through your proxy", open: "directly", sheet: "through the Google Sheet" };
+/** What is written stays, whatever else changes on the page. */
+const typing_ = (id) => document.activeElement?.closest?.("#" + id) && document.activeElement.tagName === "INPUT";
+const row_ = (n, t) => `<div class="line" style="min-height:48px"><b style="flex:none;width:22px">${n}</b><div>${t}</div></div>`;
+SHEETS.gsheet = () => {
+  if (typing_("gsheet")) return;
+  const g = S.sheet, busy = tying === "sheet";
+  wasSame("gsheet", `${head_("Google Sheet")}
+    <div class="said ${!g.on || g.error ? "no" : ""}" style="margin-top:0"><b style="font-size:18px">${busy ? "Trying it" : !g.on ? "Not connected yet" : g.error ? "Not sent" : "Connected"}</b><small>${!g.on ? "Every post with its link, its time and whether it is confirmed, with graphs for the day, week and month." : g.error ? esc(g.error) + (g.wait ? `. ${many(g.wait, "post")} wait and go by themselves.` : "") : g.wait ? `${many(g.wait, "post")} are on the way.` : g.at ? `Last sent ${ago(g.at)}.` : ""}</small></div>
+    <h2>${g.on ? "Another link" : "The link from Deploy"}</h2><input id="g-link" type="password" autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/.../exec" aria-label="Link of the script">
+    <div class="two"><button class="btn main" ${busy ? "disabled" : ""} onclick="tie('sheet','g-link')">Save and test</button>${g.on ? `<button class="btn" ${busy ? "disabled" : ""} onclick="tying='sheet';SHEETS.gsheet();app.tieTest('sheet')">Test</button>` : `<button class="btn" onclick="app.script()">Copy the script</button>`}</div>
+    <h2>Once, on a computer</h2><div class="group">${row_(1, "Open the MultiFace Sheet in Google Sheets")}${row_(2, "Extensions, Apps Script. Take out what stands there, paste the script, press Save")}${row_(3, 'Choose "allow" above and press Run once, then allow what Google asks')}${row_(4, "Deploy, New deployment, Web app. Execute as: Me. Who has access: Anyone")}${row_(5, "Copy the link that ends with /exec and paste it here")}</div>
+    <p class="note" style="margin-top:8px">Whoever has this link can write into the Sheet, so keep it to yourself. It stays locked on this phone and is in no backup.</p>
+    ${g.on ? `<div class="row"><button class="btn" onclick="app.script()">Copy the script</button><button class="btn bad" onclick="untie('sheet','the Sheet')">Disconnect</button></div>` : ""}`);
+};
+SHEETS.gram = () => {
+  if (typing_("gram")) return;
+  const g = S.gram, busy = tying === "bot", sw = (k, h, t) => `<div class="line"><div><b>${h}</b><small>${t}</small></div>${flip(S.settings[k] !== "0", `setIt('${k}','${S.settings[k] === "0" ? "1" : "0"}');SHEETS.gram()`, h)}</div>`;
+  wasSame("gram", `${head_("Telegram")}
+    <div class="said ${!g.on || !g.chat || g.error ? "no" : ""}" style="margin-top:0"><b style="font-size:18px">${busy ? "Trying it" : !g.on ? "Not connected yet" : !g.chat ? "One step is left" : g.error ? "Not sent" : `Connected to ${esc(g.name || "your chat")}`}</b><small>${!g.on ? "Your own bot tells you what is confirmed and what needs you." : !g.chat ? `Open ${g.bot ? "@" + esc(g.bot) : "your bot"} in Telegram, press Start, then Test here.` : g.error ? esc(g.error) + (g.wait ? `. ${many(g.wait, "message")} wait.` : "") : `${g.way ? "It goes " + wayName[g.way] + ". " : ""}${g.at ? `Last message ${ago(g.at)}.` : ""}`}</small></div>
+    <h2>${g.on ? "Another bot" : "The token of your bot"}</h2><input id="b-token" type="password" autocomplete="off" autocapitalize="off" placeholder="From @BotFather" aria-label="Token of the bot">
+    <div class="two"><button class="btn main" ${busy ? "disabled" : ""} onclick="tie('bot','b-token')">Save and test</button><button class="btn" ${g.on && !busy ? "" : "disabled"} onclick="tying='bot';SHEETS.gram();app.tieTest('bot')">Test</button></div>
+    ${g.on ? `<h2>What is sent</h2><div class="group">${sw("gramDone", "Every confirmed post", "Office, site, title and link")}${sw("gramBad", "Problems", "A draft, a post that is not there, a sign-in")}${sw("gramDay", "The day at 9 PM", "How many posts were confirmed for each office")}</div>` : `<h2>How to get one</h2><div class="group">${row_(1, "In Telegram open @BotFather and send /newbot")}${row_(2, "Give it a name. You get a long token, copy it")}${row_(3, "Paste it here and press Save and test")}${row_(4, "Open your new bot, press Start, then Test here")}</div>`}
+    <h2>Where Telegram is closed</h2><div class="box" style="margin-top:0"><b>${S.sheet.on ? "It goes through your Google Sheet" : "Connect the Google Sheet first"}</b><div style="color:var(--soft);font-size:14px">Google passes the message on, so this phone needs no VPN and no proxy. A proxy inside the Telegram app only serves that app.</div></div>
+    <details style="margin-top:12px"><summary>Use a proxy of my own instead</summary><input id="b-door" type="password" autocomplete="off" autocapitalize="off" placeholder="${g.door ? "One is saved" : "host:port:user:password"}" aria-label="Proxy for Telegram"><div class="two"><button class="btn" onclick="tie('door','b-door')">Save</button><button class="btn" ${g.door ? "" : "disabled"} onclick="app.tie('door','')">Take it out</button></div><p class="note">Only for these messages, never for an office.</p></details>
+    ${g.on ? `<div class="row"><button class="btn bad" onclick="untie('bot','the bot')">Disconnect</button></div>` : ""}`);
+};
+function tie(what, id) {
+  const v = $(id).value.trim();
+  if (!v) return said("Paste it into the field first.");
+  $(id).value = "";
+  $(id).blur();
+  if (what !== "door") tying = what;
+  app.tie(what, v);
+  SHEETS[open]?.();
+}
+function untie(what, name) {
+  box(`Disconnect ${name}?`, "Nothing is sent there any more. What is there already stays.", [["Disconnect", `app.tie('${what}','');ask.close()`, "bad"], ["Cancel", "ask.close()"]]);
+}
+/** The app's answer to Save and Test. */
+function tied(what, r) {
+  tying = "";
+  said(r.why ? r.why : r.kept ? "Saved." : what === "sheet" ? "The Sheet is connected. All posts go there now." : "Connected. Look into Telegram.");
+  if (open === "gsheet" || open === "gram") SHEETS[open]();
 }
 
 // ------------------------------------------------------------- for the client
@@ -1132,7 +1222,7 @@ const ACCESS = {
 SHEETS.client = () => {
   const o = office(cur);
   if (!o) return back();
-  const lang = o.lang || "English", t = { fb: wants(o).includes("fb"), yt: wants(o).includes("yt") }, mail = S.settings.mail || o.mail?.fb || o.mail?.yt || "", text = ACCESS[lang](o.page || o.name, mail || "...", t), n = S.done.filter((s) => s.office === o.id && s.state === "shared" && Date.now() - s.end < 6048e5).length;
+  const lang = o.lang || "English", t = { fb: wants(o).includes("fb"), yt: wants(o).includes("yt") }, mail = S.settings.mail || o.mail?.fb || o.mail?.yt || "", text = ACCESS[lang](o.page || o.name, mail || "...", t), n = S.done.filter((s) => s.office === o.id && (stand(s.no) ? stand(s.no) === "confirmed" : s.state === "shared") && Date.now() - s.end < 6048e5).length;
   wasSame("client", `${head_("For the client")}<div class="who">${face(o, "b")}<div><b>${esc(o.name)}</b><small>${many(n, "post")} in the last 7 days</small></div></div>
     <h2>What went out</h2><div class="box" style="margin-top:0"><b>One picture and all links</b><div style="color:var(--soft);font-size:14px">How many posts on which site, with dates and links. Send it with WhatsApp. The links are copied too, in case WhatsApp leaves the text out.</div><div class="two"><button class="btn main" onclick="app.paper('${o.id}',7)">Last 7 days</button><button class="btn" onclick="app.paper('${o.id}',30)">Last 30 days</button></div></div>
     <h2>Access without a password</h2><label for="c-mail" style="margin-top:0">Your office's email</label><input id="c-mail" type="email" autocapitalize="off" value="${esc(mail)}" placeholder="office@gmail.com" onchange="setIt('mail',this.value.trim());SHEETS.client()">
@@ -1173,7 +1263,7 @@ SHEETS.vault = () => {
   const row = (h, t) => line_(good(), h, t, "", "");
   wasSame("vault", `${head_("Backup")}
     ${v.at ? `<div class="said" style="margin-top:0"><b style="font-size:18px">Saved ${day(v.at).toLowerCase()} at ${clock(v.at)}</b><small>${size(v.size)}, locked with your password. In Downloads, MultiFace.</small></div>` : `<div class="said no" style="margin-top:0"><b style="font-size:18px">Nothing is saved yet</b><small>Set a password once, then it is saved every night.</small></div>`}
-    <h2>In the file</h2><div class="group">${row(`${many(S.offices.length, "office")} with their profiles`, `${many(acc, "account")}, signed in on the new phone too. A site may ask once more.`)}${row("Their proxies", "Each one with its own office")}${row(`Record of ${v.posts || 0} posts`, "So that nothing is ever posted twice")}${row("The line, all rules, testing accounts", "Plan, warm up, account care")}</div><p class="note" style="margin-top:8px">Not in it: the video files and the Groq keys. Videos of a profile are fetched again; those you added from the phone have to be added once more.</p>
+    <h2>In the file</h2><div class="group">${row(`${many(S.offices.length, "office")} with their profiles`, `${many(acc, "account")}, signed in on the new phone too. A site may ask once more.`)}${row("Their proxies", "Each one with its own office")}${row(`Record of ${v.posts || 0} posts`, "So that nothing is ever posted twice")}${row("The line, all rules, testing accounts", "Plan, warm up, account care")}</div><p class="note" style="margin-top:8px">Not in it: the video files, the Groq keys, and the links to the Google Sheet and Telegram. Videos of a profile are fetched again; those you added from the phone have to be added once more.</p>
     <h2>When</h2><div class="group"><div class="line">${markIcon("down")}<div><b>Every night by itself</b><small>${v.set ? "The last 7 stay, older ones go" : "Needs the password first"}</small></div>${flip(v.set && S.settings.nightly !== "0", v.set ? `setIt('nightly','${S.settings.nightly === "0" ? "1" : "0"}');SHEETS.vault()` : "password('new')", "Every night by itself")}</div></div>
     <div class="said no"><b>Whoever has the file and the password has the accounts</b><small>Keep the password away from the file. Without it nobody can open the file, also not you.</small></div>
     <button class="bigbtn" onclick="${v.set ? "saving(false)" : "password('new')"}">${v.set ? "Save now" : "Set a password and save"}</button>
@@ -1212,24 +1302,39 @@ function strip() {
   if (!list.length) return "";
   const hours = Array.from({ length: 24 }, () => []), now = new Date().getHours();
   for (const x of list) hours[new Date(x.t).getHours()].push(x);
-  const most = Math.max(4, ...hours.map((h) => h.length)), did = list.filter((x) => x.state === "shared" || x.state === "look").length;
+  const most = Math.max(4, ...hours.map((h) => h.length)), ok = (x) => (stand(x.no) ? stand(x.no) === "confirmed" : x.state === "shared"), did = list.filter(ok).length, check = list.filter((x) => stand(x.no) === "checking").length;
   const next = list.find((x) => x.state === "next" && x.t > Date.now());
   if (tapped < 0 || tapped > 23) tapped = now;
   const h = hours[tapped], name = (n) => `${n % 12 || 12} ${n < 12 || n === 24 ? "AM" : "PM"}`;
-  return `<div class="box"><p><b>${did} of ${list.length} posts today</b><span>${next ? `next in <span data-when="${next.t}"></span>` : ""}</span></p>
+  return `<div class="box"><p><b>${did} of ${list.length} confirmed today</b><span>${next ? `next in <span data-when="${next.t}"></span>` : ""}</span></p>${check ? `<p style="display:block;font-size:14px;color:var(--soft)">${many(check, "post")} ${check === 1 ? "is" : "are"} being checked on the account</p>` : ""}
     <div class="hist">${hours.map((x, n) => `<i class="${n < now ? "on" : n === now ? "at" : ""}" style="height:${x.length ? 12 + (x.length / most) * 88 : 0}%" onclick="tapped=${n};view()"></i>`).join("")}</div>
     <div class="hours" aria-hidden="true"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span></div>
-    <p style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px"><b>${name(tapped)} to ${name(tapped + 1)}</b><span>${h.length ? `${many(h.length, "post")}, ${h.filter((x) => x.state === "shared").length} done` : "no post"}</span></p></div>`;
+    <p style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px"><b>${name(tapped)} to ${name(tapped + 1)}</b><span>${h.length ? `${many(h.length, "post")}, ${h.filter(ok).length} confirmed` : "no post"}</span></p></div>`;
 }
-/** The offices that are at work this moment, each on its way from site to site. */
+/** What a running post is doing, in a word or two. */
+function doing(text) {
+  const t = text || "", p = (t.match(/\d{1,3}(?:\.\d+)?\s?%/) || [""])[0].replace(/\s/g, "");
+  if (/you have it now/i.test(t)) return ["You have it now", 0];
+  if (p) return [`Uploading ${p}`, parseFloat(p)];
+  if (/publishing|pressing (post|publish)|waiting for .* answer/i.test(t)) return ["Publishing", 100];
+  if (/check/i.test(t) && !/internet/i.test(t)) return ["YouTube check", 100];
+  if (/upload|takes the|gets the|processing|handing over/i.test(t)) return ["Uploading", 5];
+  if (/writing/i.test(t)) return ["Writing the title and text", 0];
+  if (/internet/i.test(t)) return ["Checking its internet", 0];
+  return [t.length > 34 ? t.slice(0, 32) + "…" : t || "Starting", 0];
+}
+const LOOKS_AT = { posts: "Checking if the post is there", talk: "Reading comments", reply: "Sending answers", list: "Looking for new files", file: "Fetching a file" };
+/** The offices that are at work this moment; a tap opens the very page on which one works. */
 function working() {
-  if (!S.runs.length) return "";
-  const pct = (t) => (t.match(/\d{1,3}(?:\.\d+)?\s?%/) || [])[0];
-  return `<div class="rows"><p><b>${many(S.runs.length, "office")} at the same time</b><button style="color:#dcd5ff" onclick="show('work')">up to ${S.work.now}</button></p>${S.runs.map((r) => { const o = office(r.office); return `<button class="run_" onclick="stopping('${r.office}')">${face(o, "s")}<div><p><b>${esc(o?.name)}</b><span>${TO[r.to] || ""} ${pct(r.text) || ""}</span></p><div class="way">${r.sites.map(([to, st]) => `<span class="${st}"><i></i>${TO[to]}${/held|login|check|failed/.test(st) ? " waits" : ""}</span>`).join("")}</div></div></button>`; }).join("")}</div>`;
-}
-function stopping(id) {
-  const r = S.runs.find((x) => x.office === id);
-  if (r) box(esc(named(id)), `${TO[r.to] || ""}: ${esc(r.text)}`, [["Leave it running", "ask.close()", "main"], ["Stop this video", `app.stopOffice('${id}');ask.close()`, "bad"]]);
+  const e = S.errand && !S.runs.some((r) => r.office === S.errand.office) ? S.errand : null, wait = S.checking.filter((x) => !(e?.kind === "posts" && e.office === x.office && e.to === x.to));
+  if (!S.runs.length && !e && !wait.length) return "";
+  const row = (id, to, text, part, more) => `<button class="run_" onclick="app.watch('${id}')" aria-label="Watch ${esc(named(id))} live">${face(office(id), "s", to)}<div><p><b>${esc(named(id))}</b><span>${TO[to] || "Google Drive"}</span></p><p style="margin-top:2px"><span style="color:#fff">${esc(text)}</span></p>${more}</div><span class="icon">${icon("on")}</span></button>`;
+  const live = S.runs.map((r) => {
+    const [t, p] = doing(r.text);
+    return row(r.office, r.to, t, p, `${p ? `<div class="bar_"><i style="width:${p}%"></i></div>` : ""}${r.sites.length > 1 ? `<div class="way">${r.sites.map(([to, st]) => `<span class="${st}"><i></i>${TO[to]}${/held|login|check|failed/.test(st) ? " waits" : ""}</span>`).join("")}</div>` : ""}`);
+  });
+  if (e) live.push(row(e.office, e.to, LOOKS_AT[e.kind] || "At work", 0, ""));
+  return `<div class="rows"><p><b>${S.runs.length ? `${many(S.runs.length, "office")} posting now` : "At work now"}</b>${S.runs.length ? `<button style="color:#dcd5ff" onclick="show('work')">up to ${S.work.now}</button>` : ""}</p>${live.join("")}${live.length ? '<p style="display:block;font-size:14px;color:#dcd5ff">Tap one to watch it live</p>' : ""}${wait.length ? `<div style="border-top:1px solid #7a66e0;padding-top:12px;font-size:14px">${wait.slice(0, 4).map((x) => `<p><b>${esc(named(x.office))}</b><span>${TO[x.to]}: ${x.why ? esc(x.why) : "Checking"}${x.next > Date.now() ? `, <u style="text-decoration:none" data-when="${x.next}"></u>` : ""}</span></p>`).join("")}${wait.length > 4 ? `<p><span>and ${wait.length - 4} more</span></p>` : ""}</div>` : ""}</div>`;
 }
 const STEPS = [/Opening|Carrying|Starting/, /Page name|caption|title|description|video/i, /Next|last page|Upload|%|check/i, /Share now|Publish|Post/, /taking|Shared|Published/];
 function daily() {
@@ -1264,7 +1369,7 @@ function home() {
     ${why}
     ${run ? `<div class="now"><p>In front now</p><b>${esc(named(run.office))}, ${TO[run.to]}</b><p>${esc(run.text)}</p><div class="steps" aria-hidden="true">${[0, 1, 2, 3, 4].map((i) => `<i class="${i <= k ? "on" : ""}"></i>`).join("")}</div><div class="row"><button class="btn" onclick="app.stop()">Stop this post</button></div></div>` : ""}
     ${also ? `<div class="info"><b>${also}</b><small>Goes on beside the posts</small></div>` : ""}
-    ${bad ? `<button class="needs" onclick="show('needs')"><div><b>${many(bad, "thing")} need${bad === 1 ? "s" : ""} you</b><small>${issues().map((x) => x[0]).concat(S.lost.length ? ["A post is not there"] : [], unsure().length ? ["Did a post go out?"] : []).slice(0, 2).join(", ")}</small></div>${icon("on")}</button>` : S.offices.length && S.auto ? `<button class="info" style="display:block;width:100%;text-align:left" onclick="show('needs')"><b>Nothing needs you</b>${S.notes.length ? `<small>${many(S.notes.length, "thing")} solved by itself today</small>` : ""}</button>` : ""}
+    ${bad ? `<button class="needs" onclick="show('needs')"><div><b>${many(bad, "thing")} need${bad === 1 ? "s" : ""} you</b><small>${issues().map((x) => x[0]).concat(S.lost.length ? [`${TO[S.lost[0].to]}: a post ${S.lost[0].word}`] : [], unsure().length ? ["Did a post go out?"] : []).slice(0, 2).join(", ")}</small></div>${icon("on")}</button>` : S.offices.length && S.auto ? `<button class="info" style="display:block;width:100%;text-align:left" onclick="show('needs')"><b>Nothing needs you</b>${S.notes.length ? `<small>${many(S.notes.length, "thing")} solved by itself today</small>` : ""}</button>` : ""}
     ${daily()}
     ${next.length ? `<h2>Next</h2><div class="group">${next.map((r) => `<button class="line" onclick="show('post','${r.id}')">${face(office(r.office), "s", r.to)}<div><b>${esc(named(r.office))}</b><small>${esc(saved_(r.id)?.title || "")}</small></div><time data-when="${r.at}"></time></button>`).join("")}</div>` : ""}
     ${S.offices.length
@@ -1343,12 +1448,12 @@ function line() {
       ${aside.length ? `<h2>Set aside</h2><div class="group">${aside.join("")}</div>` : ""}`;
     return;
   }
-  const ask = S.done.filter((s) => s.state === "look" && mine(s));
-  const past = S.done.filter((s) => s.state !== "look" && mine(s));
+  const ask = unsure().filter(mine), past = S.done.filter((s) => !ask.includes(s) && mine(s));
   const row = (s) => {
-    const has = saved_(s.entry), l = S.links[s.no];
-    if (l?.[0]) return `<div class="line">${badge(s.to)}<button class="mid" ${has ? `onclick="show('post','${s.entry}')"` : ""}><b>${esc(s.title)}</b><small>${esc(named(s.office))}, ${date(s.end) === date(Date.now()) ? clock(s.end) : day(s.end)}</small><small style="color:var(--good)">${l[1] ? "Posted, seen on the account" : "Posted"}</small></button><button class="icon" aria-label="Copy the link" onclick="app.copy('${esc(l[0])}');said('The link is copied.')">${icon("link")}</button><button class="icon" aria-label="Open the post" onclick="app.go('${esc(l[0])}')">${icon("on")}</button></div>`;
-    return `<${has ? `button onclick="show('post','${s.entry}')"` : "div"} class="line">${badge(s.to, s.state === "failed")}<div><b>${esc(s.title)}</b><small>${esc(named(s.office))}</small><small style="color:var(--${s.state === "failed" ? "bad" : "good"})">${s.state === "failed" ? esc(s.text) : l?.[1] ? "Posted, seen on the account" : "Posted"}</small></div><time>${date(s.end) === date(Date.now()) ? clock(s.end) : day(s.end)}</time></${has ? "button" : "div"}>`;
+    const has = saved_(s.entry), l = S.links[s.no] || ["", "", 0, ""], k = s.state === "failed" ? "failed" : l[1] || "", when = date(s.end) === date(Date.now()) ? clock(s.end) : day(s.end);
+    const pill = k ? `<span class="pill ${STAND[k]?.[1] || ""}">${STAND[k]?.[0] || k}</span>` : `<span class="pill">Posted by its app</span>`;
+    const under = k === "confirmed" && l[2] ? `Seen on the account at ${clock(l[2])}` : k === "failed" ? esc(s.text) : k === "checking" ? "The account's list is asked" : k && k !== "confirmed" ? "Not counted, see Needs you" : "";
+    return `<div class="line">${badge(s.to, k === "failed")}<${has ? `button onclick="show('post','${s.entry}')"` : "div"} class="mid"><b>${esc(s.title)}</b><small>${esc(named(s.office))}, ${when}</small><div class="tags" style="margin-top:4px">${pill}${l[3] ? '<span class="pill warn">Claimed</span>' : ""}</div>${under ? `<small style="${k === "failed" ? "color:var(--bad)" : ""}">${under}</small>` : ""}</${has ? "button" : "div"}>${l[0] ? `<button class="icon" aria-label="Copy the link" onclick="app.copy('${esc(l[0])}');said('The link is copied.')">${icon("link")}</button><button class="icon" aria-label="Open the post" onclick="app.go('${esc(l[0])}')">${icon("on")}</button>` : k === "checking" ? `<button class="btn" onclick="app.again(${s.no})">Look now</button>` : ""}</div>`;
   };
   $("next").innerHTML = `${chips}${ask.map(asking).join("")}
     ${past.length ? `<div class="group" style="margin-top:12px">${past.map(row).join("")}</div><div class="row"><button class="btn" onclick="app.report()">Send the report of the last post</button></div>` : ask.length ? "" : '<p class="note" style="margin-top:18px">Nothing was posted yet.</p>'}`;
@@ -1653,10 +1758,10 @@ function phone() {
   const used = Math.min(100, (S.space[0] / Math.max(1, S.space[0] + S.space[1])) * 100);
   $("v-phone").innerHTML = `<div class="headline"><div><h1>Phone</h1><p>${p.battery && p.notes && (!S.olds || (p.helper && p.lock && awake)) ? "Ready to work alone" : "A few things to allow, once"}</p></div></div>
     <div class="auto ${S.auto ? "" : "no"}"><div><b>Autopilot ${S.auto ? "on" : "off"}</b><small>${S.auto ? "Everything runs by itself, also with the screen off" : "Only the team posts"}</small></div>${flip(S.auto, "autopilot()", "Autopilot")}</div>
-    <h2>How it works</h2><div class="group">${line_(markIcon("line"), "At the same time", `${many(S.work.want || 1, "office")} on this phone, change it any time`, "show('work')")}${line_(markIcon("shield"), "Account care", `${num("gap", 2)} hours between videos, at most ${num("most", 4)} a day`, "show('care')")}${line_(markIcon("down"), "Testing accounts", readers.length ? `${readers.length}${wants ? `, ${wants} want${wants === 1 ? "s" : ""} a sign-in` : ", all work"}` : "Sign in to Instagram once", "show('readers')")}${line_(markIcon("phone"), "Backup", vault.at ? `${day(vault.at)} at ${clock(vault.at)}, ${size(vault.size)}` : "Not set up yet", "show('vault')")}${line_(markIcon("power"), "After a restart", S.settings.boot === "0" ? "It waits until you open it" : "Starts with the phone", "show('boot')")}</div>
+    <h2>How it works</h2><div class="group">${line_(markIcon("line"), "At the same time", `${many(S.work.want || 1, "office")} on this phone, change it any time`, "show('work')")}${line_(markIcon("shield"), "Account care", `${num("gap", 2)} hours between videos, at most ${num("most", 4)} a day`, "show('care')")}${line_(markIcon("down"), "Testing accounts", readers.length ? `${readers.length}${wants ? `, ${wants} want${wants === 1 ? "s" : ""} a sign-in` : ", all work"}` : "Sign in to Instagram once", "show('readers')")}${line_(markIcon("phone"), "Backup", vault.at ? `${day(vault.at)} at ${clock(vault.at)}, ${size(vault.size)}` : "Not set up yet", "show('vault')")}${line_(markIcon("line"), "Google Sheet", !S.sheet.on ? "All posts, links and graphs in one place" : S.sheet.error ? esc(S.sheet.error) : S.sheet.wait ? `${many(S.sheet.wait, "post")} on the way` : `Up to date${S.sheet.at ? ", " + ago(S.sheet.at) : ""}`, "show('gsheet')")}${line_(markIcon("share"), "Telegram", !S.gram.on ? "Confirmed posts and problems as a message" : !S.gram.chat ? "Press Start in the bot, then Test" : S.gram.error ? esc(S.gram.error) : `To ${esc(S.gram.name || "your chat")}`, "show('gram')")}${line_(markIcon("power"), "After a restart", S.settings.boot === "0" ? "It waits until you open it" : "Starts with the phone", "show('boot')")}</div>
     <h2>Allowed once</h2><div class="group">
     ${need(p.battery, "No battery limit", "Android does not stop the app.", "battery")}
-    ${need(p.notes, "Notifications", "Only when something needs you.", "notes")}
+    ${need(p.notes, "Notifications", "For confirmed posts and when something needs you.", "notes")}
     <div class="line"><div><b>Auto launch</b><small>Allow auto launch and background activity on the app's battery page.</small></div><button class="btn" onclick="app.allow('start')">Open</button></div></div>
     ${S.olds ? `<h2>For offices with apps of their own</h2><div class="group">
     ${need(p.helper, "The helper", "Choose MultiFace in the list and turn it on. If Android turns it off, you are told at once.", "helper")}

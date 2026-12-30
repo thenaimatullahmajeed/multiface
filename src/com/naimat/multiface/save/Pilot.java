@@ -60,6 +60,13 @@ final class Pilot {
   /** Offices whose Facebook app is opened next, only to read the name of its Page. */
   private final Set<String> tests = new java.util.LinkedHashSet<>();
   private String why = "";
+  final Wire wire;
+  final Sheet sheet;
+  final Gram gram;
+
+  Store store() {
+    return store;
+  }
 
   Pilot(Engine engine, Context app) {
     this.engine = engine;
@@ -70,6 +77,9 @@ final class Pilot {
     rounds = new Rounds(this, store, app);
     errands = new Errands(this);
     posts = new Posts(this, store);
+    wire = new Wire(app);
+    sheet = new Sheet(this, wire);
+    gram = new Gram(this, wire);
     talk = new Talk(this, store, app);
     store.edit(this::upgrade);
   }
@@ -128,6 +138,24 @@ final class Pilot {
     }
     JSONArray sends = Store.list(d, "sends");
     for (int i = sends.length() - 1; i >= 0; i--) if (!sends.getJSONObject(i).has("post")) sends.remove(i);
+    if (d.optInt("made") < 320) {
+      // Before, the word of a site was believed. The posts of the last days are looked for anew, and
+      // only what is public counts; what was held back because of a claim gets another try.
+      long now = System.currentTimeMillis();
+      JSONArray posts = Store.list(d, "posts");
+      for (int i = 0; i < posts.length(); i++) {
+        JSONObject p = posts.getJSONObject(i);
+        if (p.has("stand") || p.optString("office").isEmpty()) continue;
+        boolean old = now - p.optLong("at") > 3 * Plan.DAY;
+        p.put("stand", !old ? "checking" : p.optBoolean("sure") ? "confirmed" : p.optBoolean("missing") ? "missing" : "unseen").put("looks", 0).put("next", old ? 0 : now + MINUTE);
+      }
+      for (int i = 0; i < sends.length(); i++) {
+        JSONObject s = sends.getJSONObject(i);
+        if (!s.optBoolean("in") || !s.optString("state").equals("failed") || !s.optString("text").matches("(?i)Not published.*(claim|copyright).*") || now - s.optLong("end") > 14 * Plan.DAY || register.has(Register.key(s.optString("post"), s.optString("office"), s.optString("to")))) continue;
+        posts.put(new JSONObject().put("no", s.optInt("no")).put("at", now).put("office", s.optString("office")).put("to", s.optString("to")).put("post", s.optString("post")).put("title", s.optString("title")).put("stand", "checking").put("again", true).put("next", now + MINUTE));
+      }
+      d.put("made", 320);
+    }
   }
 
   /** Something the app solved by itself; it stands under "Needs you" for a day, for whoever wants to know. */
@@ -202,7 +230,7 @@ final class Pilot {
     return source.equals("phone:" + o.optString("id"));
   }
 
-  private int per(JSONObject o, String to) {
+  int per(JSONObject o, String to) {
     if (Rounds.in(o, to)) return Rounds.sites(o).contains(to) ? Math.max(0, rounds.per(o, System.currentTimeMillis())) : 0;
     return o.optString(to).isEmpty() ? 0 : o.optInt(to + "Day", 2);
   }
@@ -464,6 +492,8 @@ final class Pilot {
       return;
     }
     rewrite(now);
+    sheet.step(now);
+    gram.step(now);
     if (!app.getSharedPreferences("auto", 0).getBoolean("paused", false)) {
       posts.step(now);
       if (on) talk.step(now);
@@ -647,10 +677,8 @@ final class Pilot {
     boolean in = s.optBoolean("in");
     change(no, x -> x.put("state", went ? state : "failed").put("text", text).put("end", now).put("quiet", state.equals("wait")));
     if (s.optString("post").isEmpty()) return;
-    if (went && in) {
-      posts.add(s, store.entry(s.optString("entry")), state);
-      talk.soon(s.optString("office"), to);
-    }
+    if (in && !text.startsWith("You stopped it") && !state.equals("wait")) posts.add(s, store.entry(s.optString("entry")), state, text);
+    if (went && in) talk.soon(s.optString("office"), to);
     if (went) {
       register.put(mark, state.equals("shared") ? Register.SHARED : Register.LOOK);
       long from = s.optLong("at");
@@ -1188,7 +1216,7 @@ final class Pilot {
 
   // ------------------------------------------------------ a copy of the register
 
-  private static final String[] SET = {"language", "style", "keep", "awake", "sound", "gallery", "work", "gap", "most", "asleep", "boot", "talk", "proof"};
+  private static final String[] SET = {"language", "style", "keep", "awake", "sound", "gallery", "work", "gap", "most", "asleep", "boot", "talk", "tell", "gramDone", "gramBad", "gramDay"};
 
   /** The offices without their proxies, which only the locked backup holds. */
   private JSONArray bare() throws JSONException {
@@ -1792,6 +1820,37 @@ final class Pilot {
     tick();
   }
 
+  /** The day in a few lines, for the evening. */
+  String today() {
+    long now = System.currentTimeMillis();
+    long today = Plan.day(now);
+    Map<String, int[]> by = new java.util.LinkedHashMap<>();
+    int all = 0, wait = 0, bad = 0;
+    for (Object[] l : posts.counts(list(d(), "log"), now - 2 * Plan.DAY)) {
+      if (Plan.day((Long) l[0]) != today) continue;
+      JSONObject o = office((String) l[1]);
+      int to = List.of(PLACES).indexOf((String) l[2]);
+      if (o == null || to < 0) continue;
+      by.computeIfAbsent(o.optString("name"), k -> new int[PLACES.length])[to]++;
+      all++;
+    }
+    for (JSONObject p : posts.all()) {
+      if (Plan.day(p.optLong("at")) != today) continue;
+      if (p.optString("stand").equals("checking")) wait++;
+      else if (Posts.WORD.containsKey(p.optString("stand"))) bad++;
+    }
+    StringBuilder t = new StringBuilder("📊 Today: ").append(all).append(all == 1 ? " post" : " posts").append(" confirmed");
+    if (wait > 0) t.append(", ").append(wait).append(" still checked");
+    if (bad > 0) t.append(", ").append(bad).append(" not posted or not public");
+    for (Map.Entry<String, int[]> e : by.entrySet()) {
+      t.append("\n").append(e.getKey()).append(": ");
+      List<String> parts = new ArrayList<>();
+      for (int i = 0; i < PLACES.length; i++) if (e.getValue()[i] > 0) parts.add(NAME.get(PLACES[i]) + " " + e.getValue()[i]);
+      t.append(String.join(", ", parts));
+    }
+    return t.toString();
+  }
+
   void release(String office, String to) {
     place(key(office, to), p -> p.put("kind", "").put("hold", "").put("fails", 0).put("wait", 0).put("next", System.currentTimeMillis()));
     Call.untell(app, key(office, to));
@@ -1930,8 +1989,9 @@ final class Pilot {
     double load = 0;
     long today = Plan.day(now);
     Map<String, Integer> did = new HashMap<>();
-    JSONArray log = list(d, "log");
-    for (int i = log.length() - 1; i >= 0 && Plan.day(log.optJSONArray(i).optLong(0)) == today; i--) did.merge(key(log.optJSONArray(i).optString(1), log.optJSONArray(i).optString(2)), 1, Integer::sum);
+    // Only what stands there for everybody is counted.
+    List<Object[]> log = posts.counts(list(d, "log"), now - 9 * Plan.DAY);
+    for (Object[] l : log) if (Plan.day((Long) l[0]) == today) did.merge(key((String) l[1], (String) l[2]), 1, Integer::sum);
     List<Plan.Slot> slots = slots(now, 240);
     Map<String, Long> first = new HashMap<>();
     for (Plan.Slot s : slots) first.putIfAbsent(s.key(), s.at());
@@ -1968,7 +2028,7 @@ final class Pilot {
     JSONArray strip = new JSONArray();
     for (JSONObject s : all(d, "sends")) {
       if (Plan.day(s.optLong("at")) != today || s.optBoolean("quiet") && !s.optString("state").equals("shared")) continue;
-      strip.put(new JSONObject().put("t", s.optLong("at")).put("to", s.optString("to")).put("office", s.optString("office")).put("title", s.optString("title")).put("id", s.optString("entry")).put("state", s.optString("state")).put("text", s.optString("text")));
+      strip.put(new JSONObject().put("no", s.optInt("no")).put("t", s.optLong("at")).put("to", s.optString("to")).put("office", s.optString("office")).put("title", s.optString("title")).put("id", s.optString("entry")).put("state", s.optString("state")).put("text", s.optString("text")));
     }
     long midnight = Plan.tomorrow(now);
     for (Plan.Slot s : slots) {
@@ -1999,6 +2059,10 @@ final class Pilot {
     rounds.view(v, now);
     posts.view(v);
     v.put("talk", talk.view());
+    v.put("sheet", sheet.view()).put("gram", gram.view());
+    // A short look into a list also stands on Home, with its office.
+    Errands.Errand e0 = errands.now;
+    v.put("errand", e0 == null ? JSONObject.NULL : new JSONObject().put("office", e0.office).put("to", e0.to).put("kind", e0.kind).put("n", errands.waiting()));
     v.put("boot", d.optJSONObject("boot") == null ? JSONObject.NULL : d.optJSONObject("boot"));
     v.put("people", engine.feed.people());
     v.put("now", running == null ? JSONObject.NULL : new JSONObject(running.toString()).put("text", live));
@@ -2024,12 +2088,10 @@ final class Pilot {
     v.put("aside", aside);
 
     int[][] n = new int[3][PLACES.length];
-    for (int i = log.length() - 1; i >= 0; i--) {
-      JSONArray l = log.optJSONArray(i);
-      long ago = today - Plan.day(l.optLong(0));
-      if (ago > 7) break;
-      int to = List.of(PLACES).indexOf(l.optString(2));
-      if (to < 0) continue;
+    for (Object[] l : log) {
+      long ago = today - Plan.day((Long) l[0]);
+      int to = List.of(PLACES).indexOf((String) l[2]);
+      if (to < 0 || ago > 7) continue;
       if (ago == 0) n[0][to]++;
       if (ago == 1) n[1][to]++;
       if (ago < 7) n[2][to]++;

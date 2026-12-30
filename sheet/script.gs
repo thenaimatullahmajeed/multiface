@@ -1,21 +1,36 @@
 /**
  * MultiFace progress: takes the posts that the app sends and writes them into this Sheet.
- * Paste it in Extensions > Apps Script. It can only touch this one Sheet.
+ * Paste it in Extensions > Apps Script. It can only touch this one Sheet, and passes the
+ * messages of the office's own bot on to Telegram where Telegram itself is closed.
  * @OnlyCurrentDoc
  */
 var FIRST = 6;    // first row of the offices on every tab
 var MOST = 40;    // so many offices fit
+var DASH = 51;    // first row of the offices on the Dashboard
 var KEEP = 200;   // days that stay in Links; older ones move to "Old links"
+
+/** Choose this one above and press Run once: Google then asks what the script may do. */
+function allow() {
+  UrlFetchApp.fetch('https://api.telegram.org', { muteHttpExceptions: true });
+  SpreadsheetApp.getActiveSpreadsheet().getName();
+}
+
+/** A message for the office's own bot. */
+function gram(g) {
+  if (!/^(getMe|getUpdates|sendMessage)$/.test(g.method) || !/^\d{6,14}:[\w-]{30,60}$/.test(g.token)) throw new Error('Not a message for Telegram');
+  return UrlFetchApp.fetch('https://api.telegram.org/bot' + g.token + '/' + g.method, { method: 'post', contentType: 'application/json', payload: JSON.stringify(g.body || {}), muteHttpExceptions: true }).getContentText();
+}
 
 /** The app sends here. */
 function doPost(e) {
   var lock = LockService.getScriptLock();
   try {
-    lock.waitLock(25000);
     var got = JSON.parse(e.postData.contents);
+    if (got.gram) return say({ ok: true, gram: gram(got.gram) });
+    lock.waitLock(25000);
     var n = take(SpreadsheetApp.getActiveSpreadsheet(), got);
     SpreadsheetApp.flush();
-    return say({ ok: true, posts: n });
+    return say({ ok: true, posts: n, version: 2 });
   } catch (x) {
     return say({ ok: false, error: String(x) });
   } finally {
@@ -39,8 +54,9 @@ function onOpen() {
     .addToUi();
 }
 
-/** got = { zone, offices: [{id, name, since}], plan: [{day, office, fb, yt, tt}], posts: [{id, day, time, office, site, kind, title, link, state}] } */
+/** got = { zone, offices: [{id, name, since}], plan: [{day, office, fb, yt, tt}], posts: [{id, day, time, office, site, kind, title, link, state, seen, note}] } */
 function take(ss, got) {
+  if (ss.getSheetByName('Links').getRange(1, 11).getValue() !== 'Id') throw new Error('this script belongs to the new MultiFace Sheet');
   if (got.zone && ss.getSpreadsheetTimeZone() !== got.zone) ss.setSpreadsheetTimeZone(got.zone);
   offices(ss, got.offices || []);
   plan(ss, got.plan || []);
@@ -98,7 +114,7 @@ function offices(ss, list) {
 
 /** Only as many rows as there are offices. */
 function show(ss, n) {
-  [['Offices', FIRST, 1], ['Daily', FIRST + 1, 30], ['Monthly', 18, 1], ['Dashboard', 38, 8]].forEach(function (x) {
+  [['Offices', FIRST, 1], ['Daily', FIRST + 1, 30], ['Monthly', 18, 1], ['Dashboard', DASH, 8]].forEach(function (x) {
     var s = ss.getSheetByName(x[0]), open = Math.min(MOST, Math.max(n, x[2]));
     s.showRows(x[1], open);
     if (open < MOST) s.hideRows(x[1] + open, MOST - open);
@@ -132,24 +148,27 @@ function add(s, list, wide) {
 
 /** A post comes once when it went out, and again with its link; it keeps its one row. */
 function posts(ss, list) {
-  var s = ss.getSheetByName('Links'), at = {}, SITE = { fb: 'Facebook', yt: 'YouTube', tt: 'TikTok' }, STATE = { posted: 'Posted', missing: 'Not found', failed: 'Failed' }, fresh = [], place = {};
+  var s = ss.getSheetByName('Links'), at = {}, SITE = { fb: 'Facebook', yt: 'YouTube', tt: 'TikTok' }, STATE = { checking: 'Checking', confirmed: 'Confirmed', draft: 'Draft', private: 'Private', unlisted: 'Unlisted', scheduled: 'Scheduled', blocked: 'Blocked', missing: 'Not found', failed: 'Failed' }, fresh = [], place = {};
   if (!list.length) return 0;
-  rows(s, 9).forEach(function (r, i) { at[String(r[8])] = { row: i + 2, link: r[6] }; });
+  rows(s, 11).forEach(function (r, i) { at[String(r[10])] = { row: i + 2, link: r[6] }; });
   list.forEach(function (p) {
     if (!p.id || !SITE[p.site] || !STATE[p.state] || !/^\d{4}-\d\d-\d\d$/.test(p.day)) return;
     var was = at[p.id], link = /^https:\/\/\S+$/.test(p.link || '') ? String(p.link).slice(0, 400) : was ? was.link : '';
     var t = String(p.time || '00:00').split(':');
-    var row = [serial(p.day), text(p.time, 5), named(p.office), SITE[p.site], p.kind === 'pictures' ? 'Pictures' : 'Video', text(p.title), link, STATE[p.state], String(p.id),
-      p.state === 'posted' ? '' : serial(p.day) + (+t[0] * 60 + +t[1]) / 1440 + Math.random() / 1e6];
-    if (was) s.getRange(was.row, 1, 1, 10).setValues([row]);
+    var row = [serial(p.day), text(p.time, 5), named(p.office), SITE[p.site], p.kind === 'pictures' ? 'Pictures' : 'Video', text(p.title), link, STATE[p.state], text(p.seen, 16), text(p.note, 160), String(p.id),
+      /^(checking|confirmed)$/.test(p.state) ? '' : serial(p.day) + (+t[0] * 60 + +t[1]) / 1440 + Math.random() / 1e6];
+    if (was) s.getRange(was.row, 1, 1, 12).setValues([row]);
     else if (place[p.id] !== undefined) fresh[place[p.id]] = row;
     else { place[p.id] = fresh.length; fresh.push(row); }
   });
   if (fresh.length) {
     var from = s.getLastRow() + 1;
-    add(s, fresh, 10);
-    s.getRange(from, 2, fresh.length, 1).setNumberFormat('@');
-    s.getRange(from, 2, fresh.length, 1).setValues(fresh.map(function (r) { return [r[1]]; }));
+    add(s, fresh, 12);
+    // The hour stays text, or the Sheet makes a number of it.
+    [2, 9].forEach(function (c) {
+      s.getRange(from, c, fresh.length, 1).setNumberFormat('@');
+      s.getRange(from, c, fresh.length, 1).setValues(fresh.map(function (r) { return [r[c - 1]]; }));
+    });
   }
   return list.length;
 }
@@ -159,14 +178,14 @@ function old(ss) {
   var p = PropertiesService.getDocumentProperties(), today = Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd');
   if (p.getProperty('old') === today) return;
   p.setProperty('old', today);
-  [['Links', 10, 'Old links'], ['Plan', 5, '']].forEach(function (x) {
+  [['Links', 12, 'Old links'], ['Plan', 5, '']].forEach(function (x) {
     var s = ss.getSheetByName(x[0]), n = 0, all = rows(s, x[1]);
     while (n < all.length && number(all[n][0]) < serial(today) - KEEP) n++;
     if (!n) return;
     if (x[2]) {
       var o = ss.getSheetByName(x[2]);
-      if (!o) { o = ss.insertSheet(x[2]); o.getRange(1, 1, 1, 8).setValues([['Date', 'Time', 'Office', 'Site', 'Kind', 'Title', 'Link', 'Status']]); }
-      add(o, all.slice(0, n).map(function (r) { return [number(r[0])].concat(r.slice(1, 8).map(function (v) { return text(v, 400); })); }), 8);
+      if (!o) { o = ss.insertSheet(x[2]); o.getRange(1, 1, 1, 10).setValues([['Date', 'Time', 'Office', 'Site', 'Kind', 'Title', 'Link', 'Status', 'Confirmed at', 'Note']]); }
+      add(o, all.slice(0, n).map(function (r) { return [number(r[0])].concat(r.slice(1, 10).map(function (v) { return text(v, 400); })); }), 10);
     }
     s.deleteRows(2, n);
   });
@@ -184,7 +203,7 @@ function sampleOn() {
       out.plan.push({ day: day, office: name, fb: 1, yt: 1, tt: 1 });
       ['fb', 'yt', 'tt'].forEach(function (site, k) {
         var bad = (d * 7 + i * 3 + k) % 17 === 0;
-        out.posts.push({ id: 'sample-' + d + '-' + i + site, day: day, time: (9 + i * 3 + k) + ':1' + k, office: name, site: site, title: 'A sample post', link: bad ? '' : 'https://example.com/' + site + d + i, state: bad ? 'failed' : 'posted' });
+        out.posts.push({ id: 'sample-' + d + '-' + i + site, day: day, time: (9 + i * 3 + k) + ':1' + k, office: name, site: site, title: 'A sample post', link: bad ? '' : 'https://example.com/' + site + d + i, state: bad ? (k ? 'failed' : 'draft') : 'confirmed', seen: bad ? '' : day + ' ' + (9 + i * 3 + k) + ':1' + (k + 3), note: bad && k ? 'A sample reason' : '' });
       });
     });
   }
@@ -193,8 +212,8 @@ function sampleOn() {
 
 function sampleOff() {
   var ss = SpreadsheetApp.getActiveSpreadsheet(), s = ss.getSheetByName('Links');
-  var all = rows(s, 9);
-  for (var i = all.length - 1; i >= 0; i--) if (/^sample-/.test(all[i][8])) s.deleteRow(i + 2);
+  var all = rows(s, 11);
+  for (var i = all.length - 1; i >= 0; i--) if (/^sample-/.test(all[i][10])) s.deleteRow(i + 2);
   s = ss.getSheetByName('Plan');
   all = rows(s, 2);
   for (i = all.length - 1; i >= 0; i--) if (/^Sample (One|Two|Three)$/.test(all[i][1])) s.deleteRow(i + 2);

@@ -148,13 +148,23 @@ final class Talk {
       // The office's own answers stand in the same list.
       if (text.isEmpty() || !me.isEmpty() && Posts.plain(who).equals(me) || !page.isEmpty() && Posts.plain(who).equals(page)) continue;
       String id = Integer.toHexString((k + "|" + who + "|" + text).hashCode()) + Integer.toHexString((text + who).hashCode());
+      JSONArray tips = c.optJSONArray("tips") == null ? new JSONArray() : c.optJSONArray("tips");
       JSONObject was = known.get(id);
+      // Read before with its end cut off: the same one, whole now.
+      if (was == null) for (JSONObject x : list) {
+        String cut = x.optString("text").replaceFirst("(…|\\.\\.\\.)?\\s*((?i)read more)?$", "").trim();
+        if (cut.length() > 30 && cut.length() < x.optString("text").length() && x.optString("office").equals(office) && x.optString("to").equals(to) && x.optString("who").equals(who) && text.startsWith(cut)) {
+          put(was = x, "text", text);
+          break;
+        }
+      }
       if (was != null) {
         put(was, "when", c.optString("when"), "read", now);
+        if (tips.length() > 0) put(was, "tips", tips);
         continue;
       }
       JSONObject n = new JSONObject();
-      put(n, "id", id, "office", office, "to", to, "who", who, "text", text, "when", c.optString("when"), "video", c.optString("video"), "link", c.optString("link"), "at", now - i, "read", now, "state", "new", "spam", SPAM.matcher(text).find());
+      put(n, "id", id, "office", office, "to", to, "who", who, "text", text, "when", c.optString("when"), "video", c.optString("video"), "link", c.optString("link"), "at", now - i, "read", now, "state", "new", "spam", SPAM.matcher(text).find(), "tips", tips);
       known.put(id, n);
       list.add(n);
       fresh++;
@@ -168,36 +178,83 @@ final class Talk {
 
   // -------------------------------------------------------------- the answer
 
-  /** Sends what the member wrote; "" or why not. */
-  String reply(String id, String text) {
-    JSONObject c = by(id);
-    String said = text.trim();
-    if (c == null || said.isEmpty()) return "Write an answer first.";
-    if (c.optString("state").matches("queued|sending")) return "It is on its way already.";
-    JSONObject o = pilot.office(c.optString("office"));
-    if (o == null || !reads(o, c.optString("to"))) return "This account has to sign in first.";
-    int same = 0;
+  /**
+   * Sends what the member chose or wrote, one after the other in one visit for each account.
+   * Those that cannot go are named with the reason; the others go.
+   */
+  JSONArray send(JSONArray all) {
+    JSONArray wrong = new JSONArray();
+    Map<String, JSONArray> by = new java.util.LinkedHashMap<>();
     long now = System.currentTimeMillis();
-    for (JSONObject x : all()) if (x != c && x.optString("office").equals(c.optString("office")) && now - x.optLong("sent") < Plan.DAY && Posts.plain(x.optString("reply")).equals(Posts.plain(said)) && !Posts.plain(said).isEmpty()) same++;
-    if (same >= 2) return "The same words went out " + same + " times today. Sites take that for spam, so write it a little differently.";
-    put(c, "state", "queued", "reply", said, "why", "");
+    for (int i = 0; i < all.length(); i++) {
+      JSONObject a = all.optJSONObject(i);
+      JSONObject c = a == null ? null : by(a.optString("id"));
+      String said = a == null ? "" : a.optString("text").trim();
+      String why = "";
+      if (c == null) continue;
+      JSONObject o = pilot.office(c.optString("office"));
+      if (said.isEmpty()) why = "Write an answer first.";
+      else if (c.optString("state").matches("queued|sending")) why = "It is on its way already.";
+      else if (o == null || !reads(o, c.optString("to"))) why = "This account has to sign in first.";
+      else {
+        int same = 0;
+        for (JSONObject x : all()) if (x != c && x.optString("office").equals(c.optString("office")) && (now - x.optLong("sent") < Plan.DAY || x.optString("state").equals("queued")) && Posts.plain(x.optString("reply")).equals(Posts.plain(said)) && !Posts.plain(said).isEmpty()) same++;
+        if (same >= 3) why = "The same words went out " + same + " times today. Sites take that for spam, so choose another answer.";
+      }
+      if (!why.isEmpty()) {
+        JSONObject w = new JSONObject();
+        put(w, "id", c.optString("id"), "who", c.optString("who"), "why", why);
+        wrong.put(w);
+        continue;
+      }
+      put(c, "state", "queued", "reply", said, "why", "");
+      JSONObject x = new JSONObject();
+      put(x, "id", c.optString("id"), "who", c.optString("who"), "text", c.optString("text"), "reply", said);
+      by.computeIfAbsent(c.optString("office") + "|" + c.optString("to"), k -> new JSONArray()).put(x);
+    }
     save();
-    try {
-      pilot.errands.add(c.optString("office"), c.optString("to"), "reply", new JSONObject().put("who", c.optString("who")).put("text", c.optString("text")).put("reply", said), true, r -> sent(c.optString("id"), r), PAGE.get(c.optString("to")));
-    } catch (JSONException e) {
-      return "That did not work.";
+    for (Map.Entry<String, JSONArray> e : by.entrySet()) {
+      String[] k = e.getKey().split("\\|");
+      JSONArray list = e.getValue();
+      // Twelve in one go at most, so that a visit never takes too long.
+      for (int from = 0; from < list.length(); from += 12) {
+        JSONArray part = new JSONArray();
+        List<String> open = new ArrayList<>();
+        for (int i = from; i < Math.min(list.length(), from + 12); i++) {
+          part.put(list.optJSONObject(i));
+          open.add(list.optJSONObject(i).optString("id"));
+        }
+        JSONObject data = new JSONObject();
+        put(data, "list", part);
+        Errands.Errand x = pilot.errands.add(k[0], k[1], "reply", data, true, r -> {
+          // Whatever has no answer yet: the one it was at is unsure, the others were not touched.
+          boolean first = r.optString("state").equals("look");
+          for (String id : new ArrayList<>(open)) {
+            JSONObject one = new JSONObject();
+            put(one, "sent", false, "sure", !first, "why", r.optString("text").isEmpty() ? "It was not sent" : r.optString("text"));
+            first = false;
+            sent(id, one);
+          }
+        }, PAGE.get(k[1]));
+        if (x == null) continue;
+        x.most = (3 + 2L * part.length()) * 60_000L;
+        x.one = r -> {
+          open.remove(r.optString("id"));
+          sent(r.optString("id"), r);
+        };
+      }
     }
     pilot.tick();
-    return "";
+    return wrong;
   }
 
   private void sent(String id, JSONObject r) {
     JSONObject c = by(id);
     if (c == null) return;
     long now = System.currentTimeMillis();
-    if (r.optString("state").equals("ok") && r.optBoolean("sent")) put(c, "state", "done", "sent", now, "why", "");
-    else if (r.optString("state").equals("look") || r.optString("state").equals("ok") && !r.optBoolean("sure")) put(c, "state", "look", "sent", now, "why", r.optString("why", r.optString("text")));
-    else put(c, "state", "failed", "why", r.optString("why", r.optString("text", "The office is not there any more")));
+    if (r.optBoolean("sent")) put(c, "state", "done", "sent", now, "why", "");
+    else if (!r.optBoolean("sure")) put(c, "state", "look", "sent", now, "why", r.optString("why"));
+    else put(c, "state", "failed", "why", r.optString("why"));
     save();
   }
 

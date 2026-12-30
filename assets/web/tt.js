@@ -71,4 +71,11 @@ function publish() {
   if (press(post)) go("pressed");
 }
 
+/** Whether everybody can see it, asked at TikTok's public address without any sign-in. */
+const outside = async (r) => {
+  if (/^(draft|private|scheduled|review|blocked)$/.test(r.state) || !/tiktok\.com$/.test(location.hostname) || !/\/video\/\d+/.test(r.found)) return r.state;
+  const x = await fetch("https://www.tiktok.com/oembed?url=" + encodeURIComponent(r.found), { credentials: "omit" });
+  return x.ok ? "live" : r.state === "live" ? "review" : r.state;
+};
+
 listen(look, publish);

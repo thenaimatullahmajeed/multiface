@@ -32,6 +32,9 @@ import org.mozilla.geckoview.WebResponse;
 final class Visit {
   interface Ear {
     void at(Visit v, JSONObject answer);
+
+    /** One of several answers is through. */
+    void one(Visit v, JSONObject answer);
   }
 
   final int no;
@@ -118,7 +121,21 @@ final class Visit {
         });
     session.getWebExtensionController().setMessageDelegate(rooms.extension, new Hand(), "site");
     session.open(rooms.runtime);
-    stage = new Stage(session);
+    stage = new Stage(session, office, to, false, switch (kind) {
+      case "posts" -> "looking whether the post is there";
+      case "talk" -> "reading the comments";
+      case "reply" -> "sending the answers";
+      default -> "fetching new files";
+    }, new Stage.Owner() {
+      @Override
+      public void take() {}
+
+      @Override
+      public void done() {}
+
+      @Override
+      public void stop() {}
+    });
     session.setActive(true);
     session.setFocused(true);
     rooms.ask("mute", x -> {}, Rooms.jar(office));
@@ -197,6 +214,14 @@ final class Visit {
         press((float) o.optDouble("x"), (float) o.optDouble("y"));
         return;
       }
+      JSONObject one = o.optJSONObject("one");
+      if (one != null) {
+        pressed = false;
+        main.removeCallbacks(late);
+        main.postDelayed(late, 100_000);
+        ear.one(Visit.this, one);
+        return;
+      }
       JSONObject done = o.optJSONObject("done");
       if (done != null) {
         answered(done);
@@ -232,7 +257,7 @@ final class Visit {
 
   private void press(float x, float y) {
     long now = SystemClock.uptimeMillis();
-    if (now - touched < 1500 || x < 0 || y < 0 || x > Stage.WIDE || y > Stage.HIGH) return;
+    if (now - touched < 1500 || x < 0 || y < 0 || x > stage.wide() || y > stage.high()) return;
     touched = now;
     touch(now, MotionEvent.ACTION_DOWN, x, y);
     main.postDelayed(() -> { if (!over) touch(now, MotionEvent.ACTION_UP, x, y); }, 80);

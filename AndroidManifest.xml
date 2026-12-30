@@ -48,6 +48,15 @@
         android:taskAffinity="com.naimat.multiface.door"
         android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     <activity
+        android:name=".Live"
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
+        android:exported="false"
+        android:launchMode="singleTask"
+        android:process=":web"
+        android:taskAffinity="com.naimat.multiface.live"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+        android:windowSoftInputMode="adjustResize" />
+    <activity
         android:name=".Browse"
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
         android:exported="false"

@@ -763,9 +763,92 @@ public final class MainActivity extends Activity implements Engine.Screen {
     public void reply(String id, String text) {
       act(
           () -> {
-            String wrong = engine.pilot.talk.reply(id, text);
+            JSONArray no = engine.pilot.talk.send(new JSONArray().put(new JSONObject().put("id", id).put("text", text)));
+            String wrong = no.length() == 0 ? "" : no.optJSONObject(0).optString("why");
             toast(wrong.isEmpty() ? "It goes out from the office's own account." : wrong);
             run("talked(" + engine.pilot.talk.list() + ")");
+          });
+    }
+
+    /** Several answers at once; those that cannot go come back with the reason. */
+    @JavascriptInterface
+    public void replies(String json) {
+      act(
+          () -> {
+            JSONArray no = engine.pilot.talk.send(new JSONArray(json));
+            run("talked(" + engine.pilot.talk.list() + ")");
+            run("refused(" + no + ")");
+            changed();
+          });
+    }
+
+    /** Looks over the shoulder of an office at work. */
+    @JavascriptInterface
+    public void watch(String office) {
+      act(() -> engine.pilot.rounds.watch(MainActivity.this, office));
+    }
+
+    /** Is this post there now? */
+    @JavascriptInterface
+    public void again(int no) {
+      pilot(() -> engine.pilot.posts.again(no));
+    }
+
+    // -------------------------------------------- the Sheet and Telegram
+
+    /** Keeps the link of the Sheet, the token of the bot or its proxy, sealed; "" takes it out. */
+    @JavascriptInterface
+    public void tie(String what, String value) {
+      act(
+          () -> {
+            String v = value.trim();
+            Wire w = engine.pilot.wire;
+            String wrong = "";
+            if (what.equals("sheet")) {
+              if (v.isEmpty() || Sheet.fits(v)) w.put("sheet", v);
+              else wrong = "This is not the link from Deploy. It starts with https://script.google.com/macros/s/ and ends with /exec.";
+              if (wrong.isEmpty()) engine.pilot.sheet.anew();
+            } else if (what.equals("bot")) {
+              if (v.isEmpty() || Gram.fits(v)) w.put("bot", v);
+              else wrong = "This is not a token. BotFather writes it like 123456789:ABC and so on.";
+              if (wrong.isEmpty()) engine.pilot.gram.anew();
+            } else if (what.equals("door")) {
+              if (v.isEmpty() || Proxy.read(v) != null) w.put("door", v);
+              else wrong = "Write it as host:port:user:password. A link that starts with tg:// or t.me/proxy works only inside Telegram itself.";
+            }
+            if (!wrong.isEmpty() || v.isEmpty() || what.equals("door")) run("tied(" + JSONObject.quote(what) + "," + new JSONObject().put("ok", wrong.isEmpty()).put("why", wrong).put("kept", wrong.isEmpty()) + ")");
+            else tieTest(what);
+            changed();
+          });
+    }
+
+    /** The script for the Sheet, ready to be pasted. */
+    @JavascriptInterface
+    public void script() {
+      act(
+          () -> {
+            try (InputStream in = getAssets().open("sheet.gs")) {
+              java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+              byte[] b = new byte[8192];
+              for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+              getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("script", out.toString("UTF-8")));
+              toast("The script is copied. Send it to your computer, or paste it here in the browser.");
+            } catch (IOException e) {
+              toast("oops");
+            }
+          });
+    }
+
+    @JavascriptInterface
+    public void tieTest(String what) {
+      act(
+          () -> {
+            java.util.function.Consumer<JSONObject> then = r -> {
+              run("tied(" + JSONObject.quote(what) + "," + r + ")");
+              changed();
+            };
+            if (what.equals("sheet")) engine.pilot.sheet.test(then);
+            else engine.pilot.gram.test(then);
           });
     }
 

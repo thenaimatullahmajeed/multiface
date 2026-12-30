@@ -430,6 +430,10 @@ final class Rounds {
       pilot.posts.link(no, text);
       return;
     }
+    if (state.equals("note")) {
+      pilot.posts.claimed(no, text);
+      return;
+    }
     if (state.matches("step|publish")) {
       r.text = text;
       if (state.equals("publish")) {
@@ -593,6 +597,7 @@ final class Rounds {
     switch (b.getString("what", "")) {
       case "state" -> heard(b.getInt("no"), b.getString("state", ""), b.getString("text", ""));
       case "errand" -> pilot.errands.heard(b.getInt("no"), b.getString("text", "{}"));
+      case "one" -> pilot.errands.one(b.getInt("no"), b.getString("text", "{}"));
       case "signed" -> signed(office, b.getString("text", "{}"));
       case "cookies" -> answer("cookies" + office, b.getString("text", ""));
       case "report" -> Report.page(app, office, b.getString("text", ""));
@@ -676,6 +681,12 @@ final class Rounds {
     write();
     ask(Web.HELLO, new Bundle());
     from.startActivity(new Intent(from, Browse.class).putExtra("office", office).putExtra("to", to).putExtra("path", path));
+  }
+
+  /** Opens the very page on which this office is at work. */
+  void watch(Context from, String office) {
+    JSONObject o = pilot.office(office);
+    if (o != null) from.startActivity(new Intent(from, Live.class).putExtra("office", office).putExtra("name", o.optString("name")));
   }
 
   /** The list of rooms for the engine's side; a proxy stands in it sealed. */

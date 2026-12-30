@@ -52,6 +52,8 @@ final class Worker {
   /** The last button was pressed: from now on it counts as posted until somebody says no. */
   private boolean pressed;
   private boolean over;
+  /** A person does the rest on the glass. */
+  private boolean taken;
   private long touched;
   private String url = "";
 
@@ -128,6 +130,36 @@ final class Worker {
     return rooms.app.getSharedPreferences("web", 0).getString("channel" + office, "");
   }
 
+  private final Stage.Owner owner =
+      new Stage.Owner() {
+        @Override
+        public void take() {
+          if (over || taken) return;
+          taken = true;
+          stage.taken = true;
+          main.removeCallbacksAndMessages(null);
+          main.postDelayed(this::done, 40 * 60_000);
+          try {
+            post(new JSONObject().put("stop", true));
+          } catch (JSONException e) {
+            Log.w("Office", "take", e);
+          }
+          say("step", "You have it now");
+        }
+
+        @Override
+        public void done() {
+          // Nobody but the site knows what the person did: its list is asked afterwards.
+          if (given || pressed) end("look", "You finished it yourself");
+          else end("stopped", "");
+        }
+
+        @Override
+        public void stop() {
+          Worker.this.stop();
+        }
+      };
+
   private void open() {
     say("step", "Opening " + Sites.NAME.get(to));
     session = rooms.session(office);
@@ -154,7 +186,7 @@ final class Worker {
         });
     session.getWebExtensionController().setMessageDelegate(rooms.extension, new Hand(), "site");
     session.open(rooms.runtime);
-    stage = new Stage(session);
+    stage = new Stage(session, office, to, true, "Opening " + Sites.NAME.get(to), owner);
     session.setActive(true);
     session.setFocused(true);
     rooms.ask("mute", x -> {}, Rooms.jar(office));
@@ -173,6 +205,7 @@ final class Worker {
   }
 
   private void beat() {
+    if (taken) return;
     main.removeCallbacks(silent);
     main.postDelayed(silent, given ? SILENT : 5 * 60_000);
   }
@@ -192,6 +225,7 @@ final class Worker {
   }
 
   private void say(String state, String text) {
+    if (stage != null && state.matches("step|publish")) stage.say(text);
     ear.at(this, state, text);
   }
 
@@ -219,6 +253,7 @@ final class Worker {
       if (over) return;
       port = p;
       p.setDelegate(this);
+      if (taken) return;
       main.removeCallbacks(out);
       if (pressed) {
         // The site went on to its list of posts by itself.
@@ -244,13 +279,15 @@ final class Worker {
       if (over || p != port || !(m instanceof JSONObject o)) return;
       beat();
       if (o.has("x")) {
+        if (taken) return;
         press((float) o.optDouble("x"), (float) o.optDouble("y"));
         return;
       }
-      if (o.has("link")) {
-        say("link", o.optString("link"));
+      if (o.has("link") || o.has("note")) {
+        say(o.has("link") ? "link" : "note", o.optString(o.has("link") ? "link" : "note"));
         return;
       }
+      if (taken) return;
       String state = o.optString("state");
       if (state.isEmpty()) return;
       if (state.equals("publish")) pressed = true;
@@ -267,7 +304,7 @@ final class Worker {
 
   private void press(float x, float y) {
     long now = SystemClock.uptimeMillis();
-    if (now - touched < 1500 || x < 0 || y < 0 || x > Stage.WIDE || y > Stage.HIGH) return;
+    if (now - touched < 1500 || x < 0 || y < 0 || x > stage.wide() || y > stage.high()) return;
     touched = now;
     touch(now, MotionEvent.ACTION_DOWN, x, y);
     main.postDelayed(() -> { if (!over) touch(now, MotionEvent.ACTION_UP, x, y); }, 80);
@@ -285,6 +322,7 @@ final class Worker {
     public void onLocationChange(GeckoSession s, String u, List<GeckoSession.PermissionDelegate.ContentPermission> p, Boolean gesture) {
       if (u == null || over) return;
       url = u;
+      if (taken) return;
       main.removeCallbacks(out);
       if (Sites.narrow(u)) main.postDelayed(out, 20_000);
       Matcher m = CHANNEL.matcher(u);
@@ -317,6 +355,7 @@ final class Worker {
       say("step", pictures ? "Handing over the pictures" : "Handing over the video");
       main.postDelayed(
           () -> {
+            if (taken) return;
             try {
               post(new JSONObject().put("publish", new JSONObject().put("title", order.getString("title")).put("description", order.getString("caption")).put("caption", order.getString("caption")).put("kids", order.getBoolean("kids")).put("page", order.getString("page"))));
             } catch (JSONException e) {

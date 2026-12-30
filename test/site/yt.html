@@ -12,10 +12,16 @@ function form(name) {
   const q = (s) => document.querySelector(s), kids = () => q("#one [aria-checked=true]"); let n = 0;
   document.querySelectorAll("tp-yt-paper-radio-button").forEach((x) => (x.onclick = () => { x.parentNode.querySelectorAll("tp-yt-paper-radio-button").forEach((y) => y.setAttribute("aria-checked", y === x)); }));
   q("#next-button").onclick = () => { if (!kids()) return; if (++n >= 3) { for (const s of ["#one", "#next-button"]) q(s).className = "hide"; for (const s of ["#three", "#done-button"]) q(s).className = ""; } };
-  const say = ["Uploading 40% ... 1 minute left", "Upload complete ... Processing will begin shortly", "Running checks. 2 minutes left", mode === "copyright" ? "Checks complete. Copyright claim found." : "Checks complete. No issues found."];
+  const say = ["Uploading 40% ... 1 minute left", "Upload complete ... Processing will begin shortly", "Running checks. 2 minutes left", mode === "claim" ? "Checks complete. Claimed content found." : mode === "blocked" ? "Video blocked worldwide. Copyright claim found." : "Checks complete. No issues found."];
   if (mode === "limit") setTimeout(() => (q(".error-short").textContent = "Daily upload limit reached"), 3000);
   else say.forEach((s, k) => setTimeout(() => (q(".progress-label").textContent = s), 6000 * (k + 1)));
-  q("#done-button").onclick = () => { fetch("/done", { method: "POST", body: JSON.stringify({ title: q("#title-textarea #textbox").textContent, description: q("#description-textarea #textbox").textContent, kids: kids().getAttribute("name").split("KIDS_")[1], seen: q("#three [aria-checked=true]")?.getAttribute("name"), at: q(".progress-label").textContent }) });
-    q("ytcp-uploads-dialog").remove(); document.body.insertAdjacentHTML("beforeend", "<ytcp-video-share-dialog style='display:block'><b>Video published</b></ytcp-video-share-dialog>"); };
+  const out = () => { if (mode !== "silent") fetch("/done", { method: "POST", body: JSON.stringify({ title: q("#title-textarea #textbox").textContent, description: q("#description-textarea #textbox").textContent, kids: kids().getAttribute("name").split("KIDS_")[1], seen: q("#three [aria-checked=true]")?.getAttribute("name"), at: q(".progress-label").textContent }) });
+    q("ytcp-uploads-dialog").remove(); if (mode !== "silent") document.body.insertAdjacentHTML("beforeend", "<ytcp-video-share-dialog style='display:block'><b>Video published</b></ytcp-video-share-dialog>"); };
+  q("#done-button").onclick = () => {
+    if (mode !== "claim") return out();
+    document.body.insertAdjacentHTML("beforeend", "<ytcp-prechecks-warning-dialog style='display:block;position:fixed;top:200px;left:20px;background:#ffd;padding:20px'><b>Claimed content was found</b><p>You can publish or go back.</p><ytcp-button id=back style='display:inline-block'>Go back</ytcp-button> <ytcp-button id=anyway style='display:inline-block'>Publish anyway</ytcp-button></ytcp-prechecks-warning-dialog>");
+    q("#back").onclick = () => { window.wentBack = 1; };
+    q("#anyway").onclick = () => { window.anyway = 1; q("ytcp-prechecks-warning-dialog").remove(); out(); };
+  };
 }
 </script>
