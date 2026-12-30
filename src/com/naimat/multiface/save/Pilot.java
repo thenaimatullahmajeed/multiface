@@ -194,7 +194,7 @@ final class Pilot {
     return store.live();
   }
 
-  private static JSONArray list(JSONObject in, String name) {
+  static JSONArray list(JSONObject in, String name) {
     JSONArray a = in.optJSONArray(name);
     return a == null ? new JSONArray() : a;
   }

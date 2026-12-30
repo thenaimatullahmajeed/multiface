@@ -126,14 +126,14 @@ final class Twins {
   private void ask(String office, String entry, double secs) {
     JSONObject o = pilot.office(office), e = pilot.store().entry(entry);
     if (o == null || e == null) return;
-    JSONArray titles = Store.list(e, "titles"), names = new JSONArray();
+    JSONArray titles = Pilot.list(e, "titles"), names = new JSONArray();
     List<String> lines = lines(e.optString("caption"), titles.optString(0));
     if (lines.isEmpty()) {
       keep(office, e, new JSONObject());
       return;
     }
     names.put(o.optString("name")).put(o.optString("page"));
-    JSONArray sources = Store.list(o, "sources");
+    JSONArray sources = Pilot.list(o, "sources");
     for (int i = 0; i < sources.length(); i++) names.put(sources.optString(i).replaceFirst("^\\w+:", ""));
     String[] pages = new String[Math.min(2, lines.size())];
     for (int i = 0; i < pages.length; i++) pages[i] = URL + URLEncoder.encode(lines.get(i), StandardCharsets.UTF_8);
@@ -173,7 +173,7 @@ final class Twins {
       }
       for (String k : old) all.remove(k);
       JSONObject x = new JSONObject().put("at", now).put("link", link);
-      if (!link.isEmpty()) x.put("kind", r.optString("kind")).put("title", r.optString("title")).put("who", r.optString("who")).put("secs", r.optInt("secs")).put("mine", Store.list(e, "titles").optString(0)).put("entry", e.optString("id"));
+      if (!link.isEmpty()) x.put("kind", r.optString("kind")).put("title", r.optString("title")).put("who", r.optString("who")).put("secs", r.optInt("secs")).put("mine", Pilot.list(e, "titles").optString(0)).put("entry", e.optString("id"));
       all.put(key(e, office), x);
       o.remove("twinBad");
       o.remove("twinWhy");
@@ -181,7 +181,7 @@ final class Twins {
     });
     if (link.isEmpty()) return;
     for (String to : Pilot.PLACES) if (!o.optString(to).isEmpty() && !pilot.store().register.has(Register.key(post, office, to))) pilot.store().register.put(Register.key(post, office, to), Register.SKIP);
-    pilot.gram.left(o.optString("name"), Store.list(e, "titles").optString(0), why(r), link);
+    pilot.gram.left(o.optString("name"), Pilot.list(e, "titles").optString(0), why(r), link);
     pilot.changed();
   }
 
