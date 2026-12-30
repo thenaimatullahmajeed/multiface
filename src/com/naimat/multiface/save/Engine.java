@@ -103,7 +103,7 @@ final class Engine {
   final Drive drive = new Drive(this);
   /** The browser's own name, as the sites saw it when the post was opened. */
   String agent = "";
-  private final Context app;
+  final Context app;
   private final Handler main = new Handler(Looper.getMainLooper());
   /** So many videos come in at the same time; their pages are opened one after the other. */
   static final int LOADS = 3;
@@ -632,6 +632,11 @@ final class Engine {
   void write(String id) {
     JSONObject e = store.entry(id);
     if (e == null || writing.contains(id)) return;
+    // It was here before, with its words: they stay the same, also on another phone.
+    if (e.optString("ai").isEmpty() && pilot.kept(e)) {
+      changed();
+      return;
+    }
     writing.add(id);
     changed();
     String caption = e.optString("caption");

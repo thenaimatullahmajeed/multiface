@@ -59,11 +59,6 @@ final class Stage {
   }
 
   private void hidden() {
-    if (side == null) {
-      HandlerThread t = new HandlerThread("stage");
-      t.start();
-      side = new Handler(t.getLooper());
-    }
     paper = ImageReader.newInstance(WIDE, HIGH, ImageFormat.PRIVATE, 3, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT);
     paper.setOnImageAvailableListener(
         r -> {
@@ -73,7 +68,7 @@ final class Stage {
             // Closed meanwhile.
           }
         },
-        side);
+        side());
     display = session.acquireDisplay();
     display.surfaceChanged(new GeckoDisplay.SurfaceInfo.Builder(paper.getSurface()).size(WIDE, HIGH).build());
   }
@@ -112,6 +107,50 @@ final class Stage {
     glass = null;
     hidden();
     awake();
+  }
+
+  private boolean shooting;
+
+  /** The last small picture of an office at work, written for the page with all of them. */
+  static java.io.File shot(android.content.Context c, String office) {
+    return new java.io.File(c.getCacheDir(), "live-" + office.replaceAll("\\W", "") + ".jpg");
+  }
+
+  void shoot(android.content.Context c, Runnable then) {
+    if (shooting) return;
+    org.mozilla.geckoview.GeckoResult<android.graphics.Bitmap> r;
+    try {
+      r = display != null ? display.screenshot().aspectPreservingSize(360).capture() : glass != null ? glass.capturePixels() : null;
+    } catch (RuntimeException e) {
+      // Nothing was drawn on it yet.
+      return;
+    }
+    if (r == null) return;
+    shooting = true;
+    r.accept(b -> {
+      if (b != null) side().post(() -> {
+        java.io.File to = shot(c, office), part = new java.io.File(to.getPath() + ".part");
+        try (java.io.FileOutputStream o = new java.io.FileOutputStream(part)) {
+          android.graphics.Bitmap small = b.getWidth() > 420 ? android.graphics.Bitmap.createScaledBitmap(b, 360, 360 * b.getHeight() / b.getWidth(), true) : b;
+          small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 72, o);
+        } catch (java.io.IOException e) {
+          return;
+        } finally {
+          new Handler(android.os.Looper.getMainLooper()).post(() -> shooting = false);
+        }
+        if (part.renameTo(to)) new Handler(android.os.Looper.getMainLooper()).post(then);
+      });
+      else shooting = false;
+    }, e -> shooting = false);
+  }
+
+  private static Handler side() {
+    if (side == null) {
+      HandlerThread t = new HandlerThread("stage");
+      t.start();
+      side = new Handler(t.getLooper());
+    }
+    return side;
   }
 
   private void awake() {

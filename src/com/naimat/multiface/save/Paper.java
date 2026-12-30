@@ -41,7 +41,7 @@ final class Paper {
     this.days = days;
   }
 
-  private static String day(long at) {
+  static String day(long at) {
     return new SimpleDateFormat("d MMM", Locale.ENGLISH).format(new Date(at));
   }
 
@@ -76,6 +76,15 @@ final class Paper {
 
   private static StaticLayout lines(String s, TextPaint p, int wide, int most) {
     return StaticLayout.Builder.obtain(s, 0, s.length(), p, wide).setMaxLines(most).setEllipsize(TextUtils.TruncateAt.END).setAlignment(Layout.Alignment.ALIGN_NORMAL).build();
+  }
+
+  byte[] bytes(Context c) throws IOException {
+    write(c);
+    return java.nio.file.Files.readAllBytes(file(c).toPath());
+  }
+
+  private File file(Context c) throws IOException {
+    return new File(Files.dir(c), "report-" + office.optString("id").replaceAll("\\W", "") + ".png");
   }
 
   Uri write(Context c) throws IOException {
@@ -145,7 +154,7 @@ final class Paper {
       y += 124;
     }
     if (posts.size() > most) on.drawText("and " + (posts.size() - most) + " more, all links are in the message", EDGE, y + 60, ink(32, 0xff565a70, false));
-    File f = new File(Files.dir(c), "report-" + office.optString("id").replaceAll("\\W", "") + ".png");
+    File f = file(c);
     try (FileOutputStream o = new FileOutputStream(f)) {
       b.compress(Bitmap.CompressFormat.PNG, 100, o);
     }

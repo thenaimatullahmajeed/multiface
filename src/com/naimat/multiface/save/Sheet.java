@@ -32,10 +32,74 @@ final class Sheet {
   private String told = "";
   private long at;
   private String error = "";
+  /** The version of the script behind the link; 0 until it said so. */
+  private int version;
+  static final int SCRIPT = 3;
+  private long beatAt;
+  private String beaten = "";
 
   Sheet(Pilot pilot, Wire wire) {
     this.pilot = pilot;
     this.wire = wire;
+    version = wire.has("script") ? Integer.parseInt(wire.get("script").replaceAll("\\D", "0")) : 0;
+  }
+
+  /** Knows the new words and watches the phone. */
+  boolean young() {
+    return version >= SCRIPT;
+  }
+
+  private void script(int n) {
+    if (n <= 0 || n == version) return;
+    boolean grown = version < SCRIPT && n >= SCRIPT;
+    version = n;
+    wire.put("script", "" + n);
+    // The older one did not know every word: all of it goes there once more.
+    if (grown) again();
+  }
+
+  private void again() {
+    told = "";
+    next = 0;
+    pilot.store().edit(d -> {
+      for (JSONObject p : pilot.posts.all()) p.remove("told");
+    });
+  }
+
+  /**
+   * A sign of life every ten minutes. When none comes for an hour, the script itself says so on
+   * Telegram, for a phone that is off cannot. When the work is stopped on purpose, it is told.
+   */
+  void beat(long now) {
+    if (busy || !young() || !wire.has("bot") || !wire.has("chat")) return;
+    boolean on = pilot.on() && !pilot.app.getSharedPreferences("auto", 0).getBoolean("paused", false) && !pilot.store().setting("gramOff").equals("0");
+    String mine = on + wire.get("chat");
+    if (now - beatAt < (Net.check ? 8000 : 10 * 60_000L) && mine.equals(beaten) || !on && mine.equals(beaten)) return;
+    beatAt = now;
+    try {
+      JSONObject b = new JSONObject().put("on", on).put("token", wire.get("bot")).put("chat", wire.get("chat")).put("line", pilot.inLine());
+      quiet(new JSONObject().put("beat", b), ok -> {
+        if (ok) beaten = mine;
+      });
+    } catch (JSONException e) {
+      android.util.Log.w("MultiFaceSave", "beat", e);
+    }
+  }
+
+  /** Says something beside the posts; whether it worked is nobody's trouble. */
+  private void quiet(JSONObject o, Consumer<Boolean> then) {
+    String link = wire.get("sheet");
+    if (!fits(link)) return;
+    Wire.line.execute(() -> {
+      boolean ok = false;
+      try {
+        ok = new JSONObject(Wire.post(link, o.toString(), 0, 20_000).text()).optBoolean("ok");
+      } catch (IOException | JSONException e) {
+        // The next one comes in some minutes.
+      }
+      boolean good = ok;
+      main.post(() -> then.accept(good));
+    });
   }
 
   static boolean fits(String link) {
@@ -51,6 +115,7 @@ final class Sheet {
   }
 
   void step(long now) {
+    beat(now);
     if (busy || now < next || !wire.has("sheet")) return;
     next = now + (Net.check ? 4000 : 30_000);
     try {
@@ -108,7 +173,7 @@ final class Sheet {
         .put("id", Integer.toHexString((p.optString("post") + "|" + p.optString("office") + "|" + p.optString("to")).hashCode()) + "-" + p.optString("office").hashCode() % 9973 + p.optString("to"))
         .put("day", day(p.optLong("at"), z)).put("time", TIME.format(Instant.ofEpochMilli(p.optLong("at")).atZone(z)))
         .put("office", pilot.office(p.optString("office")).optString("name")).put("site", p.optString("to")).put("kind", p.optBoolean("pictures") ? "pictures" : "video")
-        .put("title", p.optString("title")).put("link", p.optString("link")).put("state", stand.equals("unseen") ? "missing" : stand);
+        .put("title", p.optString("title")).put("link", p.optString("link")).put("state", stand.equals("unseen") ? "missing" : stand.equals("again") ? "waiting" : stand);
     if (p.optLong("seen") > 0) r.put("seen", day(p.optLong("seen"), z) + " " + TIME.format(Instant.ofEpochMilli(p.optLong("seen")).atZone(z)));
     String why = p.optString("why");
     if (stand.equals("confirmed")) why = "";
@@ -127,6 +192,8 @@ final class Sheet {
         Wire.Answer a = Wire.post(link, o.toString(), 0, 20_000);
         if (a.text().trim().startsWith("{")) {
           r = new JSONObject(a.text());
+          int n = r.optInt("version");
+          if (r.optBoolean("ok") && n > 0) main.post(() -> script(n));
           if (!r.optBoolean("ok")) wrong = "The Sheet says: " + r.optString("error");
         } else wrong = a.status() == 404 ? "This link leads nowhere. Copy it once more from Deploy." : "Google asks for a sign-in. In Deploy choose: Execute as Me, access Anyone.";
       } catch (IOException e) {
@@ -175,19 +242,18 @@ final class Sheet {
 
   /** Another Sheet: it gets everything from the start. */
   void anew() {
-    told = "";
     error = "";
     at = 0;
     fails = 0;
-    next = 0;
-    pilot.store().edit(d -> {
-      for (JSONObject p : pilot.posts.all()) p.remove("told");
-    });
+    version = 0;
+    beaten = "";
+    wire.put("script", "");
+    again();
   }
 
   JSONObject view() throws JSONException {
     int wait = 0;
     if (wire.has("sheet")) for (JSONObject p : pilot.posts.all()) if (!p.optString("office").isEmpty() && !p.optString("stand").isEmpty() && !p.optString("told").equals(mark(p)) && pilot.office(p.optString("office")) != null) wait++;
-    return new JSONObject().put("on", wire.has("sheet")).put("at", at).put("error", error).put("wait", wait);
+    return new JSONObject().put("on", wire.has("sheet")).put("at", at).put("error", error).put("wait", wait).put("version", version).put("old", wire.has("sheet") && version > 0 && !young());
   }
 }

@@ -210,7 +210,9 @@ final class Rounds {
   List<String> open(JSONObject o, JSONObject e, long now) {
     List<String> out = new ArrayList<>();
     for (String to : sites(o)) {
-      if (!ready(o, to) || pilot.held(o, to, now) || pilot.waits(o, to) > now) continue;
+      if (!ready(o, to) || pilot.held(o, to, now) || pilot.waits(o, to) > now || pilot.siteRests(to, now)) continue;
+      // The very first post of an account is looked for on the account before a second one goes there.
+      if (pilot.posts.open(o.optString("id"), to)) continue;
       if (pilot.line(o, to).contains(e)) out.add(to);
     }
     return out;
@@ -242,7 +244,7 @@ final class Rounds {
   }
 
   static boolean works(JSONObject o) {
-    return o.optBoolean("auto") && o.optBoolean("started") && !sites(o).isEmpty();
+    return o.optBoolean("auto") && o.optBoolean("started") && !o.optBoolean("paused") && !sites(o).isEmpty();
   }
 
   // ------------------------------------------------------------- how many
@@ -349,8 +351,7 @@ final class Rounds {
       return;
     }
     if (!pilot.readable(e)) {
-      for (String to : sites) pilot.aside(e, id, to);
-      pilot.note("A video was set aside", "Its file is not on the phone any more");
+      pilot.lostFile(e);
       return;
     }
     Run r = new Run(id, e.optString("id"), new ArrayList<>(sites), auto, Pilot.pictures(e));
@@ -375,6 +376,7 @@ final class Rounds {
       return;
     }
     String to = r.to();
+    pilot.siteTried(to);
     String[] words = pilot.words(o, e, to);
     r.no = pilot.begun(o, e, to, words[0], r.auto);
     r.text = "Starting";
@@ -601,6 +603,10 @@ final class Rounds {
       case "signed" -> signed(office, b.getString("text", "{}"));
       case "cookies" -> answer("cookies" + office, b.getString("text", ""));
       case "report" -> Report.page(app, office, b.getString("text", ""));
+      case "peeked" -> {
+        shots.put(office, System.currentTimeMillis());
+        pilot.changed();
+      }
       case "person" -> {
         person = office;
         pilot.changed();
@@ -683,6 +689,14 @@ final class Rounds {
     from.startActivity(new Intent(from, Browse.class).putExtra("office", office).putExtra("to", to).putExtra("path", path));
   }
 
+  /** When the last small picture of each office at work was made. */
+  private final Map<String, Long> shots = new HashMap<>();
+
+  /** Asks for new small pictures; only the open page with all of them does this. */
+  void peek() {
+    if (door != null) ask(Web.PEEK, new Bundle());
+  }
+
   /** Opens the very page on which this office is at work. */
   void watch(Context from, String office) {
     JSONObject o = pilot.office(office);
@@ -722,12 +736,39 @@ final class Rounds {
     for (Run r : runs.values()) {
       JSONArray s = new JSONArray();
       for (int i = 0; i < r.sites.size(); i++) s.put(new JSONArray().put(r.sites.get(i)).put(i > r.at ? "next" : r.state.getOrDefault(r.sites.get(i), "now")));
-      a.put(new JSONObject().put("office", r.office).put("entry", r.entry).put("to", r.to()).put("text", r.text).put("since", r.since).put("sites", s));
+      a.put(new JSONObject().put("office", r.office).put("entry", r.entry).put("to", r.to()).put("text", r.text).put("since", r.since).put("sites", s).put("shot", shots.getOrDefault(r.office, 0L) > r.since ? shots.get(r.office) : 0));
     }
     ActivityManager.MemoryInfo m = memory();
     v.put("runs", a)
         .put("work", new JSONObject().put("want", wanted()).put("now", allowed()).put("fits", fits()).put("brake", brake()).put("free", m.availMem).put("ram", m.totalMem).put("heat", heat()))
-        .put("person", person);
+        .put("person", person).put("loads", load(now)).put("rests", rests(now));
+  }
+
+  /** Sites that have changed their pages, since when. */
+  private JSONObject rests(long now) throws JSONException {
+    JSONObject out = new JSONObject();
+    for (String to : Sites.ALL) if (pilot.siteSince(to) > 0) out.put(to, pilot.siteSince(to));
+    return out;
+  }
+
+  /**
+   * How much of its day this phone needs for all posts, by what its own posts took until now,
+   * and how many offices like these still fit. An estimate; memory and heat stand beside it.
+   */
+  JSONObject load(long now) throws JSONException {
+    double need = 0;
+    int have = 0;
+    for (JSONObject o : pilot.offices()) {
+      if (!works(o)) continue;
+      double one = 0;
+      for (String to : sites(o)) one += pilot.takes(to) / 60_000.0;
+      need += one * Math.max(1, o.has("inDay") ? o.optInt("inDay") : 2);
+      have++;
+    }
+    // Sixteen hours count, in which somebody somewhere is awake; a fifth stays free for looks and comments.
+    double can = 16 * 60 * 0.8 * Math.max(1, Math.min(wanted(), fits()));
+    double each = have == 0 ? 2 * (pilot.takes("yt") + pilot.takes("fb") + pilot.takes("tt")) / 60_000.0 : need / have;
+    return new JSONObject().put("percent", Math.round(need / can * 100)).put("hours", Math.round(need / 6) / 10.0).put("each", each / can * 100).put("have", have).put("post", Math.round((pilot.takes("yt") + pilot.takes("fb") + pilot.takes("tt")) / 180_000.0));
   }
 
   /** What the page of one office shows about its day. */

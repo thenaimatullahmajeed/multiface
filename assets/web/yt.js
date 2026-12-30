@@ -82,6 +82,12 @@ const own = () => {
   if (a) app.postMessage({ link: a.href });
 };
 
+/**
+ * Only what nobody could ever see holds a video back. Somebody's claim does not, and neither
+ * does "Blocked in some countries": the video goes out for everybody else.
+ */
+const hopeless = (t) => !/no issues/i.test(t) && (/error|fail|rejected|removed|strike|(cannot|can.t) be (published|seen|viewed|played|uploaded)/i.test(t) || /block/i.test(t) && /worldwide|everywhere|(in )?all (countries|territories)/i.test(t));
+
 const chosen = (e) => e.getAttribute("aria-checked") === "true" || e.hasAttribute("checked");
 
 function publish() {
@@ -139,11 +145,11 @@ function publish() {
     if (go("upload " + line) > 600000) return tell("failed", "The upload stands still at: " + (line || "no answer"));
     return tell("step", line ? line.slice(0, 80) : "Waiting for the upload");
   }
-  if (/error|fail|blocked|rejected|removed|strike|(cannot|can.t) be (published|seen|viewed|played|uploaded)/i.test(line) && !/no issues/i.test(line)) {
+  if (hopeless(line)) {
     return tell("failed", "Not published, Studio says: " + line.slice(0, 160));
   }
   // A claim says that somebody else owns a piece of the sound or the picture. The video goes out, the claim is noted.
-  const claimed = /copyright|restrict|claim|issues? found/i.test(line) && !/no issues/i.test(line);
+  const claimed = /copyright|restrict|claim|blocked|issues? found/i.test(line) && !/no issues/i.test(line);
   if (claimed && !job.claimed) (job.claimed = true), app.postMessage({ note: line.slice(0, 160) });
   if (!claimed && !/no issues|checks complete/i.test(line) && go("checks") < 1200000) return tell("step", line.slice(0, 80));
   const done = p.id("done-button");
@@ -162,6 +168,11 @@ address = (href) => href.replace(/.*\/video\/([\w-]{11}).*/, "https://www.youtub
 const outside = async (r) => {
   if (/^(draft|private|scheduled|unlisted|blocked)$/.test(r.state) || !/youtube\.com$/.test(location.hostname)) return r.state;
   const x = await fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(r.found), { credentials: "omit" });
+  // A claimed one is looked at once as a visitor of this country would see it.
+  if (claim && x.ok) {
+    const t = await fetch(r.found + "&hl=en", { credentials: "omit" }).then((p) => p.text(), () => "");
+    away = /"status":"(UNPLAYABLE|ERROR)"/.test(t) && /(not (made this video )?available|blocked).{0,60}(your|this) country/i.test(t);
+  }
   // No embedding is no secret: then the word in the channel's own list counts.
   return x.ok ? "live" : r.state === "live" && (x.status === 404 || x.status === 400) ? "review" : r.state;
 };

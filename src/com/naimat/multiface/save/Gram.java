@@ -35,11 +35,17 @@ final class Gram {
   private int fails;
   private String error = "";
   private long at;
+  /** Files on their way: the nightly backup and the reports of the week. They lie here until Telegram has them. */
+  private final java.io.File parcels;
+  private long later;
+  private int missed;
+  private boolean old;
 
   Gram(Pilot pilot, Wire wire) {
     this.pilot = pilot;
     this.wire = wire;
     me = this;
+    parcels = new java.io.File(pilot.app.getFilesDir(), "parcels");
     try {
       JSONArray a = new JSONArray(wire.has("line") ? wire.get("line") : "[]");
       for (int i = 0; i < a.length(); i++) line.add(a.optString(i));
@@ -73,6 +79,101 @@ final class Gram {
     if (on("gramDone")) say("✅ " + office + ", " + site + "\n" + title + (more.isEmpty() ? "" : "\n" + more) + (link.isEmpty() ? "" : "\n" + link));
   }
 
+  // --------------------------------------------------------------- the files
+
+  /** A group is no place for a file with sign-ins, even a locked one. */
+  boolean own() {
+    return wire.has("bot") && wire.has("chat") && !wire.get("chat").startsWith("-");
+  }
+
+  /** Lays a file down for the next moment with a connection. An older backup gives way to the newer one. */
+  void parcel(String name, byte[] b, String words) throws IOException {
+    parcels.mkdirs();
+    if (name.endsWith(".mfb")) for (java.io.File f : waiting()) if (f.getName().endsWith(".mfb")) drop(f);
+    java.io.File f = new java.io.File(parcels, System.currentTimeMillis() + "_" + name);
+    java.nio.file.Files.write(new java.io.File(f.getPath() + ".words").toPath(), words.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    java.io.File part = new java.io.File(f.getPath() + ".part");
+    java.nio.file.Files.write(part.toPath(), b);
+    if (!part.renameTo(f)) throw new IOException("Not kept");
+    main.post(() -> {
+      later = 0;
+      missed = 0;
+    });
+  }
+
+  private List<java.io.File> waiting() {
+    List<java.io.File> out = new ArrayList<>();
+    java.io.File[] all = parcels.listFiles();
+    if (all != null) for (java.io.File f : all) if (!f.getName().matches(".*\\.(words|part)")) out.add(f);
+    out.sort(java.util.Comparator.comparing(java.io.File::getName));
+    return out;
+  }
+
+  private static void drop(java.io.File f) {
+    f.delete();
+    new java.io.File(f.getPath() + ".words").delete();
+  }
+
+  /** True when a backup still waits to be sent. */
+  boolean holds() {
+    for (java.io.File f : waiting()) if (f.getName().endsWith(".mfb")) return true;
+    return false;
+  }
+
+  private void ship(long now) {
+    if (busy || now < later || !own()) return;
+    List<java.io.File> all = waiting();
+    if (all.isEmpty()) return;
+    java.io.File f = all.get(0);
+    String name = f.getName().replaceFirst("^\\d+_", "");
+    byte[] b;
+    String words;
+    try {
+      b = java.nio.file.Files.readAllBytes(f.toPath());
+      words = new String(java.nio.file.Files.readAllBytes(new java.io.File(f.getPath() + ".words").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      drop(f);
+      return;
+    }
+    boolean picture = name.endsWith(".png");
+    try {
+      call(picture ? "sendPhoto" : "sendDocument", new JSONObject().put("chat_id", wire.get("chat")).put("caption", words), new Parcel(picture ? "photo" : "document", name, picture ? "image/png" : "application/octet-stream", b), r -> {
+        long then = System.currentTimeMillis();
+        if (r.optBoolean("ok")) {
+          drop(f);
+          missed = 0;
+          at = then;
+          if (!picture) pilot.vaultSent(name);
+        } else {
+          // Never given up: the next try comes later and later, at most every hour.
+          later = then + (Net.check ? 6000 : Math.min(60, 5 << Math.min(4, missed++)) * 60_000L);
+          if (r.optInt("error_code") == 400 && picture) drop(f);
+        }
+      });
+    } catch (JSONException e) {
+      drop(f);
+    }
+  }
+
+  private record Parcel(String field, String name, String type, byte[] bytes) {}
+
+  /** What still needs a hand is said again every hour, until it is done. */
+  private void nag(long now) {
+    android.content.SharedPreferences p = pilot.app.getSharedPreferences("copy", 0);
+    List<String> open = pilot.needs(now);
+    long was = p.getLong("nagAt", 0);
+    if (open.isEmpty() || was == 0) {
+      if (now - was > 60_000) p.edit().putLong("nagAt", now).apply();
+      return;
+    }
+    if (now - was < (Net.check ? 45_000 : 3600_000L) || !on("gramBad")) return;
+    p.edit().putLong("nagAt", now).apply();
+    StringBuilder t = new StringBuilder("⏰ ").append(open.size() == 1 ? "1 thing still needs you" : open.size() + " things still need you").append(":");
+    for (int i = 0; i < open.size() && i < 12; i++) t.append("\n• ").append(open.get(i));
+    if (open.size() > 12) t.append("\nand ").append(open.size() - 12).append(" more");
+    say(t.append("\nEverything else goes on.").toString());
+  }
+
   private void say(String text) {
     line.add(text.length() > 900 ? text.substring(0, 900) : text);
     while (line.size() > MOST) line.remove(0);
@@ -86,7 +187,12 @@ final class Gram {
   void step(long now) {
     if (!wire.has("bot") || !wire.has("chat")) return;
     evening();
-    if (busy || line.isEmpty() || now < next) return;
+    nag(now);
+    if (busy) return;
+    if (line.isEmpty() || now < next) {
+      ship(now);
+      return;
+    }
     // Several at once go in one message: Telegram slows down whoever sends too many.
     StringBuilder all = new StringBuilder();
     int n = 0;
@@ -119,6 +225,10 @@ final class Gram {
   // --------------------------------------------------------------- the ways
 
   private void call(String method, JSONObject body, Consumer<JSONObject> then) {
+    call(method, body, null, then);
+  }
+
+  private void call(String method, JSONObject body, Parcel file, Consumer<JSONObject> then) {
     busy = true;
     String token = wire.get("bot"), sheet = wire.get("sheet");
     Proxy door = wire.has("door") ? Proxy.read(wire.get("door")) : null;
@@ -131,22 +241,27 @@ final class Gram {
       JSONObject got = null;
       String good = "";
       String wrong = "";
+      boolean stale = false;
       for (String w : ways) {
         Bridge b = null;
         try {
           Wire.Answer a;
           String url = base + "/bot" + token + "/" + method;
           if (w.equals("sheet")) {
-            a = Wire.post(sheet, new JSONObject().put("gram", new JSONObject().put("token", token).put("method", method).put("body", body)).toString(), 0, 20_000);
+            JSONObject g = new JSONObject().put("token", token).put("method", method).put("body", body);
+            if (file != null) g.put("file", new JSONObject().put("field", file.field()).put("name", file.name()).put("type", file.type()).put("data", android.util.Base64.encodeToString(file.bytes(), android.util.Base64.NO_WRAP)));
+            a = Wire.post(sheet, new JSONObject().put("gram", g).toString(), 0, 20_000);
             JSONObject o = new JSONObject(a.text());
             if (!o.has("gram")) {
+              stale |= file != null;
               wrong = o.optString("error").contains("permission") || o.optString("error").contains("UrlFetchApp") ? "The script of the Sheet is not allowed to send yet. Run \"allow\" there once." : "The script of the Sheet is an old one. Paste the new one.";
               continue;
             }
             got = new JSONObject(o.getString("gram"));
           } else {
             if (w.equals("door")) b = new Bridge(door);
-            a = Wire.post(url, body.toString(), b == null ? 0 : b.port(), 9_000);
+            int port = b == null ? 0 : b.port();
+            a = file == null ? Wire.post(url, body.toString(), port, 9_000) : Wire.form(url, body, file.field(), file.name(), file.type(), file.bytes(), port);
             got = new JSONObject(a.text());
           }
           good = w;
@@ -158,10 +273,12 @@ final class Gram {
         }
       }
       JSONObject r = got == null ? new JSONObject() : got;
+      boolean aged = stale && got == null;
       String w = good, bad = got == null ? wrong : got.optBoolean("ok") ? "" : got.optInt("error_code") == 401 || got.optInt("error_code") == 404 ? "This token is not right. Copy it once more from BotFather." : got.optInt("error_code") == 403 ? "The bot was blocked in Telegram. Press Start there again." : "Telegram says: " + got.optString("description");
       main.post(() -> {
         busy = false;
         if (!w.isEmpty()) way = w;
+        if (file != null) old = aged;
         error = bad;
         then.accept(r);
         pilot.changed();
@@ -198,7 +315,7 @@ final class Gram {
           return;
         }
         try {
-          call("sendMessage", new JSONObject().put("chat_id", wire.get("chat")).put("text", "MultiFace is connected. Confirmed posts, problems and the day's summary come here."), r -> answer(then, r.optBoolean("ok"), error, bot));
+          call("sendMessage", new JSONObject().put("chat_id", wire.get("chat")).put("text", "MultiFace is connected. Confirmed posts, problems, the day's summary and the locked backup come here."), r -> answer(then, r.optBoolean("ok"), error, bot));
         } catch (JSONException e) {
           answer(then, false, "That did not work.", bot);
         }
@@ -226,6 +343,6 @@ final class Gram {
   }
 
   JSONObject view() throws JSONException {
-    return new JSONObject().put("on", wire.has("bot")).put("bot", wire.get("botName")).put("chat", wire.has("chat")).put("name", wire.get("chatName")).put("door", wire.has("door")).put("way", way).put("at", at).put("error", error).put("wait", line.size());
+    return new JSONObject().put("on", wire.has("bot")).put("bot", wire.get("botName")).put("chat", wire.has("chat")).put("name", wire.get("chatName")).put("door", wire.has("door")).put("way", way).put("at", at).put("error", error).put("wait", line.size()).put("own", own()).put("files", waiting().size()).put("old", old);
   }
 }

@@ -125,6 +125,7 @@ final class Visit {
       case "posts" -> "looking whether the post is there";
       case "talk" -> "reading the comments";
       case "reply" -> "sending the answers";
+      case "heart" -> "giving hearts";
       default -> "fetching new files";
     }, new Stage.Owner() {
       @Override

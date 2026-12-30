@@ -40,6 +40,8 @@ final class Vault {
   private static final byte[] MARK = "MULTIFACE3".getBytes(StandardCharsets.US_ASCII);
   private static final int ROUNDS = 310_000;
   static final int KEEP = 7;
+  /** What a fresh phone takes over as it is. */
+  static final String[] WHOLE = {"posts", "sends", "sendNo", "log", "places", "top", "pace", "prints", "takes", "madeAt", "made", "stopped"};
 
   private Vault() {}
 
@@ -104,7 +106,7 @@ final class Vault {
     List<JSONObject> offices = new ArrayList<>();
     try {
       all = e.pilot.copy();
-      all.put("rooms", rooms).put("testers", e.testers.all()).put("words", words(e));
+      all.put("rooms", rooms).put("testers", e.testers.all()).put("words", words(e)).put("full", full(e));
       for (JSONObject o : e.pilot.offices()) if (e.pilot.rounds.room(o) != null) offices.add(o);
     } catch (JSONException x) {
       then.accept(null);
@@ -113,10 +115,49 @@ final class Vault {
     next(e, offices.iterator(), rooms, () -> then.accept(all));
   }
 
+  /** The rest of what this phone knows: the history, the comments, the keys and the ties to the Sheet and Telegram. */
+  private static JSONObject full(Engine e) throws JSONException {
+    JSONObject now = e.store.copy(), data = new JSONObject(), ties = new JSONObject(), channels = new JSONObject();
+    for (String k : WHOLE) if (now.has(k)) data.put(k, now.get(k));
+    JSONArray keys = new JSONArray(), named = now.optJSONArray("keys");
+    String[] open = e.store.keys();
+    for (int i = 0; i < open.length; i++) if (!open[i].isEmpty()) keys.put(new JSONObject().put("name", named.getJSONObject(i).optString("name")).put("key", open[i]));
+    for (String k : e.pilot.wire.names()) if (!k.equals("line")) ties.put(k, e.pilot.wire.get(k));
+    android.content.SharedPreferences web = e.app.getSharedPreferences("web", 0);
+    for (JSONObject o : e.pilot.offices()) if (!web.getString("channel" + o.optString("id"), "").isEmpty()) channels.put(o.optString("id"), web.getString("channel" + o.optString("id"), ""));
+    return new JSONObject().put("data", data).put("keys", keys).put("ties", ties).put("channels", channels).put("talk", new JSONObject(e.pilot.talk.copy())).put("no", e.app.getSharedPreferences("copy", 0).getInt("vaultNo", 0));
+  }
+
+  /** Puts it back, sealed anew with this phone's own key. Only a phone without offices takes it. */
+  private static void fill(Engine e, JSONObject full) {
+    JSONArray keys = full.optJSONArray("keys");
+    for (int i = 0; keys != null && i < keys.length(); i++) {
+      JSONObject k = keys.optJSONObject(i);
+      try {
+        if (k != null && k.optString("key").length() > 7) e.store.addKey(k.optString("name"), k.optString("key"));
+      } catch (Exception x) {
+        android.util.Log.w("MultiFaceSave", "key", x);
+      }
+    }
+    JSONObject ties = full.optJSONObject("ties"), channels = full.optJSONObject("channels");
+    for (Iterator<String> i = ties == null ? java.util.Collections.emptyIterator() : ties.keys(); i.hasNext(); ) {
+      String k = i.next();
+      if (k.matches("sheet|bot|botName|chat|chatName|door|day|week") && !e.pilot.wire.has(k)) e.pilot.wire.put(k, ties.optString(k));
+    }
+    android.content.SharedPreferences.Editor web = e.app.getSharedPreferences("web", 0).edit();
+    for (Iterator<String> i = channels == null ? java.util.Collections.emptyIterator() : channels.keys(); i.hasNext(); ) {
+      String k = i.next();
+      if (k.matches("\\w{1,40}") && channels.optString(k).matches("[\\w-]{10,40}")) web.putString("channel" + k, channels.optString(k));
+    }
+    web.commit();
+    if (full.optJSONObject("talk") != null) e.pilot.talk.take(full.optJSONObject("talk").toString());
+    e.app.getSharedPreferences("copy", 0).edit().putInt("vaultNo", Math.max(full.optInt("no"), e.app.getSharedPreferences("copy", 0).getInt("vaultNo", 0))).commit();
+  }
+
   /** The titles and captions that a member or Groq wrote for videos that still wait. */
   private static JSONArray words(Engine e) throws JSONException {
     JSONArray out = new JSONArray();
-    for (JSONObject x : e.pilot.entries()) out.put(new JSONObject().put("post", x.optString("post")).put("titles", x.optJSONArray("titles")).put("description", x.optString("description")).put("hashtags", x.optJSONArray("hashtags")).put("own", x.optBoolean("own")));
+    for (JSONObject x : e.pilot.entries()) out.put(new JSONObject().put("post", x.optString("post")).put("titles", x.optJSONArray("titles")).put("description", x.optString("description")).put("hashtags", x.optJSONArray("hashtags")).put("own", x.optBoolean("own")).put("ai", x.optString("ai")));
     return out;
   }
 
@@ -139,9 +180,21 @@ final class Vault {
   }
 
   /** Puts the proxies and the sign-ins of a file back into the offices that came with it. */
-  static void refill(Engine e, JSONObject all) throws JSONException {
+  static void refill(Engine e, JSONObject all, boolean fresh) throws JSONException {
     JSONObject rooms = all.optJSONObject("rooms");
     if (rooms == null) return;
+    JSONArray words = all.optJSONArray("words");
+    e.store.edit(d -> {
+      for (int i = 0; words != null && i < words.length(); i++) {
+        JSONObject w = words.getJSONObject(i);
+        if (w.optString("post").matches("[\\w:.-]+") && !w.optString("post").startsWith("phone:")) Store.map(d, "words").put(w.optString("post"), w);
+      }
+    });
+    // They were on the old phone; here they have to be fetched once more.
+    java.util.Map<String, Register.Mark> open = new java.util.HashMap<>();
+    for (int i = 0; fresh && words != null && i < words.length(); i++) if (e.store.register.has(words.getJSONObject(i).optString("post"))) open.put(words.getJSONObject(i).optString("post"), new Register.Mark(Register.OPEN, System.currentTimeMillis()));
+    e.store.register.putAll(open);
+    if (fresh && all.optJSONObject("full") != null) fill(e, all.getJSONObject("full"));
     for (JSONObject o : e.pilot.offices()) {
       JSONObject r = rooms.optJSONObject(o.optString("id"));
       JSONObject room = o.optJSONObject("room");
@@ -169,8 +222,7 @@ final class Vault {
   // --------------------------------------------------------------- the files
 
   /** One more file in Downloads/MultiFace; the last seven nights stay. */
-  static long write(Context c, byte[] b) throws IOException {
-    String name = "MultiFace-" + new java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.ENGLISH).format(new java.util.Date()) + ".mfb";
+  static long write(Context c, String name, byte[] b) throws IOException {
     ContentValues v = new ContentValues();
     v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
     v.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");

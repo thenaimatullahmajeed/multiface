@@ -89,7 +89,7 @@ final class Feed {
         JSONObject x = got.get(i);
         JSONObject o = old.get(x.optString("p"));
         x.put("at", o == null ? now - i * 60_000L : o.optLong("at"));
-        if (o != null && o.has("f")) x.put("f", o.optInt("f"));
+        if (o != null && o.has("f")) x.put("f", o.optInt("f")).put("fa", o.optLong("fa"));
         if (o != null && x.optString("text").isEmpty()) x.put("text", o.optString("text"));
         list.add(x);
       }
@@ -364,7 +364,7 @@ final class Feed {
       try {
         for (int i = 0; i < a.length(); i++) {
           JSONObject x = a.getJSONObject(i);
-          if (x.optString("p").equals(post) && !site) x.put("f", hopeless ? 9 : x.optInt("f") + 1);
+          if (x.optString("p").equals(post) && !site) x.put("f", hopeless ? 9 : Math.min(8, x.optInt("f") + 1)).put("fa", System.currentTimeMillis());
         }
       } catch (JSONException e) {
         // A number always goes in.

@@ -52,10 +52,32 @@ final class Wire {
     }
   }
 
+  /** The names of everything that is kept here; for the locked backup alone. */
+  java.util.Set<String> names() {
+    return new java.util.TreeSet<>(ties.getAll().keySet());
+  }
+
   /** Sends JSON and reads the answer; Google answers from another address, to which it leads. `door` is the port of a proxy, or 0. */
   static Answer post(String address, String json, int door, int wait) throws IOException {
+    return post(address, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8), door, wait);
+  }
+
+  /** One file with some words, as a page's own form would send it. */
+  static Answer form(String address, org.json.JSONObject words, String field, String name, String type, byte[] file, int door) throws IOException {
+    String cut = "mf" + Long.toString(System.nanoTime(), 36);
+    ByteArrayOutputStream b = new ByteArrayOutputStream();
+    for (java.util.Iterator<String> i = words.keys(); i.hasNext(); ) {
+      String k = i.next();
+      b.write(("--" + cut + "\r\nContent-Disposition: form-data; name=\"" + k + "\"\r\n\r\n" + words.optString(k) + "\r\n").getBytes(StandardCharsets.UTF_8));
+    }
+    b.write(("--" + cut + "\r\nContent-Disposition: form-data; name=\"" + field + "\"; filename=\"" + name + "\"\r\nContent-Type: " + type + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+    b.write(file);
+    b.write(("\r\n--" + cut + "--\r\n").getBytes(StandardCharsets.UTF_8));
+    return post(address, "multipart/form-data; boundary=" + cut, b.toByteArray(), door, 15_000);
+  }
+
+  private static Answer post(String address, String type, byte[] body, int door, int wait) throws IOException {
     URL url = new URL(address);
-    byte[] body = json.getBytes(StandardCharsets.UTF_8);
     for (int hop = 0; hop < 6; hop++) {
       HttpURLConnection c = (HttpURLConnection) (door == 0 ? url.openConnection() : url.openConnection(new java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress.createUnresolved("127.0.0.1", door))));
       try {
@@ -65,7 +87,7 @@ final class Wire {
         if (hop == 0) {
           c.setRequestMethod("POST");
           c.setDoOutput(true);
-          c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+          c.setRequestProperty("Content-Type", type);
           c.setFixedLengthStreamingMode(body.length);
           c.getOutputStream().write(body);
         }

@@ -23,6 +23,10 @@ import org.json.JSONObject;
 final class Talk {
   private static final long HOUR = 3600_000L;
   static final Pattern SPAM = Pattern.compile("(?i)https?://|\\bwww\\.|t\\.me/|\\b(?:whats ?app|telegram|crypto|bitcoin|forex|onlyfans|promote (?:it|this)? ?on|dm (?:me|us)|check my|sub4sub|follow back|follow me|earn \\$|investment)\\b|(.)\\1{14,}");
+  /** Words and signs that nobody wants a heart on; rather one heart too few than one on an insult. */
+  static final Pattern BAD = Pattern.compile("(?iu)\\b(?:hate|hated|stupid|ugly|idiots?|dumb|trash|garbage|fake|scam(?:mer)?|fraud|shame(?:ful)?|disgusting|worst|kill|die|dead|fuck\\w*|shit\\w*|bitch\\w*|ass(?:hole)?|sucks?|cringe|gross|liar|lies|loser|racist|nazi|whore|slut|sexy|nudes?|boobs?|horny|stolen|steal|thief|unfollow|boring|awful|terrible|hässlich|dumm|scheiß\\w*|scheiss\\w*|hass\\w*|betrug|betrüger|eklig|peinlich|schrott|müll|idiota|mierda|puta|odio|estafa|asco|feo|fea|basura|horrible|merde|nul|moche|haine|arnaque|honte|kutt[ae]|haram\\w*|bakwas|ghatiya|bewakoof|jhoot\\w*)\\b|[🤮💩🖕😡🤬👎🤢😠]");
+  /** At most so many hearts for one account in a day, and in one visit. */
+  private static final int HEARTS = 30, AT_ONCE = 6;
   private static final Map<String, String> PAGE = Map.of("yt", "/comments/inbox", "fb", "/professional_dashboard/comments_manager/", "tt", "/tiktokstudio/comment");
   private final Pilot pilot;
   private final Store store;
@@ -91,6 +95,7 @@ final class Talk {
     JSONObject at = map(data, "at");
     JSONObject soon = map(data, "soon");
     for (JSONObject o : pilot.offices()) {
+      if (o.optBoolean("paused")) continue;
       for (String to : Sites.ALL) {
         String k = o.optString("id") + "|" + to;
         if (!reads(o, to) || pilot.errands.has(o.optString("id"), to, "talk")) continue;
@@ -169,11 +174,63 @@ final class Talk {
       list.add(n);
       fresh++;
     }
+    if (ok) hearts(office, to, list, now);
     list.sort((a, b) -> Long.compare(b.optLong("at"), a.optLong("at")));
     list.removeIf(c -> now - c.optLong("read", c.optLong("at")) > 30 * Plan.DAY);
     put(data, "all", new JSONArray(list.subList(0, Math.min(1500, list.size()))));
     save();
     if (fresh > 0) pilot.changed();
+  }
+
+  // -------------------------------------------------------------- the hearts
+
+  private boolean loves() {
+    return !store.setting("hearts").equals("0");
+  }
+
+  static boolean good(JSONObject c) {
+    return !c.optBoolean("spam") && !BAD.matcher(c.optString("text")).find();
+  }
+
+  /** Good comments get a heart, a few at a time and never more than a person would give in a day. */
+  private void hearts(String office, String to, List<JSONObject> list, long now) {
+    JSONObject rest = map(data, "restHearts");
+    String k = office + "|" + to;
+    if (!loves() || rest.optLong(k) > now || pilot.errands.has(office, to, "heart")) return;
+    int did = 0;
+    JSONArray part = new JSONArray();
+    for (JSONObject c : list) {
+      if (!c.optString("office").equals(office) || !c.optString("to").equals(to)) continue;
+      if (now - c.optLong("heartAt") < Plan.DAY) did++;
+      else if (c.optInt("heart") == 0 && c.optInt("noHeart") < 2 && c.optLong("read") == now && !c.optString("state").equals("gone") && good(c) && part.length() < AT_ONCE) {
+        JSONObject x = new JSONObject();
+        put(x, "id", c.optString("id"), "who", c.optString("who"), "text", c.optString("text"));
+        part.put(x);
+      }
+    }
+    if (part.length() == 0 || did >= HEARTS) return;
+    JSONObject data = new JSONObject();
+    put(data, "list", part);
+    int[] missed = {0};
+    Errands.Errand e = pilot.errands.add(office, to, "heart", data, false, r -> {
+      // Where no heart could be given at all, nobody presses around on that page until tomorrow.
+      if (missed[0] >= part.length() || !r.optString("state").equals("ok")) {
+        put(map(this.data, "restHearts"), k, System.currentTimeMillis() + Plan.DAY);
+        save();
+      }
+    }, PAGE.get(to));
+    if (e == null) return;
+    e.most = 6 * 60_000L;
+    e.one = r -> {
+      JSONObject c = by(r.optString("id"));
+      if (c == null) return;
+      if (r.optBoolean("heart")) put(c, "heart", 1, "heartAt", System.currentTimeMillis());
+      else {
+        missed[0]++;
+        put(c, "noHeart", c.optInt("noHeart") + 1);
+      }
+      save();
+    };
   }
 
   // -------------------------------------------------------------- the answer
@@ -209,7 +266,7 @@ final class Talk {
       }
       put(c, "state", "queued", "reply", said, "why", "");
       JSONObject x = new JSONObject();
-      put(x, "id", c.optString("id"), "who", c.optString("who"), "text", c.optString("text"), "reply", said);
+      put(x, "id", c.optString("id"), "who", c.optString("who"), "text", c.optString("text"), "reply", said, "heart", loves() && c.optInt("heart") == 0 && !c.optBoolean("spam"));
       by.computeIfAbsent(c.optString("office") + "|" + c.optString("to"), k -> new JSONArray()).put(x);
     }
     save();
@@ -252,6 +309,7 @@ final class Talk {
     JSONObject c = by(id);
     if (c == null) return;
     long now = System.currentTimeMillis();
+    if (r.optBoolean("heart")) put(c, "heart", 1, "heartAt", now);
     if (r.optBoolean("sent")) put(c, "state", "done", "sent", now, "why", "");
     else if (!r.optBoolean("sure")) put(c, "state", "look", "sent", now, "why", r.optString("why"));
     else put(c, "state", "failed", "why", r.optString("why"));
@@ -303,8 +361,9 @@ final class Talk {
     long last = 0;
     JSONObject at = map(data, "at");
     for (java.util.Iterator<String> i = at.keys(); i.hasNext(); ) last = Math.max(last, at.optLong(i.next()));
-    int reading = pilot.errands.waiting();
-    return new JSONObject().put("open", open()).put("at", last).put("reading", reading).put("office", pilot.errands.now == null ? "" : pilot.errands.now.office).put("kind", pilot.errands.now == null ? "" : pilot.errands.now.kind);
+    int reading = pilot.errands.waiting(), hearts = 0;
+    for (JSONObject c : all()) if (Plan.day(c.optLong("heartAt")) == Plan.day(System.currentTimeMillis())) hearts++;
+    return new JSONObject().put("open", open()).put("hearts", hearts).put("at", last).put("reading", reading).put("office", pilot.errands.now == null ? "" : pilot.errands.now.office).put("kind", pilot.errands.now == null ? "" : pilot.errands.now.kind);
   }
 
   String list() {
@@ -313,6 +372,21 @@ final class Talk {
     JSONObject r = new JSONObject();
     put(r, "all", out, "said", map(data, "said"), "at", map(data, "at"));
     return r.toString();
+  }
+
+  /** For the locked backup, and back from it. */
+  String copy() {
+    return data.toString();
+  }
+
+  void take(String text) {
+    try {
+      data = new JSONObject(text);
+      for (JSONObject c : all()) if (c.optString("state").matches("sending|queued")) put(c, "state", "look", "why", "The phone was changed while it was sent");
+      save();
+    } catch (JSONException e) {
+      android.util.Log.w("MultiFaceSave", "talk", e);
+    }
   }
 
   void forget(String office) {

@@ -19,7 +19,7 @@ import org.json.JSONObject;
  * memory back as soon as nothing runs and nobody looks at a page.
  */
 public final class Web extends Service {
-  static final int POST = 1, STOP = 2, LOOK = 3, COOKIES = 4, PUT = 5, WIPE = 6, HELLO = 7, VISIT = 8;
+  static final int POST = 1, STOP = 2, LOOK = 3, COOKIES = 4, PUT = 5, WIPE = 6, HELLO = 7, VISIT = 8, PEEK = 9;
   private static final long IDLE = 2 * 60_000;
   static Web me;
   /** The office that a person has open, "" when none. */
@@ -84,6 +84,10 @@ public final class Web extends Service {
       case PUT -> {
         rest();
         rooms.ready(() -> rooms.ask("put", x -> signed(), Rooms.jar(office), b.getString("text")));
+      }
+      case PEEK -> {
+        // One small picture of every page at work; nothing is drawn when nobody asks.
+        for (Stage s : new ArrayList<>(Stage.all)) s.shoot(this, () -> tell("peeked", s.office));
       }
       case WIPE -> {
         rest();

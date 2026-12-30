@@ -253,6 +253,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
           return new WebResourceResponse("image/jpeg", null, new FileInputStream(f));
         }
         if (path.startsWith("/pic/")) return picture(path.substring(5));
+        if (path.matches("/live/\\w+")) return new WebResourceResponse("image/jpeg", null, new FileInputStream(Stage.shot(this, path.substring(6))));
         if (path.startsWith("/face/")) return new WebResourceResponse("image/jpeg", null, new FileInputStream(engine.feed.face(path.substring(6))));
         if (path.startsWith("/app/")) return face(path.substring(5));
         if (path.equals("/index.html")) return asset("index.html", "text/html");
@@ -404,10 +405,11 @@ public final class MainActivity extends Activity implements Engine.Screen {
   private byte[] file;
 
   private void taken(String text) {
+    boolean fresh = engine.pilot.offices().isEmpty();
     String wrong = text == null ? "This file could not be read." : engine.pilot.restore(text);
     if (wrong.isEmpty() && file != null && Vault.locked(file)) {
       try {
-        Vault.refill(engine, new JSONObject(text));
+        Vault.refill(engine, new JSONObject(text), fresh);
       } catch (JSONException e) {
         wrong = "This file could not be read.";
       }
@@ -789,6 +791,29 @@ public final class MainActivity extends Activity implements Engine.Screen {
       act(() -> engine.pilot.rounds.watch(MainActivity.this, office));
     }
 
+    /** A video that a site refused or that is not wanted: only a member leaves it out. */
+    @JavascriptInterface
+    public void skip(int no) {
+      pilot(() -> engine.pilot.posts.skip(no));
+    }
+
+    /** A video goes once more now, whatever it waits for. */
+    @JavascriptInterface
+    public void retryPost(String post, String office, String to) {
+      pilot(() -> engine.pilot.retry(post, office, to));
+    }
+
+    @JavascriptInterface
+    public void window(boolean went) {
+      pilot(() -> engine.pilot.window(went));
+    }
+
+    /** The small live pictures: they are made only while their page is open. */
+    @JavascriptInterface
+    public void peek() {
+      act(() -> engine.pilot.rounds.peek());
+    }
+
     /** Is this post there now? */
     @JavascriptInterface
     public void again(int no) {
@@ -945,7 +970,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
     public String vault() {
       try {
         android.content.SharedPreferences p = getSharedPreferences("copy", 0);
-        return new JSONObject().put("at", p.getLong("vaultAt", 0)).put("size", p.getLong("vaultSize", 0)).put("set", engine.pilot.vaulted()).put("posts", engine.store.register.count(Register.SHARED)).toString();
+        return new JSONObject().put("at", p.getLong("vaultAt", 0)).put("size", p.getLong("vaultSize", 0)).put("set", engine.pilot.vaulted()).put("no", p.getInt("vaultNo", 0)).put("sentAt", p.getLong("sentAt", 0)).put("sentName", p.getString("sentName", "")).put("waits", engine.pilot.gram.holds()).put("own", engine.pilot.gram.own()).put("posts", engine.store.register.count(Register.SHARED)).toString();
       } catch (JSONException e) {
         return "{}";
       }
@@ -983,8 +1008,13 @@ public final class MainActivity extends Activity implements Engine.Screen {
                       String got = text;
                       main.post(
                           () -> {
-                            if (got.isEmpty()) run("password('wrong')");
-                            else taken(got);
+                            if (got.isEmpty()) {
+                              run("password('wrong')");
+                              return;
+                            }
+                            // The daily backup goes on here with the same password.
+                            if (!engine.pilot.vaulted()) engine.pilot.vaultKey(password);
+                            taken(got);
                           });
                     })
                 .start();
@@ -1398,7 +1428,10 @@ public final class MainActivity extends Activity implements Engine.Screen {
     public void set(String name, String value) {
       act(
           () -> {
-            edit(d -> Store.map(d, "settings").put(name, value));
+            edit(d -> {
+              Store.map(d, "settings").put(name, value);
+              if (name.equals("autopilot") && value.equals("1")) d.put("onAt", System.currentTimeMillis());
+            });
             if (Poster.me != null) Poster.me.awake();
             WorkService.show(MainActivity.this);
             engine.pilot.tick();

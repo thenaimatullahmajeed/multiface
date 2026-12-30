@@ -156,7 +156,8 @@ let POST = /\/(video|reel|reels|shorts|posts|videos|photo)\//;
 /** Words with which a site marks a post in its own list, each in the languages of the clients. */
 const MARKS = [
   ["draft", /^(draft|entwurf|borrador|brouillon|rascunho|bozza|concept|taslak|下書き|черновик|مسودة|مسوّدة|ڈرافٹ|ड्राफ़्ट)$/i],
-  ["blocked", /^(blocked( worldwide| everywhere)?|removed|rejected|(weltweit )?blockiert|gesperrt|bloqueado|bloquée?|bloccato|geblokkeerd|engellendi|taken down)$/i],
+  // "Blocked" alone may mean one country; only what nobody can see counts as blocked.
+  ["blocked", /^(blocked (worldwide|everywhere|in all .{3,20})|removed|rejected|weltweit (blockiert|gesperrt)|taken down)$/i],
   ["private", /^(friends|private|privat|privado|privée?|privato|privé|gizli|非公開|only (you|me)|nur (du|ich)|solo (tú|yo)|доступ ограничен|خاص|نجی|निजी)$/i],
   ["unlisted", /^(unlisted|nicht gelistet|oculto|no listado|non répertoriée?|não listado|non in elenco|verborgen|liste dışı|限定公開|доступ по ссылке|غير مدرج)$/i],
   ["scheduled", /^(scheduled|geplant|programado|programada|programmée?|agendado|programmato|gepland|planlandı|予約投稿|公開予約|запланировано|مجدول)$/i],
@@ -164,6 +165,8 @@ const MARKS = [
   ["live", /^(public|öffentlich|público|publique?|pubblico|openbaar|herkese açık|公開|everyone|jeder|alle|todos|tout le monde|tutti|открытый доступ|عام|علني|عوامی|सार्वजनिक|published|veröffentlicht|publicado|publiée?)$/i],
 ];
 let claim = false;
+/** The site says that its own country cannot see it. */
+let away = false;
 /** What the row around this element says about its post, "" when it says nothing known. */
 function mark(e) {
   let seen = "";
@@ -174,7 +177,7 @@ function mark(e) {
     for (const x of [...deep(up)]) {
       if (x.children.length > 2 || !shown(x)) continue;
       const t = words(x);
-      if (/^(copyright|copyright claim|urheberrecht|derechos de autor|droits d.auteur|著作権)$/i.test(t)) claim = true;
+      if (/^(copyright|copyright claim|(partially )?blocked( in (some|\d+) .{3,24})?|blockiert|gesperrt|bloqueado|bloquée?|bloccato|urheberrecht|derechos de autor|droits d.auteur|著作権)$/i.test(t)) claim = true;
       const m = t && t.length < 40 && MARKS.find(([, re]) => re.test(t));
       // A draft or a private one is never drowned by another word in its row.
       if (m && (!seen || seen === "live")) seen = m[0];
@@ -249,6 +252,18 @@ function offers(node, b) {
   return out.slice(0, 4);
 }
 
+const LIKE = /^(heart|like|love|gefällt mir|herz.*|me gusta|j.aime|curtir|amei|mi piace|vind ik leuk|beğen|いいね|нравится|أعجبني|لائک|पसंद करें|suka|lubię to)$/i;
+const LIKED = /^(unlike|liked|hearted|remove (heart|like|love)|undo (heart|like)|(remove|undo) .{0,12}heart|gefällt mir nicht mehr|ya no me gusta|je n.aime plus|descurtir|non mi piace più)$/i;
+/** The heart of a comment: the site's own small button beside Reply. "" when it has one already, null when there is none. */
+function heart(node) {
+  const all = [...deep(node), ...(node.openOrClosedShadowRoot ? deep(node.openOrClosedShadowRoot) : [])].filter((e) => (/button/.test(e.localName) || /^(button|radio|switch|checkbox)$/.test(e.getAttribute("role") || "")) && shown(e) && !off(e));
+  const b = all.find((e) => /creator-?heart/i.test(e.id + " " + e.className)) || all.find((e) => LIKED.test(said(e))) || all.find((e) => LIKE.test(said(e)));
+  if (!b) return null;
+  return b.getAttribute("aria-pressed") === "true" || b.getAttribute("aria-checked") === "true" || LIKED.test(said(b)) || b.hasAttribute("hearted") ? "" : b;
+}
+const alike = (a, b) => a === b || (a.length > 30 && b.length > 30 && a.slice(0, 30) === b.slice(0, 30));
+const same = (x, y) => plain(x.who) === plain(y.who) && alike(plain(x.text), plain(y.text));
+
 const visits = {
   posts() {
     if (job.asking) return;
@@ -259,7 +274,7 @@ const visits = {
       // The row fills itself a moment after the title is there.
       if (!r.state && go("row") < 6000) return;
       job.asking = true;
-      const say = (state) => finish({ link: r.found, n: r.n, stand: state, claim });
+      const say = (state) => finish({ link: r.found, n: r.n, stand: state, claim, away });
       return typeof outside === "function" ? outside(r).then(say, () => say(r.state)) : say(r.state);
     }
     if (still(r.n)) finish({ link: "", n: r.n, stand: r.state });
@@ -281,13 +296,36 @@ const visits = {
     }
     finish({ all: [...got.values()].slice(0, 150) });
   },
+  /** A few hearts, with the pauses of a person. */
+  heart() {
+    const all = (job.all ??= [...job.list]);
+    const next = (v) => (app.postMessage({ one: { id: job.now.id, ...v } }), (job.now = null), (job.wait = Date.now() + 2500 + Math.random() * 5000));
+    if (Date.now() < (job.wait || 0)) return;
+    if (!job.now) {
+      job.now = all.shift();
+      if (!job.now) return finish({ over: true });
+      step = "";
+      job.pressed = job.moved = 0;
+    }
+    const list = threads(), t = list.find((x) => same(x, job.now));
+    if (!t) {
+      if (list.length && go("find") > 3000 && job.moved < 5 && Date.now() - (job.at || 0) > 2500) (job.at = Date.now()), job.moved++, list.at(-1).b.scrollIntoView({ block: "center" });
+      return go("find") > 30000 ? next({ heart: false }) : undefined;
+    }
+    const b = heart(t.node);
+    if (b === "") return next({ heart: true });
+    if (!b) return go("look") > 6000 ? next({ heart: false }) : undefined;
+    // Pressed once and never again; a site that shows no sign of it is not pressed a second time.
+    if (job.pressed) return go("pressed") > 7000 ? next({ heart: false }) : undefined;
+    if (press(b)) (job.pressed = 1), go("pressed");
+  },
   /** Some answers one after the other, each noted as soon as it is out. */
   reply() {
     const all = (job.all ??= job.list ? [...job.list] : [{ who: job.who, text: job.text, reply: job.reply }]);
     if (!job.now) {
       job.now = all.shift();
       if (!job.now) return finish({ over: true });
-      Object.assign(job, { ...job.now, box: null, asked: 0, wrote: 0, sure: false, moved: 0, at: 0 });
+      Object.assign(job, { ...job.now, box: null, asked: 0, wrote: 0, sure: false, moved: 0, at: 0, pressed: 0 });
       step = "";
       tries = 0;
     }
@@ -298,16 +336,22 @@ const visits = {
   },
 };
 function one_(finish) {
-    // A long one may stand there cut.
-    const alike = (a, b) => a === b || (a.length > 30 && b.length > 30 && a.slice(0, 30) === b.slice(0, 30));
-    const match = (x) => plain(x.who) === plain(job.who) && alike(plain(x.text), plain(job.text));
+    const match = (x) => same(x, job);
     if (step === "sent") {
       const box = job.box, left = box && box.isConnected && shown(box) ? plain(box.value ?? words(box)) : "";
-      if (left !== plain(job.reply)) return go("sent") > 2500 ? finish({ sent: true }) : undefined;
+      if (left !== plain(job.reply)) return go("sent") < 2500 ? undefined : job.heart ? go("heart") : finish({ sent: true });
       if (go("sent") > 30000) finish({ sent: false, sure: false, why: "Send was pressed, but the site did not take it" });
       return;
     }
     const t = threads().find(match);
+    if (step === "heart") {
+      // The answer is out; the heart comes on top, and when it does not work nothing is lost.
+      const h = t && heart(t.node);
+      if (h === "") return finish({ sent: true, heart: true });
+      if (go("heart") > 9000) return finish({ sent: true });
+      if (h && !job.pressed && press(h)) job.pressed = 1;
+      return;
+    }
     if (!job.box) {
       if (!t) {
         const all = threads();

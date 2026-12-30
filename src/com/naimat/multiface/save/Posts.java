@@ -18,7 +18,7 @@ final class Posts {
   private static final long[] LOOKS = {2 * MINUTE, 10 * MINUTE, 30 * MINUTE, 3 * 60 * MINUTE, 12 * 60 * MINUTE};
   /** What stands in the way, in words for a member. */
   static final Map<String, String> WORD =
-      Map.of("draft", "is still a draft", "private", "is private", "unlisted", "is unlisted", "scheduled", "is only scheduled", "blocked", "is blocked by the site", "missing", "is not in the list of the account", "unseen", "could not be checked", "failed", "was not posted");
+      Map.of("refused", "was not taken by the site", "draft", "is still a draft", "private", "is private", "unlisted", "is unlisted", "scheduled", "is only scheduled", "blocked", "is blocked by the site", "missing", "is not in the list of the account", "unseen", "could not be checked");
   private final Pilot pilot;
   private final Store store;
 
@@ -43,25 +43,50 @@ final class Posts {
     return Net.check ? 9000L * (looks + 1) : LOOKS[Math.min(looks, LOOKS.length - 1)];
   }
 
-  private static String same(JSONObject p) {
+  static String same(JSONObject p) {
     return p.optString("post") + "|" + p.optString("office") + "|" + p.optString("to");
   }
 
-  /** A post went out, or may have gone out, or was refused. */
+  /** This account has taken a post from the app before, and it was found there. */
+  boolean proved(String office, String to) {
+    for (JSONObject p : all()) if (sure(p) && p.optString("office").equals(office) && p.optString("to").equals(to)) return true;
+    return false;
+  }
+
+  /** The first post of an account is still looked for, or was not found: no second one goes there before. */
+  boolean open(String office, String to) {
+    boolean any = false;
+    for (JSONObject p : all()) {
+      if (!p.optString("office").equals(office) || !p.optString("to").equals(to)) continue;
+      if (sure(p)) return false;
+      any |= !p.optString("stand").matches("|again|refused");
+    }
+    return any;
+  }
+
+  /**
+   * A post went out, or may have gone out, or did not go. The last one is no failure: it keeps
+   * its place and waits for the next try. Only what a site refuses for good needs a member.
+   */
   void add(JSONObject s, JSONObject e, String state, String text) {
     long now = System.currentTimeMillis();
-    boolean failed = !state.matches("shared|look");
+    boolean failed = !state.matches("shared|look"), refused = failed && text.startsWith("Not published") && !text.toLowerCase(java.util.Locale.ROOT).contains("limit");
+    long[] first = {now, 0};
     store.edit(d -> {
       JSONArray list = Store.list(d, "posts");
-      // An earlier try that failed gives way to this one.
+      // An earlier try that did not go gives way to this one; while it waits, the day of the first try stays.
       for (int i = list.length() - 1; i >= 0; i--) {
         JSONObject x = list.optJSONObject(i);
-        if (x != null && x.optString("stand").equals("failed") && same(x).equals(same(s))) list.remove(i);
+        if (x == null || !x.optString("stand").matches("again|refused") || !same(x).equals(same(s))) continue;
+        if (failed) first[0] = Math.min(first[0], x.optLong("at"));
+        first[1] = Math.max(first[1], x.optInt("times"));
+        list.remove(i);
       }
       JSONObject was = by(s.optInt("no"));
       JSONObject p = was == null ? new JSONObject() : was;
-      p.put("no", s.optInt("no")).put("at", now).put("office", s.optString("office")).put("to", s.optString("to")).put("post", s.optString("post")).put("title", s.optString("title"))
-          .put("look", state.equals("look")).put("next", failed ? 0 : now + after(0)).put("pictures", e != null && Pilot.pictures(e)).put("stand", failed ? "failed" : "checking").put("why", failed ? text : "");
+      if (first[1] > 0) p.put("times", first[1]);
+      p.put("no", s.optInt("no")).put("at", first[0]).put("office", s.optString("office")).put("to", s.optString("to")).put("post", s.optString("post")).put("title", s.optString("title"))
+          .put("look", state.equals("look")).put("own", text.startsWith("You ")).put("next", failed ? 0 : now + after(0)).put("pictures", e != null && Pilot.pictures(e)).put("stand", refused ? "refused" : failed ? "again" : "checking").put("why", failed ? text : "");
       if (e != null) p.put("about", (e.optString("about") + "\n" + e.optString("description")).trim());
       if (was == null) list.put(p);
       while (list.length() > 3000) list.remove(0);
@@ -161,7 +186,7 @@ final class Posts {
     boolean there = !link.isEmpty(), bad = WORD.containsKey(stand);
     // Facebook's own list says nothing beside a post that everybody can see.
     boolean live = there && (stand.equals("live") || stand.isEmpty() && to.equals("fb"));
-    boolean late = looks >= 3 || hand;
+    boolean late = looks >= 4 || hand;
     String is = live ? "confirmed" : bad ? (looks >= 2 || hand ? stand : "checking") : stand.equals("review") ? "checking" : !ok ? (tries >= 8 ? "unseen" : "") : !late ? "checking" : read && !there ? "missing" : "unseen";
     if (p.optBoolean("again")) {
       // Held back by the version before because of a claim: it goes out now, unless somebody published it meanwhile.
@@ -171,23 +196,47 @@ final class Posts {
       }
       store.edit(d -> {
         p.remove("again");
-        Store.map(d, "bad").remove(Register.key(p.optString("post"), p.optString("office"), to));
+        Store.map(d, "pace").remove(Register.key(p.optString("post"), p.optString("office"), to));
       });
-      if (!live) {
-        store.edit(d -> p.put("stand", "failed").put("why", "Held back because of a claim, it is posted again"));
-        pilot.look(p.optInt("no"), false);
+      if (!live && !there) {
+        if (read) anew(p, "It was not on the account, so it goes now");
+        else {
+          // The list could not be read, so only a person knows.
+          store.edit(d -> p.put("looks", 9).put("tries", 9));
+          stand(p, "unseen");
+        }
         return;
       }
+    }
+    // The account's list was read four times over three hours and the post is not there: it goes once more
+    // by itself. Only where the list has proved right before, and never after a person had it in hand.
+    if (is.equals("missing") && !hand && !p.optBoolean("own") && p.optInt("times") < 1 && proved(p.optString("office"), to)) {
+      store.edit(d -> p.put("times", 1));
+      anew(p, "It did not show up on the account, so it goes once more");
+      return;
     }
     store.edit(d -> {
       p.put("looks", looks).put("tries", tries);
       p.remove("hand");
       if (link.startsWith("https://")) p.put("link", link);
       if (r.optBoolean("claim") && p.optString("claim").isEmpty()) p.put("claim", "Claimed content");
+      if (r.optBoolean("away") && !p.optBoolean("away")) {
+        p.put("away", true);
+        JSONObject o = pilot.office(p.optString("office"));
+        pilot.note((o == null ? "" : o.optString("name") + ": ") + "a video cannot be seen in its own country", "\"" + p.optString("title") + "\" is out, but a claim blocks it there. The rest of the world sees it.");
+      }
       p.put("why", stand.equals("review") ? "The site still looks at it" : !ok ? r.optString("text") : "");
       if (!is.equals("confirmed") && tries < 12 && looks < LOOKS.length + 1) p.put("next", ok ? Math.max(now + (Net.check ? 6000 : MINUTE), p.optLong("at") + after(looks)) : now + (Net.check ? 9000 : 20 * MINUTE));
     });
     if (!is.isEmpty()) stand(p, is);
+    store.flush();
+  }
+
+  /** Back into the line, on its old place. */
+  private void anew(JSONObject p, String why) {
+    store.edit(d -> p.put("stand", "again").put("why", why).put("next", 0));
+    pilot.look(p.optInt("no"), p, false);
+    pilot.sheet.soon();
     store.flush();
   }
 
@@ -204,7 +253,7 @@ final class Posts {
     String site = Sites.NAME.get(p.optString("to")), title = p.optString("title").replaceAll("\\s+", " ");
     if (is.equals("confirmed")) {
       Call.untell(pilot.app, "gone" + no);
-      pilot.look(no, true);
+      pilot.look(no, p, true);
       String more = p.optString("claim").isEmpty() ? "" : " Somebody claims a part of it.";
       if (!store.setting("tell").equals("0")) Call.done(pilot.app, "done" + no, "Confirmed: " + o.optString("name") + ", " + site, title + "." + more, p.optString("link"));
       pilot.gram.done(o.optString("name"), site, title, p.optString("link"), more.trim());
@@ -222,11 +271,32 @@ final class Posts {
     store.edit(d -> p.put("next", 0));
     if (there) stand(p, "confirmed");
     else {
-      store.edit(d -> p.put("stand", "failed").put("why", "Posted again"));
-      pilot.look(no, false);
+      store.edit(d -> p.put("stand", "again").put("why", "You want it posted again").put("next", 0));
+      pilot.retry(p.optString("post"), p.optString("office"), p.optString("to"));
+      pilot.look(no, p, false);
     }
     Call.untell(pilot.app, "gone" + no);
     pilot.sheet.soon();
+  }
+
+  /** Only a member leaves a video out; it is noted, so that it does not come back. */
+  void skip(int no) {
+    JSONObject p = by(no);
+    if (p == null) return;
+    store.register.put(Register.key(p.optString("post"), p.optString("office"), p.optString("to")), Register.SKIP);
+    pilot.retry(p.optString("post"), p.optString("office"), p.optString("to"));
+    store.edit(d -> {
+      JSONArray list = Store.list(d, "posts");
+      for (int i = list.length() - 1; i >= 0; i--) if (list.optJSONObject(i) == p) list.remove(i);
+    });
+    Call.untell(pilot.app, "gone" + no);
+  }
+
+  /** The time of the last confirmed post of an office, 0 when there is none. */
+  long last(String office) {
+    long at = 0;
+    for (JSONObject p : all()) if (sure(p) && p.optString("office").equals(office)) at = Math.max(at, p.optLong("at"));
+    return at;
   }
 
   /** What counts: [time, office, site], the oldest first. */
@@ -251,9 +321,9 @@ final class Posts {
     for (JSONObject p : all()) {
       String s = p.optString("stand");
       if (p.optLong("at") < week || s.isEmpty()) continue;
-      if (WORD.containsKey(s) && !s.equals("failed")) lost.put(new JSONObject().put("no", p.optInt("no")).put("office", p.optString("office")).put("to", p.optString("to")).put("title", p.optString("title")).put("at", p.optLong("at")).put("stand", s).put("word", WORD.get(s)).put("why", p.optString("why")).put("asked", p.optBoolean("hand")));
+      if (WORD.containsKey(s)) lost.put(new JSONObject().put("no", p.optInt("no")).put("office", p.optString("office")).put("to", p.optString("to")).put("title", p.optString("title")).put("at", p.optLong("at")).put("stand", s).put("word", WORD.get(s)).put("why", p.optString("why")).put("asked", p.optBoolean("hand")));
       if (s.equals("checking")) wait.put(new JSONObject().put("no", p.optInt("no")).put("office", p.optString("office")).put("to", p.optString("to")).put("title", p.optString("title")).put("next", p.optLong("next")).put("why", p.optString("why")));
-      links.put("" + p.optInt("no"), new JSONArray().put(p.optString("link")).put(s).put(p.optLong("seen")).put(p.optString("claim")));
+      links.put("" + p.optInt("no"), new JSONArray().put(p.optString("link")).put(s).put(p.optLong("seen")).put(p.optString("claim")).put(p.optBoolean("away")).put(p.optString("why")).put(p.optString("post")));
     }
     v.put("lost", lost).put("links", links).put("checking", wait);
   }
