@@ -257,6 +257,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
         if (path.startsWith("/face/")) return new WebResourceResponse("image/jpeg", null, new FileInputStream(engine.feed.face(path.substring(6))));
         if (path.startsWith("/app/")) return face(path.substring(5));
         if (path.equals("/index.html")) return asset("index.html", "text/html");
+        if (path.matches("/figtree(-ext)?\\.woff2")) return asset(path.substring(1), "font/woff2");
         if (path.equals("/icon.png")) return asset("icon.png", "image/png");
       }
     } catch (IOException e) {
@@ -757,7 +758,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
       act(
           () -> {
             int n = engine.pilot.talk.refresh(office);
-            toast(n > 0 ? "They are read one office after the other. New ones show up here." : "No account is signed in for this, or they are being read already.");
+            toast(n > 0 ? "They are read one creator after the other. New ones show up here." : "No account is signed in for this, or they are being read already.");
             changed();
           });
     }
@@ -768,7 +769,7 @@ public final class MainActivity extends Activity implements Engine.Screen {
           () -> {
             JSONArray no = engine.pilot.talk.send(new JSONArray().put(new JSONObject().put("id", id).put("text", text)));
             String wrong = no.length() == 0 ? "" : no.optJSONObject(0).optString("why");
-            toast(wrong.isEmpty() ? "It goes out from the office's own account." : wrong);
+            toast(wrong.isEmpty() ? "It goes out from the creator's own account." : wrong);
             run("talked(" + engine.pilot.talk.list() + ")");
           });
     }

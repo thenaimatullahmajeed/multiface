@@ -287,7 +287,7 @@ final class Rooms {
   void prove(String id, Consumer<String> done) {
     Room r = rooms.get(id);
     if (r == null) {
-      done.accept("This office has no profile");
+      done.accept("This creator has no profile");
       return;
     }
     if (!r.proxy || r.bridge != null && System.currentTimeMillis() - r.proved < PROOF && r.bridge.failed.get() < 3) {

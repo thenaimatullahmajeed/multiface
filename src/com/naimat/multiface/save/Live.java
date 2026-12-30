@@ -15,6 +15,8 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
 import org.mozilla.geckoview.GeckoView;
 
 /**
@@ -39,6 +41,7 @@ public final class Live extends Activity {
   private TextView note;
   private TextView left;
   private TextView right;
+  private Faces faces;
 
   @Override
   protected void onCreate(Bundle state) {
@@ -92,6 +95,11 @@ public final class Live extends Activity {
     below.addView(left, a);
     below.addView(right, new LinearLayout.LayoutParams(0, dp(48), 1));
     root.addView(below);
+    faces = new Faces(this, id -> {
+      Rooms.Room r = Rooms.get(this).rooms.get(id);
+      if (r != null && !id.equals(office)) enter(new Intent().putExtra("office", id).putExtra("name", r.name));
+    });
+    root.addView(faces, new LinearLayout.LayoutParams(-1, dp(58)));
     setContentView(root);
     enter(getIntent());
   }
@@ -147,6 +155,10 @@ public final class Live extends Activity {
   void look() {
     if (isDestroyed()) return;
     Stage now = Stage.of(office);
+    // Only those that are at work this moment, and the one that is looked at.
+    List<Rooms.Room> busy = new ArrayList<>();
+    for (Rooms.Room r : Rooms.get(this).rooms.values()) if (r.id.equals(office) || Stage.of(r.id) != null) busy.add(r);
+    faces.show(busy, office);
     if (now != null && front && stage != now) {
       leave();
       stage = now;
@@ -180,7 +192,7 @@ public final class Live extends Activity {
     right.setVisibility(View.VISIBLE);
     if (now.post) {
       set(left, "Take over", v -> ask("Take over?", "The app presses nothing here any more. You finish the post yourself, then press \"I am done\". After that the app looks whether it is really there.", "Take over", now.owner::take));
-      set(right, "Stop this post", v -> ask("Stop this post?", "If Publish was not pressed yet, nothing is posted. The other sites of this office go on.", "Stop it", now.owner::stop));
+      set(right, "Stop this post", v -> ask("Stop this post?", "If Publish was not pressed yet, nothing is posted. The other sites of this creator go on.", "Stop it", now.owner::stop));
     } else {
       left.setVisibility(View.GONE);
       set(right, "Close", v -> finish());
@@ -189,16 +201,19 @@ public final class Live extends Activity {
 
   /** The page is through; the office may go on to its next site. */
   void gone(Stage s) {
-    if (s != stage && !s.office.equals(office)) return;
+    if (s != stage && !s.office.equals(office)) {
+      look();
+      return;
+    }
     if (s == stage) stage = null;
     if (Stage.of(office) != null) {
       look();
       return;
     }
-    over(Sites.NAME.getOrDefault(s.to, "Google Drive") + " is through. If this office has another site, it opens here in a moment.");
+    over(Sites.NAME.getOrDefault(s.to, "Google Drive") + " is through. If this creator has another site, it opens here in a moment.");
     main.removeCallbacksAndMessages(null);
     main.postDelayed(() -> {
-      if (Stage.of(office) == null) over("This office is through. Home says for each post whether it is confirmed.");
+      if (Stage.of(office) == null) over("This creator is through. Home says for each post whether it is confirmed.");
     }, 25_000);
   }
 

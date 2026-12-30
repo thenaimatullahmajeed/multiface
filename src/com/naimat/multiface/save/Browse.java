@@ -4,11 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -73,6 +69,7 @@ public final class Browse extends Activity {
   private TextView whose;
   private JSONObject signed = new JSONObject();
   private ProgressBar line;
+  private Faces faces;
   private GeckoSession.PromptDelegate.FilePrompt asked;
   private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> answer;
 
@@ -109,6 +106,10 @@ public final class Browse extends Activity {
     below = new LinearLayout(this);
     below.setBackgroundColor(DARK);
     root.addView(below, new LinearLayout.LayoutParams(-1, dp(58)));
+    faces = new Faces(this, id -> {
+      if (!id.equals(office)) enter(new Intent().putExtra("office", id).putExtra("to", to));
+    });
+    root.addView(faces, new LinearLayout.LayoutParams(-1, dp(58)));
     setContentView(root);
     enter(getIntent());
   }
@@ -226,7 +227,7 @@ public final class Browse extends Activity {
     words.addView(under);
     bar.addView(words, new LinearLayout.LayoutParams(0, -1, 1));
     TextView set = text("⚙", 21, Color.WHITE, false);
-    set.setContentDescription("Settings of this office");
+    set.setContentDescription("Settings of this creator");
     set.setOnClickListener(
         v -> {
           startActivity(new Intent(this, MainActivity.class).putExtra("set", office).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
@@ -234,7 +235,7 @@ public final class Browse extends Activity {
         });
     bar.addView(set, new LinearLayout.LayoutParams(dp(48), -1));
     TextView more = text("▾", 20, Color.WHITE, false);
-    more.setContentDescription("Another office");
+    more.setContentDescription("Another creator");
     bar.addView(more, new LinearLayout.LayoutParams(dp(48), -1));
     words.setOnClickListener(v -> others(more));
     more.setOnClickListener(v -> others(more));
@@ -251,7 +252,7 @@ public final class Browse extends Activity {
       bar.addView(v, new LinearLayout.LayoutParams(0, -1, 1));
     }
     TextView plus = text("+", 24, VIOLET, true);
-    plus.setContentDescription("Another account of this office");
+    plus.setContentDescription("Another account of this creator");
     plus.setOnClickListener(
         v -> {
           startActivity(new Intent(this, MainActivity.class).putExtra("more", office).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
@@ -358,32 +359,11 @@ public final class Browse extends Activity {
     if (r == null) return;
     name.setText(r.name);
     under.setText(r.proxy ? (r.country.isEmpty() ? "Own proxy" : Proxy.name(r.country)) + ", proxy locked" : "Phone internet");
-    face.setImageBitmap(picture(r));
+    face.setImageBitmap(Faces.picture(r, dp(38), false));
+    faces.show(rooms.rooms.values(), office);
     for (String t : Sites.ALL) tabs.get(t).setVisibility(r.gone.optBoolean(t) ? View.GONE : View.VISIBLE);
     tell();
     lights();
-  }
-
-  private Bitmap picture(Rooms.Room r) {
-    int n = dp(38);
-    Bitmap b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
-    Canvas c = new Canvas(b);
-    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-    Bitmap own = r.face.isEmpty() ? null : BitmapFactory.decodeFile(r.face);
-    if (own != null) {
-      Bitmap fit = Bitmap.createScaledBitmap(own, n, n, true);
-      p.setShader(new android.graphics.BitmapShader(fit, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP));
-      c.drawCircle(n / 2f, n / 2f, n / 2f, p);
-      return b;
-    }
-    p.setColor(VIOLET);
-    c.drawCircle(n / 2f, n / 2f, n / 2f, p);
-    p.setColor(Color.WHITE);
-    p.setTextSize(n * 0.45f);
-    p.setTypeface(Typeface.DEFAULT_BOLD);
-    p.setTextAlign(Paint.Align.CENTER);
-    c.drawText(r.name.isEmpty() ? "?" : r.name.substring(0, 1).toUpperCase(java.util.Locale.ROOT), n / 2f, n * 0.66f, p);
-    return b;
   }
 
   /** Green: signed in here. Orange: not yet. */
@@ -491,7 +471,7 @@ public final class Browse extends Activity {
           wrong -> {
             if (isDestroyed() || !was.equals(office)) return;
             if (!wrong.isEmpty()) {
-              cover(wrong, "This office stays closed. It never goes over to the phone's own internet.", true);
+              cover(wrong, "This creator stays closed. It never goes over to the phone's own internet.", true);
               return;
             }
             proved = true;
@@ -610,7 +590,7 @@ public final class Browse extends Activity {
         proved = false;
         Rooms.Room r = rooms.rooms.get(office);
         if (r != null) r.proved = 0;
-        cover("The proxy is down", "This office stays closed. It never goes over to the phone's own internet.", true);
+        cover("The proxy is down", "This creator stays closed. It never goes over to the phone's own internet.", true);
       } else cover("The page did not open", "Look at the internet and try again.", true);
       return null;
     }

@@ -730,7 +730,7 @@ final class Pilot {
   private String start(Poster p, String entry, String office, String to, boolean auto) throws JSONException {
     JSONObject o = office(office);
     JSONObject e = store.entry(entry);
-    if (o == null || e == null) return "The video or its office was removed.";
+    if (o == null || e == null) return "The video or its creator was removed.";
     if (o.optString(to).isEmpty()) return "No app is chosen for " + NAME.get(to) + ".";
     if (!missing(e).isEmpty()) return missing(e);
     if (studios.version(o.optString(to)) == 0) {
@@ -933,7 +933,7 @@ final class Pilot {
         boolean ok = g != null && g.optBoolean(to);
         r.put("head", to.equals("fb") && !o.optString("page").isEmpty() ? "Page: " + o.optString("page") : NAME.get(to)).put("in", true)
             .put("state", ok && kind.isEmpty() ? to.equals("fb") && o.optString("page").isEmpty() ? "bad" : "ok" : "bad")
-            .put("text", !kind.isEmpty() ? place(key(id, to)).optString("hold") : !ok ? "Not signed in" : to.equals("fb") && o.optString("page").isEmpty() ? "Write its Page name in the office" : "Signed in, inside its closed profile");
+            .put("text", !kind.isEmpty() ? place(key(id, to)).optString("hold") : !ok ? "Not signed in" : to.equals("fb") && o.optString("page").isEmpty() ? "Write its Page name in its settings" : "Signed in, inside its closed profile");
         rows.put(r.put("office", id));
         continue;
       }
@@ -1046,7 +1046,7 @@ final class Pilot {
   void siteStopped(String site, String tester, String state) {
     store.edit(d -> Store.map(d, "stopped").put(Testers.key(site, tester), state));
     store.flush();
-    Call.tell(app, "site" + Testers.key(site, tester), site.equals(Links.IG) ? "Instagram needs you" : "TikTok needs you", "A testing account has to sign in again. Posting goes on from the backup, but its offices get no new video.");
+    Call.tell(app, "site" + Testers.key(site, tester), site.equals(Links.IG) ? "Instagram needs you" : "TikTok needs you", "A testing account has to sign in again. Posting goes on from the backup, but its creators get no new video.");
   }
 
   private boolean closed(String source, long now) {
@@ -2135,7 +2135,7 @@ final class Pilot {
   String force(String entry, String office, String to, boolean again) throws JSONException {
     JSONObject o = office(office);
     JSONObject e = store.entry(entry);
-    if (o == null || e == null || o.optString(to).isEmpty()) return "Sign this office in first.";
+    if (o == null || e == null || o.optString(to).isEmpty()) return "Sign this creator in first.";
     if (pictures(e) && !(to.equals("fb") && Rounds.in(o, to))) return "Pictures go to Facebook, signed in inside this app.";
     if (!missing(e).isEmpty()) return missing(e);
     JSONArray force = list(d(), "force");
@@ -2347,9 +2347,9 @@ final class Pilot {
     if (!on()) return new String[] {"MultiFace", engine.busy() ? "Saving a video" : "Autopilot is off"};
     if (app.getSharedPreferences("auto", 0).getBoolean("paused", false)) return new String[] {"MultiFace is paused", "Everything keeps its place"};
     if (!online()) return new String[] {"MultiFace waits", "No internet. It goes on by itself."};
-    if (n > 0) return new String[] {"MultiFace is posting", n == 1 ? "1 office" : n + " offices at the same time"};
+    if (n > 0) return new String[] {"MultiFace is posting", n == 1 ? "1 creator" : n + " creators at the same time"};
     List<Plan.Slot> next = slots(now, 1);
-    return new String[] {"MultiFace is at work", next.isEmpty() ? offices().size() + " offices" : "Next video at " + new java.text.SimpleDateFormat("h:mm a", java.util.Locale.ENGLISH).format(new java.util.Date(next.get(0).at()))};
+    return new String[] {"MultiFace is at work", next.isEmpty() ? offices().size() + " creators" : "Next video at " + new java.text.SimpleDateFormat("h:mm a", java.util.Locale.ENGLISH).format(new java.util.Date(next.get(0).at()))};
   }
 
   /** The phone was switched on again: how long it was off, for the page about it. */
@@ -2469,13 +2469,18 @@ final class Pilot {
             at = to;
           }
         }
-        String why = !open ? "" : e.optBoolean("unsure") ? "Its office is checked again" : broke != null ? NAME.get(at) + ": " + broke.optString("why") : e.optBoolean("lost") ? "Add its file once more" : missing(e).contains("title") && !e.optString("ai").isEmpty() ? "Needs a title" : "";
+        String why = !open ? "" : e.optBoolean("unsure") ? "Its account is checked again" : broke != null ? NAME.get(at) + ": " + broke.optString("why") : e.optBoolean("lost") ? "Add its file once more" : missing(e).contains("title") && !e.optString("ai").isEmpty() ? "Needs a title" : "";
         if (!why.isEmpty() && aside.length() < 50) aside.put(new JSONObject().put("id", e.optString("id")).put("post", e.optString("post")).put("office", o.optString("id")).put("to", at).put("why", why).put("ask", broke != null && broke.optBoolean("ask")).put("lost", e.optBoolean("lost")).put("next", broke == null || broke.optBoolean("ask") ? 0 : broke.optLong("until")));
       }
     }
     v.put("aside", aside);
     v.put("power", new JSONArray().put(battery()[0]).put(battery()[1])).put("count", inLine());
 
+    int[] week = new int[7];
+    for (Object[] l : log) if (today - Plan.day((Long) l[0]) < 7) week[(int) (6 - (today - Plan.day((Long) l[0])))]++;
+    JSONArray days = new JSONArray();
+    for (int x : week) days.put(x);
+    v.put("week", days).put("vault", new JSONObject().put("set", vaulted()));
     int[][] n = new int[3][PLACES.length];
     for (Object[] l : log) {
       long ago = today - Plan.day((Long) l[0]);
