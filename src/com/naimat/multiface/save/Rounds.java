@@ -145,17 +145,16 @@ final class Rounds {
     }
   }
 
-  /** Videos a day: what the member wants, never more than the care for the account allows. */
+  /** Videos a day: what the member wants; only the first days of a new account are slower. */
   int per(JSONObject o, long now) {
     int want = o.has("inDay") ? o.optInt("inDay") : Math.max(o.optInt("fbDay", 2), Math.max(o.optInt("ytDay", 2), o.optInt("ttDay", 2)));
-    int most = Math.min(want, number("most", 4));
-    return Math.min(most, Day.warm(o.optLong("since"), !o.optString("age").equals("long"), now));
+    return Math.min(want, Day.warm(o.optLong("since"), !o.optString("age").equals("long"), now, zone(o)));
   }
 
   /** Posts with pictures a day, beside the videos; the care for the account holds for them too. */
   int pics(JSONObject o, long now) {
     if (!in(o, "fb") || !pilot.takes(o, true)) return 0;
-    return Math.min(o.optInt("pics", 1), Day.warm(o.optLong("since"), !o.optString("age").equals("long"), now));
+    return Math.min(o.optInt("pics", 1), Day.warm(o.optLong("since"), !o.optString("age").equals("long"), now, zone(o)));
   }
 
   int when(JSONObject o) {
@@ -211,8 +210,8 @@ final class Rounds {
     List<String> out = new ArrayList<>();
     for (String to : sites(o)) {
       if (!ready(o, to) || pilot.held(o, to, now) || pilot.waits(o, to) > now || pilot.siteRests(to, now)) continue;
-      // The very first post of an account is looked for on the account before a second one goes there.
-      if (pilot.posts.open(o.optString("id"), to)) continue;
+      // The very first post of a new account is looked for on the account before a second one goes there.
+      if (!o.optString("age").equals("long") && pilot.posts.open(o.optString("id"), to)) continue;
       if (pilot.line(o, to).contains(e)) out.add(to);
     }
     return out;
@@ -762,7 +761,7 @@ final class Rounds {
       if (!works(o)) continue;
       double one = 0;
       for (String to : sites(o)) one += pilot.takes(to) / 60_000.0;
-      need += one * Math.max(1, o.has("inDay") ? o.optInt("inDay") : 2);
+      need += one * (o.has("inDay") ? o.optInt("inDay") : 2);
       have++;
     }
     // Sixteen hours count, in which somebody somewhere is awake; a fifth stays free for looks and comments.
@@ -779,7 +778,7 @@ final class Rounds {
     JSONArray pics = new JSONArray();
     for (long t : Day.starts(Day.of(now, z).plusDays(1), z, per, when(o), gap(), o.optString("id"))) at.put(t);
     for (long t : Day.starts(Day.of(now, z).plusDays(1), z, pics(o, now), when(o), gap(), o.optString("id") + "p")) pics.put(t);
-    return new JSONObject().put("zone", z.getId()).put("per", per).put("pics", pics(o, now)).put("tomorrowPics", pics).put("warm", Day.day(o.optLong("since"), now)).put("tomorrow", at)
+    return new JSONObject().put("zone", z.getId()).put("per", per).put("pics", pics(o, now)).put("tomorrowPics", pics).put("warm", Day.day(o.optLong("since"), now, z)).put("full", o.optLong("since") > 0 ? Day.full(o.optLong("since"), z) : 0).put("tomorrow", at)
         .put("due", works(o) ? Day.due(now, z, per, when(o), gap(), o.optString("id"), did(o), false) : -1);
   }
 }

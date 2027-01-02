@@ -1825,7 +1825,7 @@ final class Pilot {
 
   // ------------------------------------------------------ what a member decides
 
-  private static final Set<String> SMALL = Set.of("inDay", "when", "off", "order", "page", "kids", "tail", "auto", "name", "warmed", "mail", "names", "take", "pics", "lang", "paused", "paidTo", "twin");
+  private static final Set<String> SMALL = Set.of("inDay", "when", "off", "order", "page", "kids", "tail", "auto", "name", "warmed", "mail", "names", "take", "pics", "lang", "paused", "paidTo", "twin", "kind", "age");
 
   void patch(String id, JSONObject with) throws JSONException {
     JSONObject o = office(id);
@@ -1838,6 +1838,8 @@ final class Pilot {
       if (with.has("page") || with.has("kids")) o.remove("wrong");
       if (with.has("paused") && !with.optBoolean("paused")) o.put("resumed", System.currentTimeMillis());
       if (with.has("paidTo")) o.remove("paidSaid");
+      // Called new from now on: its slow days begin now.
+      if (with.optString("age").equals("new")) o.put("since", System.currentTimeMillis());
     });
     // Pictures stand on another page of the profile: it is read now, not in some hours.
     if (with.has("take")) wanted.addAll(strings(o, "sources"));
@@ -1908,7 +1910,7 @@ final class Pilot {
     if (!known.isEmpty() && again.isEmpty()) return "past";
     o.remove("again");
     if (was == null) o.put("id", "o" + Long.toString(System.currentTimeMillis(), 36));
-    else for (String k : new String[] {"before", "full", "link", "sure", "wrong", "signed", "did", "since", "later", "down", "downWhy", "parent", "didPics", "gone", "fbWas", "ytWas", "ttWas", "mail", "names", "take", "pics", "lang", "twin", "twinBad", "twinWhy", "twinNext", "paused", "resumed", "paidTo", "paidSaid", "quietSaid"}) if (was.has(k)) o.put(k, was.get(k));
+    else for (String k : new String[] {"before", "full", "link", "sure", "wrong", "signed", "did", "since", "later", "down", "downWhy", "parent", "didPics", "gone", "fbWas", "ytWas", "ttWas", "mail", "names", "take", "pics", "lang", "kind", "age", "twin", "twinBad", "twinWhy", "twinNext", "paused", "resumed", "paidTo", "paidSaid", "quietSaid"}) if (was.has(k)) o.put(k, was.get(k));
     // The screen never sees the proxy, so it can only be kept or given anew.
     JSONObject room = o.optJSONObject("room");
     JSONObject had = was == null ? null : was.optJSONObject("room");
@@ -2151,7 +2153,6 @@ final class Pilot {
         return "back";
       }
     }
-    if (Rounds.in(o, to) && (pictures(e) ? Day.warm(o.optLong("since"), !o.optString("age").equals("long"), System.currentTimeMillis()) : rounds.per(o, System.currentTimeMillis())) == 0) return "This account warms up. Its first videos go on day 4.";
     {
       for (JSONObject s : all(d(), "sends")) {
         if (s.optString("state").equals("running") && s.optString("entry").equals(entry) && s.optString("office").equals(office) && s.optString("to").equals(to)) return "It is being posted right now.";
@@ -2380,18 +2381,31 @@ final class Pilot {
     for (Object[] l : log) if (Plan.day((Long) l[0]) == today) did.merge(key((String) l[1], (String) l[2]), 1, Integer::sum);
     List<Plan.Slot> slots = slots(now, 240);
     Map<String, Long> first = new HashMap<>();
-    for (Plan.Slot s : slots) first.putIfAbsent(s.key(), s.at());
+    Map<String, Plan.Slot> soon = new HashMap<>();
+    int coming = 0;
+    for (Plan.Slot s : slots) {
+      first.putIfAbsent(s.key(), s.at());
+      soon.putIfAbsent(s.key().substring(0, s.key().indexOf('|')), s);
+      if (s.at() - now < Plan.DAY) coming++;
+    }
+    int went = 0;
+    for (Object[] l : log) if (now - (Long) l[0] < Plan.DAY) went++;
+    v.put("span", new JSONArray().put(went).put(coming));
     JSONArray offices = new JSONArray();
     for (JSONObject o : offices()) {
       JSONObject x = new JSONObject(o.toString());
+      long recent = 0;
       for (int i = 0; i < PLACES.length; i++) {
         String to = PLACES[i];
         if (o.optString(to).isEmpty()) continue;
         String k = key(o.optString("id"), to);
         JSONObject p = place(k);
         Plan.Place q = of.get(k);
+        long[] before = posts.last(o.optString("id"), to);
+        if (!Rounds.in(o, to)) for (Object[] l : log) if (l[1].equals(o.optString("id")) && l[2].equals(to)) before = new long[] {Math.max(before[0], (Long) l[0]), 1};
         x.put(to + "Now", new JSONObject().put("done", did.getOrDefault(k, 0)).put("hold", p.optString("hold")).put("kind", p.optString("kind"))
-            .put("in", Rounds.in(o, to)).put("left", q == null ? line(o, to).size() : q.line.size()).put("next", first.getOrDefault(k, -1L)).put("trial", others(o, to, now)));
+            .put("in", Rounds.in(o, to)).put("left", q == null ? line(o, to).size() : q.line.size()).put("next", first.getOrDefault(k, -1L)).put("last", before[0]).put("sure", before[1] == 1).put("trial", others(o, to, now)));
+        recent = Math.max(recent, before[0]);
         if (q == null && !Rounds.in(o, to)) continue;
         plan[i] += per(o, to);
         load += per(o, to) * takes(to);
@@ -2401,7 +2415,9 @@ final class Pilot {
       if (Rounds.any(o) || o.has("room")) x.put("day", rounds.day(o, now));
       JSONObject own = x.optJSONObject("room");
       if (own != null) own.remove("proxy");
-      x.put("quiet", quietFor(o, now)).put("last", posts.last(o.optString("id")));
+      x.put("quiet", quietFor(o, now)).put("last", recent);
+      Plan.Slot next = soon.get(o.optString("id"));
+      x.put("next", next == null ? 0 : next.at()).put("nextId", next == null ? "" : next.video());
       offices.put(x.put("days", days < 0 ? 0 : Math.min(DAYS, days)).put("face", !face(o).isEmpty()).put("since", o.optLong("since")));
     }
     v.put("offices", offices);
@@ -2410,7 +2426,7 @@ final class Pilot {
     // The line: one row for each post, and the strip of today with what is done and what comes.
     JSONArray line = new JSONArray();
     for (JSONObject f : all(d, "force")) row(line, f.optString("entry"), key(f.optString("office"), f.optString("to")), 0, "Wanted now", now);
-    for (Plan.Slot s : slots) if (line.length() < 90) row(line, s.video(), s.key(), s.at(), "", now);
+    for (Plan.Slot s : slots) if (line.length() < 200) row(line, s.video(), s.key(), s.at(), "", now);
     v.put("line", line);
     JSONArray strip = new JSONArray();
     for (JSONObject s : all(d, "sends")) {

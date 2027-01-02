@@ -481,7 +481,7 @@ o = log("FaceCopy"); check("once, with its words and the video", o.count("SHARED
 gap = ui.js("(S.offices[0].fbNow.next-Date.now())/6e4"); check(f"2 a day: the next one in {gap:.0f} minutes", 700 < gap < 721)
 time.sleep(6); check("Facebook is closed after the post, without a finger", not re.search(r"Activity\w*\{[^}]*" + re.escape(FB), adb("shell", "dumpsys", "activity", "activities")))
 check("the sound is back", 'name="hushed" value="false"' in adb("shell", "run-as", APP, "cat", "shared_prefs/auto.xml"))
-ui.js("tab('home')"); time.sleep(1); shot("16-home"); check("Home says how many are confirmed and what comes next", ui.js("document.querySelector('.hero .big').textContent===String(S.stats[0].reduce((a,b)=>a+b))&&document.querySelectorAll('.list .who_').length===1"))
+ui.js("tab('home')"); time.sleep(1); shot("16-home"); check("Home says how many are confirmed and what comes next", ui.js("document.querySelector('.four .done b').textContent===String(S.span[0])&&S.span[0]>0&&document.querySelectorAll('.list .who_').length===1&&/just now|min ago/.test(document.querySelector('.list .who_').textContent)"))
 ui.js("$('t-line').click()"); time.sleep(1.2)
 for k, name in ((1, "done"), (2, "saved"), (0, "next")):
     ui.js(f"document.querySelectorAll('#parts button')[{k}].click()"); time.sleep(0.4)

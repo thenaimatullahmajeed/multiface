@@ -14,6 +14,8 @@ import java.util.List;
  * offices. The same rule starts the real post and draws the times on the screen.
  */
 public final class Day {
+  /** So many days a new account is taken slowly. */
+  static final int WARM = 4;
   public static final int MORNING = 1, NOON = 2, EVENING = 4, ALWAYS = 0;
   private static final int[][] PARTS = {{8 * 60, 11 * 60}, {12 * 60, 14 * 60 + 30}, {18 * 60, 22 * 60}};
 
@@ -149,14 +151,30 @@ public final class Day {
     return out;
   }
 
-  /** The most videos for a day of an account that was just taken in: a new one grows for 3 weeks, a used one rests 3 days. */
-  public static int warm(long since, boolean fresh, long now) {
-    int day = day(since, now);
-    if (!fresh) return day <= 3 ? 1 : 99;
-    return day <= 3 ? 0 : day <= 7 ? 1 : day <= 14 ? 2 : day <= 21 ? 3 : 99;
+  /** The most videos for a day: a new account gets none on its first day, then one a day for three days. Everything else is the member's own number. */
+  public static int warm(long since, boolean fresh, long now, ZoneId zone) {
+    int day = day(since, now, zone);
+    return !fresh || day > WARM ? 99 : day == 1 ? 0 : 1;
   }
 
-  public static int day(long since, long now) {
-    return since <= 0 ? 999 : (int) Math.max(0, (now - since) / Plan.DAY) + 1;
+  /**
+   * Which day of the account this is. The first one lasts until the day has changed here, where
+   * the phone is, and then there, where its people are: nothing goes out on the day it was added.
+   */
+  public static int day(long since, long now, ZoneId zone) {
+    if (since <= 0) return 999;
+    long days = java.time.temporal.ChronoUnit.DAYS.between(second(since, zone), of(now, zone));
+    return days < 0 ? 1 : (int) Math.min(998, days + 2);
+  }
+
+  private static LocalDate second(long since, ZoneId zone) {
+    ZoneId here = ZoneId.systemDefault();
+    long midnight = of(since, here).plusDays(1).atStartOfDay(here).toInstant().toEpochMilli();
+    return of(midnight - 1, zone).plusDays(1);
+  }
+
+  /** When the slow days are over. */
+  static long full(long since, ZoneId zone) {
+    return second(since, zone).plusDays(WARM - 1).atStartOfDay(zone).toInstant().toEpochMilli();
   }
 }

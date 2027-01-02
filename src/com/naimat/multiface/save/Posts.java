@@ -55,14 +55,14 @@ final class Posts {
 
   /**
    * The first post of an account is still looked for, or was not found: no second one goes there before.
-   * One from an older version that is only looked up now holds nobody back.
+   * One from an older version that is only looked up now holds nobody back, and no other one for longer than a day.
    */
   boolean open(String office, String to) {
     boolean any = false;
     for (JSONObject p : all()) {
       if (!p.optString("office").equals(office) || !p.optString("to").equals(to)) continue;
       if (sure(p)) return false;
-      any |= !p.optBoolean("again") && !p.optString("stand").matches("|again|refused");
+      any |= !p.optBoolean("again") && !p.optString("stand").matches("|again|refused") && System.currentTimeMillis() - p.optLong("at") < Plan.DAY;
     }
     return any;
   }
@@ -302,6 +302,18 @@ final class Posts {
     long at = 0;
     for (JSONObject p : all()) if (sure(p) && p.optString("office").equals(office)) at = Math.max(at, p.optLong("at"));
     return at;
+  }
+
+  /** The last post on one site: when it went out, and whether the account shows it. */
+  long[] last(String office, String to) {
+    long at = 0, sure = 0;
+    for (JSONObject p : all()) {
+      if (!p.optString("office").equals(office) || !p.optString("to").equals(to) || p.optLong("at") <= at) continue;
+      if (!sure(p) && !p.optString("stand").equals("checking")) continue;
+      at = p.optLong("at");
+      sure = sure(p) ? 1 : 0;
+    }
+    return new long[] {at, sure};
   }
 
   /** What counts: [time, office, site], the oldest first. */

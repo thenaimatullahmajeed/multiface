@@ -45,11 +45,30 @@ public class DayTest {
     check("but not at night", Day.due(from + 3_600_000L, z, 2, 7, 120, "o1", List.of(), true) == 7 * 3_600_000L);
     check("and not right after another one", Day.due(noon, z, 3, 7, 120, "o1", List.of(noon - 600_000), true) > 0);
     check("a full day waits for tomorrow", Day.due(noon, z, 1, 7, 120, "o1", List.of(noon - 7_200_000), true) == -1);
-    long day = 86_400_000L;
-    int[] want = {0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 99};
-    boolean ok = true;
-    for (int i = 0; i < want.length; i++) ok &= Day.warm(from, true, from + i * day + 1000) == want[i];
-    check("21 days of warm up: 0, 1, 2, 3", ok && Day.warm(from, false, from) == 1 && Day.warm(from, false, from + 3 * day) == 99);
+    // A new account: nothing on the day it was added, one a day for three days, then the own number.
+    ZoneId was = ZoneId.systemDefault();
+    java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Karachi"));
+    long added = java.time.ZonedDateTime.of(2026, 12, 30, 9, 0, 0, 0, ZoneId.of("Asia/Karachi")).toInstant().toEpochMilli(), hour = 3_600_000L;
+    for (String where : new String[] {"America/New_York", "Europe/Berlin", "Asia/Karachi", "Asia/Tokyo", "America/Los_Angeles"}) {
+      ZoneId there = ZoneId.of(where);
+      StringBuilder seen = new StringBuilder();
+      int last = -1;
+      boolean today = true;
+      for (long t = added; t < added + 7 * 24 * hour; t += hour) {
+        int n = Day.warm(added, true, t, there);
+        if (t < added + 15 * hour) today &= n == 0;
+        if (n != last) seen.append(n).append(' ');
+        last = n;
+      }
+      check(where + ": nothing on the day it was added here, then " + seen, today && seen.toString().equals("0 1 99 "));
+      check(where + ": three whole days with one", Day.full(added, there) - Day.full(added, there) % hour - (added + 15 * hour) >= 3 * 24 * hour && Day.warm(added, true, Day.full(added, there), there) == 99 && Day.warm(added, true, Day.full(added, there) - 1, there) == 1);
+      List<Long> plan = Day.forecast(added, there, t -> Math.min(2, Day.warm(added, true, t, there)), 7, 120, "o1", List.of(), 0, 7);
+      int[] per = new int[8];
+      for (long t : plan) per[Day.day(added, t, there)]++;
+      check(where + ": the plan has 0, 1, 1, 1, then 2 a day " + java.util.Arrays.toString(per), per[1] == 0 && per[2] == 1 && per[3] == 1 && per[4] == 1 && per[5] == 2);
+    }
+    java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(was));
+    check("a used account has its own number at once", Day.warm(added, false, added, z) == 99);
     System.out.println("DAY OK");
   }
 }
