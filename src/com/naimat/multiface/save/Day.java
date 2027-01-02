@@ -174,7 +174,7 @@ public final class Day {
   }
 
   /** When the slow days are over. */
-  static long full(long since, ZoneId zone) {
+  public static long full(long since, ZoneId zone) {
     return second(since, zone).plusDays(WARM - 1).atStartOfDay(zone).toInstant().toEpochMilli();
   }
 }

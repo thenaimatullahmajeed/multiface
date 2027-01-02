@@ -10,7 +10,8 @@ run() { java -cp "$W/c" CoreTest "$@"; }
 run text
 # A name that is given twice on the page would silently take the place of the first one.
 D=$(grep -oE "^(async )?function [A-Za-z_0-9]+" assets/index.html | sort | uniq -d); [ -z "$D" ] || { echo "FAIL twice on the page: $D"; exit 1; }
-javac -d "$W/c" -cp "$W/c" $P/Day.java test/DayTest.java && java -cp "$W/c" DayTest
+javac -d "$W/c" -cp "$W/c" $P/Day.java test/DayTest.java
+java -cp "$W/c" DayTest
 
 NOW=$(date +%s)
 SRC=(-f lavfi -i testsrc=s=360x640:d=2 -f lavfi -i sine=d=2 -c:v libx264 -pix_fmt yuv420p -c:a aac)
