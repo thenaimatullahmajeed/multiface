@@ -1825,7 +1825,7 @@ final class Pilot {
 
   // ------------------------------------------------------ what a member decides
 
-  private static final Set<String> SMALL = Set.of("inDay", "when", "off", "order", "page", "kids", "tail", "auto", "name", "warmed", "mail", "names", "take", "pics", "lang", "paused", "paidTo", "twin", "kind", "age");
+  private static final Set<String> SMALL = Set.of("inDay", "when", "off", "order", "page", "kids", "tail", "auto", "name", "warmed", "mail", "names", "take", "pics", "lang", "paused", "paidTo", "twin", "age");
 
   void patch(String id, JSONObject with) throws JSONException {
     JSONObject o = office(id);
@@ -1910,7 +1910,7 @@ final class Pilot {
     if (!known.isEmpty() && again.isEmpty()) return "past";
     o.remove("again");
     if (was == null) o.put("id", "o" + Long.toString(System.currentTimeMillis(), 36));
-    else for (String k : new String[] {"before", "full", "link", "sure", "wrong", "signed", "did", "since", "later", "down", "downWhy", "parent", "didPics", "gone", "fbWas", "ytWas", "ttWas", "mail", "names", "take", "pics", "lang", "kind", "age", "twin", "twinBad", "twinWhy", "twinNext", "paused", "resumed", "paidTo", "paidSaid", "quietSaid"}) if (was.has(k)) o.put(k, was.get(k));
+    else for (String k : new String[] {"before", "full", "link", "sure", "wrong", "signed", "did", "since", "later", "down", "downWhy", "parent", "didPics", "gone", "fbWas", "ytWas", "ttWas", "mail", "names", "take", "pics", "lang", "age", "twin", "twinBad", "twinWhy", "twinNext", "paused", "resumed", "paidTo", "paidSaid", "quietSaid"}) if (was.has(k)) o.put(k, was.get(k));
     // The screen never sees the proxy, so it can only be kept or given anew.
     JSONObject room = o.optJSONObject("room");
     JSONObject had = was == null ? null : was.optJSONObject("room");

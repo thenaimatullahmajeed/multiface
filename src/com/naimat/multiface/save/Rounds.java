@@ -602,10 +602,6 @@ final class Rounds {
       case "signed" -> signed(office, b.getString("text", "{}"));
       case "cookies" -> answer("cookies" + office, b.getString("text", ""));
       case "report" -> Report.page(app, office, b.getString("text", ""));
-      case "peeked" -> {
-        shots.put(office, System.currentTimeMillis());
-        pilot.changed();
-      }
       case "person" -> {
         person = office;
         pilot.changed();
@@ -687,15 +683,6 @@ final class Rounds {
     ask(Web.HELLO, new Bundle());
     from.startActivity(new Intent(from, Browse.class).putExtra("office", office).putExtra("to", to).putExtra("path", path));
   }
-
-  /** When the last small picture of each office at work was made. */
-  private final Map<String, Long> shots = new HashMap<>();
-
-  /** Asks for new small pictures; only the open page with all of them does this. */
-  void peek() {
-    if (door != null) ask(Web.PEEK, new Bundle());
-  }
-
   /** Opens the very page on which this office is at work. */
   void watch(Context from, String office) {
     JSONObject o = pilot.office(office);
@@ -735,7 +722,7 @@ final class Rounds {
     for (Run r : runs.values()) {
       JSONArray s = new JSONArray();
       for (int i = 0; i < r.sites.size(); i++) s.put(new JSONArray().put(r.sites.get(i)).put(i > r.at ? "next" : r.state.getOrDefault(r.sites.get(i), "now")));
-      a.put(new JSONObject().put("office", r.office).put("entry", r.entry).put("to", r.to()).put("text", r.text).put("since", r.since).put("sites", s).put("shot", shots.getOrDefault(r.office, 0L) > r.since ? shots.get(r.office) : 0));
+      a.put(new JSONObject().put("office", r.office).put("entry", r.entry).put("to", r.to()).put("text", r.text).put("since", r.since).put("sites", s));
     }
     ActivityManager.MemoryInfo m = memory();
     v.put("runs", a)
@@ -766,7 +753,7 @@ final class Rounds {
     }
     // Sixteen hours count, in which somebody somewhere is awake; a fifth stays free for looks and comments.
     double can = 16 * 60 * 0.8 * Math.max(1, Math.min(wanted(), fits()));
-    double each = have == 0 ? 2 * (pilot.takes("yt") + pilot.takes("fb") + pilot.takes("tt")) / 60_000.0 : need / have;
+    double each = need == 0 ? 2 * (pilot.takes("yt") + pilot.takes("fb") + pilot.takes("tt")) / 60_000.0 : need / have;
     return new JSONObject().put("percent", Math.round(need / can * 100)).put("hours", Math.round(need / 6) / 10.0).put("each", each / can * 100).put("have", have).put("post", Math.round((pilot.takes("yt") + pilot.takes("fb") + pilot.takes("tt")) / 180_000.0));
   }
 

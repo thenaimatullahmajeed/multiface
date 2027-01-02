@@ -253,7 +253,6 @@ public final class MainActivity extends Activity implements Engine.Screen {
           return new WebResourceResponse("image/jpeg", null, new FileInputStream(f));
         }
         if (path.startsWith("/pic/")) return picture(path.substring(5));
-        if (path.matches("/live/\\w+")) return new WebResourceResponse("image/jpeg", null, new FileInputStream(Stage.shot(this, path.substring(6))));
         if (path.startsWith("/face/")) return new WebResourceResponse("image/jpeg", null, new FileInputStream(engine.feed.face(path.substring(6))));
         if (path.startsWith("/app/")) return face(path.substring(5));
         if (path.equals("/index.html")) return asset("index.html", "text/html");
@@ -818,12 +817,6 @@ public final class MainActivity extends Activity implements Engine.Screen {
     @JavascriptInterface
     public void window(boolean went) {
       pilot(() -> engine.pilot.window(went));
-    }
-
-    /** The small live pictures: they are made only while their page is open. */
-    @JavascriptInterface
-    public void peek() {
-      act(() -> engine.pilot.rounds.peek());
     }
 
     /** Is this post there now? */
