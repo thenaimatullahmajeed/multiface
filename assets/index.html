@@ -1523,7 +1523,7 @@ function home() {
   const also = !S.online ? "Everything waits and goes on by itself when the internet is back" : run ? "" : S.why && S.auto && !S.paused ? "" : job ? { opening: "Opening a video to download", downloading: "Downloading a video", cleaning: "Cleaning a video" }[job.state] : S.reading ? `Looking for new videos of @${esc(S.reading.split(":")[1])}` : S.importing ? `Cleaning ${many(S.importing, "video")} from the phone` : "";
   const tile = (c, x, a, b, act) => `<button class="${c}" onclick="${act}"><b>${x}</b><span>${a}</span><small>${b}</small></button>`;
   const main = lead
-    ? `<button onclick="app.watch('${lead.id}')"><small>Posting now</small><span class="when w">${esc(text[0])}</span>${thin(Math.max(4, text[1]))}<span class="by">${face(lead)}<b>${esc(lead.name)}${live.length > 1 ? ` and ${live.length - 1} more` : ""}</b></span></button>`
+    ? `<button onclick="app.watch('${lead.id}')"><small>Posting now${live.length > 1 ? `, ${live.length} at once` : ""}</small><span class="when w">${esc(text[0])}</span>${thin(Math.max(4, text[1]))}<span class="by">${face(lead)}<b>${esc(lead.name)}</b></span></button>`
     : next
       ? `<button onclick="brand('${next.id}')"><small>Next post in</small><span class="when" data-when="${nextOf(next)}">${until(nextOf(next))}</span><span class="by">${face(next)}<b>${esc(next.name)}</b></span></button>`
       : `<button onclick="${S.auto ? "tab('line')" : "pilot_()"}"><small>Next post</small><span class="when w">${S.paused ? "Paused" : S.auto ? "No video waits" : "Turned off"}</span><span class="by"><b>${S.paused ? "Every video keeps its place" : S.auto ? "New ones are fetched by themselves" : "Press to turn it on"}</b></span></button>`;
