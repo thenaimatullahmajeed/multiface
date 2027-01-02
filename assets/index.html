@@ -933,7 +933,8 @@ function ringed(o, n = 46, track = "#e4e7ef") {
 function rowOf(o) {
   const run = runOf(o), stop = !o.paused && (stopped(o) || (o.down ? "Its proxy is down" : "")), at = nextOf(o), p = run ? doing(run.text) : null, used = wants(o).filter((to) => o[to]);
   const sites = used.length ? used.map((to) => to.toUpperCase()).join("  ") : "No account yet";
-  const under = run ? `${TO[run.to] || ""}, ${p[0].replace(/ [\d.]+%$/, "").toLowerCase()}` : stop ? esc(stop) : sites;
+  const short = (t) => t.replace(/^(Facebook|YouTube|TikTok) /, (x) => `${{ Facebook: "FB", YouTube: "YT", TikTok: "TT" }[x.trim()]} `).replace(" to its first site", " first");
+  const under = run ? `${(run.to || "").toUpperCase()} ${p[0].replace(/ [\d.]+%$/, "").toLowerCase()}` : stop ? esc(short(stop)) : sites;
   const wait = S.aside.find((x) => x.office === o.id && x.next);
   const next = run ? `<b>${p[1] > 5 && p[1] < 100 ? Math.round(p[1]) + "%" : "Now"}</b>` : stop ? "<em>Fix</em>" : o.paused ? "Paused" : !S.auto && used.length ? "Off" : !o.auto || (inside(o) && o.inDay === 0) ? (used.length ? "By you" : "") : S.paused ? "Paused" : at ? `<b>${still(at)}</b>` : wait ? `<b>${still(wait.next)}</b>` : o.days < 0.5 ? "No video" : "Soon";
   return `<button class="who_ r_ ${run ? "live" : stop ? "bad" : o.paused ? "off" : ""}" onclick="${run ? `app.watch('${o.id}')` : stop ? "show('needs')" : `brand('${o.id}')`}" aria-label="${esc(o.name)}. Last post ${o.last ? ago(o.last) : "none yet"}. ${esc(word(o)[0])}">${ringed(o, 44)}<div><b>${esc(o.name)}</b><small>${under}</small></div><span>${o.last ? ago(o.last) : "None yet"}</span><span>${next}</span></button>`;
@@ -1562,7 +1563,7 @@ function home() {
   el.innerHTML = `<div class="top"><h1>MultiFace</h1><button class="auto_ ${cls}" id="pause" onclick="pilot_()">${pill}</button><button class="round_" aria-label="New creator" onclick="adding()">${icon("plus")}</button></div>
     <div class="hero">${main}
     <button class="load" onclick="show('work')" aria-label="Phone load ${load} percent"><span class="dial">${circle(load > 85 ? "#f0b058" : "#a99bff", Math.min(100, load), "#34385c").replace("stroke-width:3.5", "stroke-width:5")}<span>${load}%</span></span><small>Phone load</small></button></div>
-    <div class="four">${tile(live.length ? "live" : "", live.length, "Live", "see it now", "show('wall')")}${tile("", coming, "To post", "next 24h", "who='';shelf='next';tab('line')")}${tile("done", went, "Posted", "last 24h", "who='';shelf='done';tab('line')")}${tile(count ? "bad" : "", count, count === 1 ? "Needs you" : "Need you", count ? "press here" : "all is fine", "walking=false;show('needs')")}</div>
+    <div class="four">${tile(live.length ? "live" : "", live.length, "Live", live.length ? "see it now" : "nobody now", "show('wall')")}${tile("", coming, "To post", "next 24h", "who='';shelf='next';tab('line')")}${tile("done", went, "Posted", S.checking.length ? `${S.checking.length} in check` : "last 24h", "who='';shelf='done';tab('line')")}${tile(count ? "bad" : "", count, count === 1 ? "Needs you" : "Need you", count ? "press here" : "all is fine", "walking=false;show('needs')")}</div>
     ${links_()}
     ${count ? `<button class="fix" onclick="walking=${count > 1};skipped=[];step1='';show('needs')"><span>${head}${count > 1 ? `, and ${count - 1} more` : ""}</span><em>Fix</em></button>` : ""}
     ${!run && S.why && S.auto && !S.paused ? `<div class="alarm" style="margin-top:10px"><b>${esc(S.why)}</b><p>The next post starts when nobody has touched the phone for 2 minutes.</p><div class="row"><button class="btn" onclick="app.hurry()">Start it now</button></div></div>` : ""}
